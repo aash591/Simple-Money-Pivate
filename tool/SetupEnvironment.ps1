@@ -182,13 +182,7 @@ $env:JAVA_HOME = $javaHome
 Add-UserPath (Join-Path $androidSdk 'platform-tools')
 Add-UserPath (Join-Path $javaHome 'bin')
 
-Write-Step 'Placing the Dart package cache on the project drive'
-# Kotlin's incremental compiler fails when plugin sources (pub cache) and the
-# project are on different drives, so keep them together.
-$pubCache = Join-Path ([IO.Path]::GetPathRoot($repositoryRoot)) 'PubCache'
-New-Item -ItemType Directory -Force -Path $pubCache | Out-Null
-[Environment]::SetEnvironmentVariable('PUB_CACHE', $pubCache, 'User')
-$env:PUB_CACHE = $pubCache
+$pubCache = if ($env:PUB_CACHE) { $env:PUB_CACHE } else { Join-Path $env:LOCALAPPDATA 'Pub\Cache' }
 
 Write-Step 'Excluding build folders from Windows Defender real-time scanning (faster builds)'
 $exclusions = @($repositoryRoot, (Join-Path $env:USERPROFILE '.gradle'), $pubCache, $flutterSdk, $androidSdk,
