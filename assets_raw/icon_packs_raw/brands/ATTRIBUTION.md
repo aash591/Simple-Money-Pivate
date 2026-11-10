@@ -24,6 +24,12 @@ The mark-only `uco`, `ksfe`, and `manappuram` vectors were reconstructed from
 high-resolution original logo references found through image search. The
 `keralagramin` SVG embeds isolated source artwork from the same research.
 
+Bajaj Finance uses the standalone symbol from
+[CompaniesLogo](https://companieslogo.com/bajaj-finance/logo/). The source's
+blue tile is removed and its white reverse mark is rendered in the same
+official blue as a 256px transparent WebP. Regenerate it from `app/` with
+`node tool/fetch_brand_icons.mjs --only bajajfinance`.
+
 The Equitas and Kotak 811 marks were recreated from high-resolution bank and
 press references. Amazon and Kotak Mahindra use transparent symbol assets from
 CompaniesLogo. The OpenAI Blossom follows OpenAI's current official design

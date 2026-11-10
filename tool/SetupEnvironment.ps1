@@ -150,6 +150,17 @@ function Install-AndroidCommandLineTools {
 }
 
 if (-not (Get-Command winget.exe -ErrorAction SilentlyContinue)) {
+    # App Installer is often present but its winget alias is not registered
+    # for this user yet (fresh profile or after sign-in); registering fixes it.
+    try {
+        Add-AppxPackage -RegisterByFamilyName -MainPackage Microsoft.DesktopAppInstaller_8wekyb3d8bbwe -ErrorAction Stop
+    } catch {
+        Write-Warning "Could not register App Installer: $($_.Exception.Message)"
+    }
+    $windowsApps = Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps'
+    if (($env:Path -split ';') -notcontains $windowsApps) { $env:Path = "$env:Path;$windowsApps" }
+}
+if (-not (Get-Command winget.exe -ErrorAction SilentlyContinue)) {
     throw 'winget is required. Install or update App Installer from Microsoft Store, then run this file again.'
 }
 
@@ -161,11 +172,61 @@ try {
 }
 Install-WingetPackage -Id 'OpenJS.NodeJS.LTS' -Command 'node.exe'
 
-if (-not (Test-Path -LiteralPath $javaHome)) {
+function Get-AndroidStudioRecords {
+    $keys = @('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*',
+        'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*',
+        'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*')
+    @(Get-ItemProperty $keys -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -eq 'Android Studio' })
+}
+
+function Resolve-AndroidStudioJava {
+    # Prefer the default location, then wherever Windows says Studio lives.
+    $candidates = @($androidStudio)
+    $registered = Get-ItemProperty 'HKLM:\SOFTWARE\Android Studio' -ErrorAction SilentlyContinue
+    if ($registered -and $registered.Path) { $candidates += $registered.Path }
+    foreach ($record in Get-AndroidStudioRecords) {
+        if ($record.UninstallString) { $candidates += [IO.Path]::GetDirectoryName($record.UninstallString.Trim('"')) }
+    }
+    # Plain string joins: Join-Path throws when a recorded drive no longer exists.
+    foreach ($candidate in $candidates) {
+        $jbr = [IO.Path]::Combine($candidate, 'jbr')
+        if (Test-Path -LiteralPath ([IO.Path]::Combine($jbr, 'bin\java.exe'))) { return $jbr }
+    }
+    return $null
+}
+
+function Remove-StaleAndroidStudioRecords {
+    # A drive that was removed or wiped can leave Windows believing Android
+    # Studio is installed; winget then refuses to install it. Only records whose
+    # uninstaller no longer exists are removed.
+    $stale = @(Get-AndroidStudioRecords | Where-Object {
+        $uninstaller = "$($_.UninstallString)".Trim('"')
+        $uninstaller -and -not (Test-Path -LiteralPath $uninstaller)
+    })
+    if ($stale.Count -eq 0) { return }
+    Write-Step 'Removing a leftover Android Studio install record (its files no longer exist)'
+    $paths = @($stale | ForEach-Object { $_.PSPath -replace '^Microsoft\.PowerShell\.Core\\Registry::', 'Registry::' })
+    $registered = Get-ItemProperty 'HKLM:\SOFTWARE\Android Studio' -ErrorAction SilentlyContinue
+    if ($registered -and $registered.Path -and -not (Test-Path -LiteralPath $registered.Path)) {
+        $paths += 'HKLM:\SOFTWARE\Android Studio'
+    }
+    $command = '$ErrorActionPreference="Stop"; foreach($p in @(' + (($paths | ForEach-Object { "'" + $_.Replace("'", "''") + "'" }) -join ',') + ')){ Remove-Item -LiteralPath $p -Recurse }'
+    $process = Start-Process powershell.exe -Verb RunAs -Wait -PassThru -WindowStyle Hidden `
+        -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', $command
+    if ($process.ExitCode -ne 0) { throw "Could not remove the leftover Android Studio record (exit $($process.ExitCode))." }
+}
+
+$existingJava = Resolve-AndroidStudioJava
+if ($existingJava) {
+    $javaHome = $existingJava
+} else {
+    Remove-StaleAndroidStudioRecords
     Write-Step 'Installing Android Studio with winget'
     & winget.exe install --id Google.AndroidStudio --exact --accept-package-agreements `
         --accept-source-agreements --silent --disable-interactivity
     if ($LASTEXITCODE -ne 0) { throw "winget could not install Android Studio (exit $LASTEXITCODE)." }
+    $javaHome = Resolve-AndroidStudioJava
+    if (-not $javaHome) { throw 'Android Studio installed, but its bundled Java (jbr) was not found.' }
 }
 
 if (-not (Test-Path -LiteralPath $androidSdk)) {
@@ -269,6 +330,15 @@ if (Test-Path -LiteralPath (Join-Path $repositoryRoot '.git')) {
     if ($LASTEXITCODE -ne 0) { throw 'Git submodule restore failed.' }
 }
 
+Write-Step 'Restoring SMS parser development dependencies'
+Push-Location (Join-Path $appDirectory 'packages\universal_bank_sms_parser\engines\dart')
+try {
+    & $flutter pub get
+    if ($LASTEXITCODE -ne 0) { throw 'SMS parser pub get failed.' }
+} finally {
+    Pop-Location
+}
+
 Write-Step 'Restoring Flutter and Dart packages'
 Push-Location $appDirectory
 try {
@@ -294,7 +364,18 @@ Restore-SqliteNativeAssets -AppDirectory $appDirectory
 if ($LASTEXITCODE -ne 0) { Write-Warning 'flutter precache --android failed; offline builds may need the network once.' }
 
 if (-not $SkipWarmBuild) {
-    Write-Step 'Warming the Gradle cache with a release build (makes later builds work offline)'
+    # flutter build runs the Gradle wrapper quietly, so a first-time download of
+    # Gradle itself looks like a frozen spinner. Fetch it here with progress.
+    Write-Step 'Downloading Gradle (one time)'
+    Push-Location (Join-Path $appDirectory 'android')
+    try {
+        & .\gradlew.bat --version
+        if ($LASTEXITCODE -ne 0) { Write-Warning 'Gradle download failed; the build below will retry it.' }
+    } finally {
+        Pop-Location
+    }
+
+    Write-Step 'Warming the Gradle cache with a release build (first run downloads ~1 GB; can take 10-30 minutes)'
     Push-Location $appDirectory
     try {
         & $flutter build apk --release
