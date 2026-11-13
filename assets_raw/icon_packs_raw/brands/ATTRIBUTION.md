@@ -82,3 +82,19 @@ symbol isolated from its [3840px official banner](https://www.excitel.com/wp-con
 rendered in the official orange. Original downloads are retained in
 `icons/isp_sources/`; crop/background processing is in the fetch script.
 This supersedes the reconstruction notes above.
+
+The reviewed worldwide-bank batch is generated from the original Commons and
+Simple Icons sources recorded per institution in
+`app/tool/fetch_brand_icons.mjs`. It contains no favicon, initials, or generated
+logo fallbacks; raw WebP masters mirror the approved bundled assets.
+Horizontal and stacked source lockups are reduced to their standalone identity
+symbols. The reproducible crops remove bank names, slogans, presentation
+rectangles, and unrelated source backgrounds while retaining intentional
+original badges such as BAAC, CIMB Thai, and GTBank.
+
+The second worldwide-bank batch (Ethiopia, the Gulf, Sri Lanka,
+Tanzania, Thailand and US banks) uses the same `renderVisual` pipeline in
+`app/tool/fetch_brand_icons.mjs`: edge-connected white is removed, the artwork
+is trimmed, and lockups are cropped to the main symbol via `VISUAL_CROPS`.
+Original downloads are retained in `icons/bank_sources/`; the 256px WebP masters
+here mirror the bundled assets.
