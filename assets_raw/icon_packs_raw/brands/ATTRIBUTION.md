@@ -47,7 +47,7 @@ Disney+ uses the transparent original logo from
 [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Disney%2B_2024.svg).
 Both use transparent 256px lossy WebP canvases (quality 90, alpha quality 100).
 Regenerate only these assets with `node tool/fetch_brand_icons.mjs --only meesho disneyplus`
-from `app/`, and retain copies in `icons/icon_packs_raw/brands/`.
+from `app/`, and retain copies in `assets_raw/icon_packs_raw/logos/`.
 
 ## Indian internet providers
 
@@ -60,7 +60,7 @@ These original logos are sourced from the providers' own websites:
 - [YOU Broadband](https://youbroadband.in/) (`images/logo.png`), preserving its original badge artwork.
 
 Assets use 256px lossy WebP (q90, alpha_q100); copies are retained under
-`icons/icon_packs_raw/brands/`. Regenerate from `app/`:
+`assets_raw/icon_packs_raw/logos/`. Regenerate from `app/`:
 `node tool/fetch_brand_icons.mjs --only keralavision actfibernet excitel hathway tataplayfiber youbroadband`.
 
 Kerala Vision and Excitel now use only their original standalone symbols,
@@ -98,3 +98,113 @@ Tanzania, Thailand and US banks) uses the same `renderVisual` pipeline in
 is trimmed, and lockups are cropped to the main symbol via `VISUAL_CROPS`.
 Original downloads are retained in `icons/bank_sources/`; the 256px WebP masters
 here mirror the bundled assets.
+
+Theme-specific companions are provided only for marks that lose contrast on
+the app's dark surfaces. Banque Saudi Fransi, Goldman Sachs, Investec, and
+Morgan Stanley retain their normal transparent artwork in light mode and use
+white-on-transparent `_dark.webp` companions in dark mode.
+
+ESAF Small Finance Bank uses the blue community emblem and red ESAF wordmark from the
+[original Wikimedia Commons SVG](https://commons.wikimedia.org/wiki/File:ESAF_Bank_Logo.svg).
+The original paths are stacked symbol-over-wordmark so both remain large and
+readable on the square picker tile; the long bank name and tagline are excluded.
+The reproducible composition is in `app/tool/fetch_brand_icons.mjs`, and the
+downloaded SVG is retained under `icons/bank_sources/`.
+
+### Major banks: United States, United Kingdom, Indonesia, and Africa
+
+The November 2026 regional expansion adds major consumer and institutional
+banks from the United States and United Kingdom, Indonesia's next five largest
+banks beyond the existing top five, and African groups represented in the
+2026 top-30 ranking. The exact source URL or Wikimedia filename for every bank
+is recorded beside its stable key in `app/tool/fetch_brand_icons.mjs`.
+
+Most originals come from official bank sites, Simple Icons, CompaniesLogo, or
+Wikimedia's 500px standard thumbnail service. Official-site sources include
+FNB, Nedbank, Northern Trust, and Crédit Populaire d’Algérie. Standalone marks
+from wide lockups are isolated reproducibly with `VISUAL_CROPS`; no initials,
+AI artwork, favicon, or hand-drawn replacement is used. Compact official
+identities that have no separate symbol remain intact. Santander UK and HSBC
+USA reuse the corresponding approved Santander and HSBC artwork, while
+Standard Chartered UK reuses the existing Standard Chartered mark.
+
+All outputs are transparent 256px WebPs (q90, alpha_q100), mirrored from the
+approved bundled assets, and reviewed as square tiles on light and dark
+surfaces. The full institution list is maintained by the generator catalog.
+
+### Square-tile corrections
+
+Bancoagrícola's standalone three-bar mark and Lloyds' black-horse emblem come
+from their official Google Play app artwork:
+[Bancoagrícola](https://play.google.com/store/apps/details?id=com.bancoagricola.bancamovil)
+and [Lloyds](https://play.google.com/store/apps/details?id=com.grppl.android.shell.CMBlloydsTSB73).
+BRAC Bank, Zemen Bank, Emirates NBD, UOB, SABB, Saudi National Bank, National
+Savings Bank, KCB, Virgin Money, Bank of Scotland, Opay, and Santander UK use
+the standalone symbols isolated from the original sources recorded in
+`app/tool/fetch_brand_icons.mjs`. Side wordmarks, slogans, app labels, and
+presentation backgrounds are excluded.
+Emirates NBD uses its blue standalone brandmark from the bank's
+[official brand-assets page](https://www.emiratesnbd.com/en/brand-assets),
+replacing the obsolete 216px horizontal JPEG.
+Bancoagrícola, Lloyds, Emirates NBD, and Bank of Scotland have white reverse
+companions for dark tiles. Virgin Money's dark companion restores the white
+knockout wordmark inside its original red circle.
+
+### Cutoff audit corrections
+
+The November 2026 edge audit replaces the truncated CPA Algeria website
+lockup with the complete emblem from the bank's
+[official CPA Mobile Google Play listing](https://play.google.com/store/apps/details?id=com.beyn.sela.cpa).
+FirstBank Nigeria, M&T, Mandiri, BTN, Zenith Bank, First Abu Dhabi Bank,
+Commercial Bank of Ceylon, and Jaiz Bank use corrected retained-source crops
+and transparent export margins. The transformations are recorded in
+`app/tool/fetch_brand_icons.mjs`; no logo was redrawn or generated with AI.
+
+
+### Brokers and investing platforms (Portfolio)
+
+The Portfolio screen offers a logo for each broker or platform. None of these
+has a vector source in Simple Icons, and where Wikimedia Commons has one it is
+an older logo than the one the broker uses today, so each uses the **official app icon from the broker's own Google Play listing**,
+downloaded at original size (the 512px files are kept in
+`icons/broker_sources/`) and exported unchanged to a 256px WebP by
+`tool/fetch_brand_icons.mjs` (`source: 'raster'`). They are registered as banks
+under their country, so they appear in the same per-country picker sections.
+
+- Groww (India): [Google Play listing](https://play.google.com/store/apps/details?id=com.nextbillion.groww)
+- Upstox (India): [Google Play listing](https://play.google.com/store/apps/details?id=in.upstox.app)
+- Angel One (India): [Google Play listing](https://play.google.com/store/apps/details?id=com.msf.angelmobile)
+- ICICI Direct (India): [Google Play listing](https://play.google.com/store/apps/details?id=com.icicidirect.idirectsuper)
+- HDFC Securities (India): [Google Play listing](https://play.google.com/store/apps/details?id=com.cloudtradetech.sky)
+- Kotak Neo (India): [Google Play listing](https://play.google.com/store/apps/details?id=com.kotak.neo)
+- Dhan (India): [Google Play listing](https://play.google.com/store/apps/details?id=com.dhan.live)
+- Paytm Money (India): [Google Play listing](https://play.google.com/store/apps/details?id=com.paytmmoney)
+- Fidelity Investments (United States): [Google Play listing](https://play.google.com/store/apps/details?id=com.fidelity.android)
+- E*TRADE (United States): [Google Play listing](https://play.google.com/store/apps/details?id=com.etrade.mobilepro.activity)
+- Vanguard (United States): [Google Play listing](https://play.google.com/store/apps/details?id=com.vanguard)
+- Interactive Brokers (United States): [Google Play listing](https://play.google.com/store/apps/details?id=atws.app)
+- Webull (United States): [Google Play listing](https://play.google.com/store/apps/details?id=org.dayup.stocks)
+- Merrill Edge (United States): [Google Play listing](https://play.google.com/store/apps/details?id=com.ml.mobile.edge)
+- SoFi (United States): [Google Play listing](https://play.google.com/store/apps/details?id=com.sofi.mobile)
+- Trading 212 (United Kingdom): [Google Play listing](https://play.google.com/store/apps/details?id=com.avuscapital.trading212)
+- AJ Bell (United Kingdom): [Google Play listing](https://play.google.com/store/apps/details?id=com.apadmi.AJBell)
+- eToro (Israel): [Google Play listing](https://play.google.com/store/apps/details?id=com.etoro.openbook)
+- Trade Republic (Germany): [Google Play listing](https://play.google.com/store/apps/details?id=de.traderepublic.app)
+- DEGIRO (Germany): [Google Play listing](https://play.google.com/store/apps/details?id=nl.degiro.trader)
+- Questrade (Canada): [Google Play listing](https://play.google.com/store/apps/details?id=com.questrade.questmobile)
+- Wealthsimple (Canada): [Google Play listing](https://play.google.com/store/apps/details?id=com.wealthsimple.trade)
+- CommSec (Australia): [Google Play listing](https://play.google.com/store/apps/details?id=au.com.commsec.android.CommSec)
+- Stake (Australia): [Google Play listing](https://play.google.com/store/apps/details?id=com.stake.stake)
+- Tiger Brokers (Singapore): [Google Play listing](https://play.google.com/store/apps/details?id=com.tigerbrokers.stock)
+- XP Investimentos (Brazil): [Google Play listing](https://play.google.com/store/apps/details?id=br.com.xp.carteira)
+
+Notes:
+- The app tiles are full-bleed squares, so they keep their tile exactly as the
+  publisher drew it; nothing was cropped, recoloured, or redrawn.
+- XP Investimentos' tile is black with white lettering and would vanish on
+  dark surfaces, so it has a `_dark` companion with the two swapped (the
+  brand's white-tile form); see `tool/generate_brand_dark_variants.mjs`.
+- Listings were checked by app name and publisher before use. A first guess
+  for Vanguard resolved to an unrelated app and 5paisa's listing carried an
+  outdated icon, so those were replaced or left out.
+- Zerodha and Robinhood were already bundled (Simple Icons) and are unchanged.
