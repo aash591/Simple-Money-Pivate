@@ -1,0 +1,29 @@
+// SimpleMoney community rules: SMS formats and statement layouts that users
+// fixed, shared with every phone once approved. Holds no messages or money data.
+// Everything here fits Cloudflare's free plan.
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "simplemoney-community",
+	// aashglobal591@gmail.com's account, so a deploy never lands anywhere else.
+	"account_id": "290f3ea3bb7a8c1c083f4ba2fb76a8d5",
+	"main": "src/index.ts",
+	"compatibility_date": "2026-10-01",
+	// Served at Cloudflare's own address, https://simplemoney-community.<subdomain>.workers.dev,
+	// so it doesn't depend on a domain staying registered.
+	"workers_dev": true,
+	"preview_urls": false,
+	// `npx wrangler d1 create simplemoney-community` prints the id to put here.
+	"d1_databases": [
+		{ "binding": "DB", "database_name": "simplemoney-community", "database_id": "6641e29a-14e3-41d2-98c9-33b0e02446e8", "migrations_dir": "migrations" }
+	],
+	// namespace_id must be unique within your Cloudflare account (the relay uses 7301-7303).
+	"ratelimits": [
+		{ "name": "SUBMIT_LIMIT", "namespace_id": "7311", "simple": { "limit": 10, "period": 60 } },
+		{ "name": "LOGIN_LIMIT", "namespace_id": "7312", "simple": { "limit": 5, "period": 60 } },
+		{ "name": "FEEDBACK_LIMIT", "namespace_id": "7313", "simple": { "limit": 3, "period": 60 } }
+	],
+	// Secrets (never in this file): ADMIN_USER, ADMIN_PASSWORD, SESSION_KEY, HASH_SALT.
+	// `npm run setup` makes them; see README.md. Issue reports also need
+	// TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID (`npx wrangler secret put ...`).
+	"observability": { "enabled": false }
+}
