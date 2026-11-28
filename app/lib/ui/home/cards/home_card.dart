@@ -13,36 +13,20 @@ class HomeCard extends StatelessWidget {
   const HomeCard({
     super.key,
     required this.child,
-    this.featured = false,
     this.padding = const EdgeInsets.all(20),
   });
   final Widget child;
-  final bool featured;
   final EdgeInsets padding;
   @override
-  Widget build(BuildContext context) {
-    final card = MoneyCard(
+  // No entrance of its own: Home settles in as one page at launch, and a
+  // card's charts draw in as it comes into view. A card that also slid and
+  // faded each time it was built moved under the finger while scrolling.
+  Widget build(BuildContext context) => RepaintBoundary(
+    child: MoneyCard(
       padding: padding,
-      featured: featured,
       child: Material(type: MaterialType.transparency, child: child),
-    );
-    if (MediaQuery.disableAnimationsOf(context)) return card;
-    return TweenAnimationBuilder<double>(
-      tween: Tween(begin: 0, end: 1),
-      duration: const Duration(milliseconds: 320),
-      curve: Curves.easeOutCubic,
-      // Its own layer: the entrance fades and slides pixels already painted
-      // instead of repainting the card (charts and all) on every frame.
-      child: RepaintBoundary(child: card),
-      builder: (context, progress, child) => Opacity(
-        opacity: progress,
-        child: Transform.translate(
-          offset: Offset(0, 6 * (1 - progress)),
-          child: child,
-        ),
-      ),
-    );
-  }
+    ),
+  );
 }
 
 /// [minor] in the currency Home is currently showing.

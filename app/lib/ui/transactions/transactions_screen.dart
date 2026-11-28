@@ -421,18 +421,34 @@ class TransactionsScreenState extends State<TransactionsScreen>
     }
     if (widget.monthRequest != oldWidget.monthRequest &&
         widget.initialMonth != null) {
-      _filter = _TransactionFilter.all;
-      _accountId = null;
-      _categoryId = null;
-      _linked = null;
-      _grouping = _Grouping.date;
-      _expandedGroups.clear();
-      _query = '';
-      _isSearch = false;
-      _searchFocus.unfocus();
-      _searchController.clear();
+      _resetView();
       _period.select(PeriodKind.month, anchor: widget.initialMonth);
     }
+  }
+
+  /// Set once a caller has asked for a period, which the saved one being
+  /// restored must then leave alone.
+  bool _periodRequested = false;
+
+  /// Shows the current day, week or month with nothing filtered out, as a
+  /// tap on a spending widget asks for.
+  void showCurrent(PeriodKind kind) {
+    _periodRequested = true;
+    setState(_resetView);
+    _period.select(kind);
+  }
+
+  void _resetView() {
+    _filter = _TransactionFilter.all;
+    _accountId = null;
+    _categoryId = null;
+    _linked = null;
+    _grouping = _Grouping.date;
+    _expandedGroups.clear();
+    _query = '';
+    _isSearch = false;
+    _searchFocus.unfocus();
+    _searchController.clear();
   }
 
   /// Restores the range kind (and custom range, if that was last selected)
@@ -440,6 +456,7 @@ class TransactionsScreenState extends State<TransactionsScreen>
   Future<void> _restoreSavedRange() async {
     final prefs = await SharedPreferences.getInstance();
     if (!mounted ||
+        _periodRequested ||
         widget.initialMonth != null ||
         widget.initialAccountId != null) {
       return;
@@ -1823,20 +1840,20 @@ class TransactionsScreenState extends State<TransactionsScreen>
               value: _MenuAction.selectAll,
               label: _allSelected ? 'Deselect all' : 'Select all',
             ),
-            MorePopupItem(
+            const MorePopupItem(
               value: _MenuAction.categorizeSelected,
               label: 'Change category',
             ),
-            MorePopupItem(
+            const MorePopupItem(
               value: _MenuAction.moveSelected,
               label: 'Change account',
             ),
-            MorePopupItem(
+            const MorePopupItem(
               value: _MenuAction.deleteSelected,
               label: 'Delete',
               dividerBefore: true,
             ),
-            MorePopupItem(
+            const MorePopupItem(
               value: _MenuAction.select,
               label: 'Cancel selection',
               dividerBefore: true,
@@ -1869,22 +1886,22 @@ class TransactionsScreenState extends State<TransactionsScreen>
                 value: _MenuAction.select,
                 label: _selection == null ? 'Select' : 'Cancel selection',
               ),
-            MorePopupItem(value: _MenuAction.range, label: 'Select time range'),
+            const MorePopupItem(value: _MenuAction.range, label: 'Select time range'),
             if (_grouping == _Grouping.category) ...[
-              MorePopupItem(
+              const MorePopupItem(
                 value: _MenuAction.filter,
                 label: 'View by transaction',
               ),
-              MorePopupItem(
+              const MorePopupItem(
                 value: _MenuAction.category,
                 label: 'Filter by category',
               ),
             ] else ...[
-              MorePopupItem(
+              const MorePopupItem(
                 value: _MenuAction.category,
                 label: 'View by category',
               ),
-              MorePopupItem(value: _MenuAction.filter, label: 'Filter by type'),
+              const MorePopupItem(value: _MenuAction.filter, label: 'Filter by type'),
             ],
             if (_isSearch || widget.preview != null)
               const MorePopupItem(
@@ -1892,13 +1909,13 @@ class TransactionsScreenState extends State<TransactionsScreen>
                 label: 'Select account',
               ),
             if (!_isSearch && widget.preview == null)
-              MorePopupItem(
+              const MorePopupItem(
                 value: _MenuAction.adjust,
                 label: 'Adjust balance',
                 dividerBefore: true,
               ),
             if (!_isSearch && widget.preview == null)
-              MorePopupItem(
+              const MorePopupItem(
                 value: _MenuAction.transfer,
                 label: 'Transfer money',
               ),
@@ -2095,7 +2112,6 @@ class TransactionsScreenState extends State<TransactionsScreen>
                                 key: ValueKey((account?.id, currency)),
                                 child: AnimatedAmount(
                                   // Rolls only when the eye reveals it.
-                                  rollOnlyOnReveal: true,
                                   value: balance,
                                   format: (minor) => _money(minor, currency),
                                   style: amountStyle,

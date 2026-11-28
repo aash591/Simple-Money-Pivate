@@ -1,8 +1,10 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 
 import 'chart_data.dart';
+import 'chart_motion.dart';
 import 'chart_palette.dart';
 
 /// Horizontal bars, one per entry, longest first: the form for "which of
@@ -11,7 +13,7 @@ import 'chart_palette.dart';
 /// It is a separate widget from [BarChart] on purpose. Rotating columns is
 /// not the whole job: names need room to sit and to ellipsize, and each row
 /// wants to be tappable, which plain widgets do better than a painter.
-class RankedBarChart extends StatelessWidget {
+class RankedBarChart extends StatefulWidget {
   const RankedBarChart({
     super.key,
     required this.entries,
@@ -37,20 +39,83 @@ class RankedBarChart extends StatelessWidget {
   final ValueChanged<int>? onTap;
 
   @override
+  State<RankedBarChart> createState() => _RankedBarChartState();
+}
+
+/// One animation for every bar, not one each: the bars fill together once
+/// the chart is in view (see [InViewTrigger]), as [SettledProgress] does
+/// for a single bar, and each eases from where it was when the figures
+/// change.
+class _RankedBarChartState extends State<RankedBarChart>
+    with SingleTickerProviderStateMixin, InViewTrigger {
+  late final _controller = AnimationController(vsync: this);
+  List<double> _from = const [];
+  late List<double> _to = _fills();
+
+  /// Each bar's share of a full width.
+  List<double> _fills() {
+    final entries = widget.entries;
+    final max =
+        widget.maxValue ??
+        entries.fold<double>(0, (n, e) => math.max(n, e.value.abs()));
+    return [
+      for (final e in entries)
+        max <= 0 ? 0 : (e.value.abs() / max).clamp(0.0, 1.0),
+    ];
+  }
+
+  double _fill(int i) {
+    if (_controller.isCompleted) return _to[i];
+    final from = i < _from.length ? _from[i] : 0.0;
+    return from +
+        (_to[i] - from) * ChartMotion.curve.transform(_controller.value);
+  }
+
+  @override
+  void onInView() {
+    _from = const [];
+    _controller.duration = ChartMotion.reveal;
+    _controller.forward(from: 0);
+  }
+
+  @override
+  void didUpdateWidget(RankedBarChart oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final next = _fills();
+    if (listEquals(next, _to)) return;
+    if (!hasBeenInView) {
+      _to = next;
+      return;
+    }
+    _from = [for (var i = 0; i < _to.length; i++) _fill(i)];
+    _to = next;
+    _controller.duration = ChartMotion.change;
+    _controller.forward(from: 0);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final entries = widget.entries;
     if (entries.isEmpty) return const SizedBox.shrink();
     final palette = ChartPalette.of(context);
     final total = entries.fold<double>(0, (sum, e) => sum + e.value.abs());
-    final max =
-        maxValue ??
-        entries.fold<double>(0, (n, e) => math.max(n, e.value.abs()));
-    final format = formatValue;
+    final format = widget.formatValue;
+    final showShare = widget.showShare;
+    final barHeight = widget.barHeight;
+    final onTap = widget.onTap;
+    final still = MediaQuery.disableAnimationsOf(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         for (var i = 0; i < entries.length; i++)
           InkWell(
-            onTap: onTap == null ? null : () => onTap!(i),
+            onTap: onTap == null ? null : () => onTap(i),
             borderRadius: BorderRadius.circular(10),
             child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 8),
@@ -101,13 +166,17 @@ class RankedBarChart extends StatelessWidget {
                     child: Stack(
                       children: [
                         Container(height: barHeight, color: palette.track),
-                        FractionallySizedBox(
-                          widthFactor: max <= 0
-                              ? 0
-                              : (entries[i].value.abs() / max).clamp(0.0, 1.0),
-                          child: Container(
-                            height: barHeight,
-                            color: entries[i].color,
+                        // Its own layer, so a filling bar repaints alone.
+                        RepaintBoundary(
+                          child: AnimatedBuilder(
+                            animation: _controller,
+                            builder: (context, _) => FractionallySizedBox(
+                              widthFactor: still ? _to[i] : _fill(i),
+                              child: Container(
+                                height: barHeight,
+                                color: entries[i].color,
+                              ),
+                            ),
                           ),
                         ),
                       ],

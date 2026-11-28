@@ -1,0 +1,41 @@
+<!-- 1x1: the amount, with the period over it. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/spend_widget" android:layout_width="match_parent" android:layout_height="match_parent">
+    <!-- A fixed height with the app's name under it, centred like an icon: launcher
+         cells are much taller than this needs, and some print no name here. -->
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_gravity="center" android:orientation="vertical">
+        <FrameLayout android:layout_width="@dimen/widget_icon_size" android:layout_height="@dimen/widget_icon_size" android:layout_gravity="center_horizontal" android:layout_marginTop="10dp">
+            <ImageView android:id="@+id/widget_fill" android:src="@drawable/widget_compact_fill" android:tint="@color/widget_surface"
+                android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitXY"
+                android:importantForAccessibility="no" />
+            <ImageView android:id="@+id/widget_rim" android:src="@drawable/widget_compact_rim" android:tint="@color/widget_rim"
+                android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitXY"
+                android:importantForAccessibility="no" />
+            <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent"
+                android:orientation="vertical" android:gravity="center" android:padding="3dp">
+                <ImageView android:id="@+id/widget_mark" android:src="@drawable/widget_mark" android:tint="@color/widget_accent"
+                        android:layout_width="12dp" android:layout_height="3dp" android:scaleType="fitXY" android:layout_marginBottom="2dp"
+                        android:importantForAccessibility="no" />
+                <TextView android:id="@+id/spend_title" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:maxLines="1" android:ellipsize="end" android:textSize="9sp"
+                        android:textColor="@color/widget_subtle" />
+                <TextView android:id="@+id/spend_amount" android:text="—" android:layout_width="match_parent"
+                    android:layout_height="19dp" android:gravity="center" android:maxLines="1"
+                    android:autoSizeTextType="uniform" android:autoSizeMinTextSize="8sp" android:autoSizeMaxTextSize="15sp"
+                    android:textSize="15sp" android:fontFamily="sans-serif-medium" android:letterSpacing="-0.02"
+                    android:textColor="@color/widget_text" />
+            </LinearLayout>
+        </FrameLayout>
+        <TextView android:id="@+id/widget_name_light" android:text="@string/app_notification_name"
+            android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_horizontal"
+            android:layout_marginTop="4dp" android:maxLines="1" android:ellipsize="end" android:textSize="12sp"
+            android:textColor="#FFFFFFFF" android:shadowColor="#99000000" android:shadowDy="1" android:shadowRadius="3"
+            android:importantForAccessibility="no" />
+        <TextView android:id="@+id/widget_name_dark" android:text="@string/app_notification_name"
+            android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_horizontal"
+            android:layout_marginTop="4dp" android:maxLines="1" android:ellipsize="end" android:textSize="12sp"
+            android:textColor="#E6000000" android:visibility="gone"
+            android:importantForAccessibility="no" />
+    </LinearLayout>
+</FrameLayout>

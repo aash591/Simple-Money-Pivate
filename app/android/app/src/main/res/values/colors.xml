@@ -7,6 +7,10 @@
     <!-- Home screen widgets and launcher shortcuts; night overrides in values-night. -->
     <color name="widget_surface">#FFFFFF</color>
     <color name="widget_text">#171B27</color>
+    <color name="widget_subtle">#686870</color>
+    <color name="widget_accent">#8055E8</color>
+    <color name="widget_soft">#EFE9FC</color>
+    <color name="widget_rim">#EFEFF0</color>
     <color name="widget_expense_tint">#FDE8EB</color>
     <color name="widget_income_tint">#DDF4E8</color>
     <color name="widget_scan_tint">#E0EEFF</color>

@@ -114,6 +114,7 @@ internal fun runDart(context: Context, entrypoint: String, payload: String): Boo
             engine = created
             RealtimeSmsNotifications.attach(context, created)
             UpiNotifications.attach(context, created)
+            SpendWidgets.attach(context, created)
             MethodChannel(created.dartExecutor.binaryMessenger, "simple_money/sms_worker")
                 .setMethodCallHandler { call, result ->
                     when (call.method) {

@@ -3,6 +3,10 @@
     <color name="launch_background">#000000</color>
     <color name="widget_surface">#1C2030</color>
     <color name="widget_text">#EEF0F5</color>
+    <color name="widget_subtle">#9A9AA2</color>
+    <color name="widget_accent">#9B79F0</color>
+    <color name="widget_soft">#33294A</color>
+    <color name="widget_rim">#3C3C3C</color>
     <color name="widget_expense_tint">#3A1E24</color>
     <color name="widget_income_tint">#14301F</color>
     <color name="widget_scan_tint">#15273F</color>

@@ -19,6 +19,18 @@ class MainCurrencyController extends ChangeNotifier
     Future<bool> Function()? isOnline,
   }) : isOnline = isOnline ?? _connected;
   static const preferenceKey = 'main_currency';
+
+  /// The saved main currency's code and digits, or null before one is chosen.
+  static (String, int)? savedCurrency(SharedPreferences prefs) {
+    try {
+      final saved =
+          jsonDecode(prefs.getString(preferenceKey)!) as Map<String, dynamic>;
+      return (saved['code'] as String, saved['digits'] as int);
+    } catch (_) {
+      return null;
+    }
+  }
+
   final AccountStore accounts;
   final ExchangeRates exchangeRates;
   final Future<bool> Function() isOnline;
@@ -61,6 +73,7 @@ class MainCurrencyController extends ChangeNotifier
       perMainTo: perMain(to),
     );
   }
+
   SingleCurrency get single => SingleCurrency(code, digits);
   CombinedCurrency get combined => CombinedCurrency(
     code,
@@ -68,14 +81,35 @@ class MainCurrencyController extends ChangeNotifier
     rates: table?.rates ?? const {},
     rateDate: table?.date,
   );
-  CurrencyScope get accountScope => multipleCurrencies
-      ? combined
-      : accounts.accounts.isEmpty
-      ? single
-      : SingleCurrency(
-          accounts.accounts.first.currency,
-          accounts.accounts.first.digits,
-        );
+  CurrencyScope get accountScope => scopeFor(
+    [for (final a in accounts.accounts) (a.currency, a.digits)],
+    main: (code, digits),
+    extra: extraCurrencies(),
+    table: table,
+  );
+
+  /// The scope Home shows, from the active accounts' currencies in their
+  /// order, the main currency, and other currencies held (see
+  /// [extraCurrencies]). With two or more currencies it is everything in
+  /// [main]; otherwise the one currency there is. Background work without a
+  /// controller, such as the home screen widgets, uses this too.
+  static CurrencyScope scopeFor(
+    List<(String, int)> accounts, {
+    required (String, int) main,
+    Set<String> extra = const {},
+    ExchangeRateTable? table,
+  }) {
+    if ({...accounts.map((a) => a.$1), ...extra}.length >= 2) {
+      return CombinedCurrency(
+        main.$1,
+        main.$2,
+        rates: table?.rates ?? const {},
+        rateDate: table?.date,
+      );
+    }
+    final (code, digits) = accounts.firstOrNull ?? main;
+    return SingleCurrency(code, digits);
+  }
 
   static Future<bool> _connected() async {
     try {

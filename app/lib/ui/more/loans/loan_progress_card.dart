@@ -4,6 +4,7 @@ import '../../../domain/loan.dart';
 import '../../components/common.dart';
 import '../../theme/sheet_colors.dart';
 import 'loan_widgets.dart';
+import '../../components/settled_progress.dart';
 
 /// Principal progress for active loans in one currency, including balances
 /// entered at setup. Interest payments never count as principal repaid.
@@ -62,12 +63,15 @@ class LoanProgressCard extends StatelessWidget {
             alignment: Alignment.center,
             children: [
               Positioned.fill(
-                child: CircularProgressIndicator(
+                child: SettledProgress(
                   value: fraction,
-                  strokeWidth: 12,
-                  color: colors.income,
-                  backgroundColor: colors.primary.withValues(alpha: 0.18),
-                  strokeCap: StrokeCap.round,
+                  builder: (context, value) => CircularProgressIndicator(
+                    value: value,
+                    strokeWidth: 12,
+                    color: colors.income,
+                    backgroundColor: colors.primary.withValues(alpha: 0.18),
+                    strokeCap: StrokeCap.round,
+                  ),
                 ),
               ),
               Column(

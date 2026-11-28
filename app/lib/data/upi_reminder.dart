@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'spend_widgets.dart';
+
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
@@ -158,7 +160,7 @@ Future<void> processBackgroundUpiPayment() async {
   } on StateError {
     // The payment changed since the pill was shown; the app will ask again.
   } finally {
-    await db?.close();
+    await SpendWidgets.closeAfterWork(db);
     await worker.invokeMethod<void>('complete', true);
   }
 }

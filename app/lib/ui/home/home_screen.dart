@@ -33,6 +33,8 @@ import '../../state/loan_store.dart';
 import '../../state/recurring_payment_store.dart';
 import '../../state/transaction_store.dart';
 import '../../data/agent/ai_session.dart';
+import '../../data/spend_widgets.dart';
+import '../components/transactions/period.dart';
 import '../../state/app_update.dart';
 import '../components/update_sheet.dart';
 import '../more/more_screen.dart';
@@ -131,6 +133,19 @@ class _HomeScreenState extends State<HomeScreen>
       if (mounted) HoldingStoreScope.maybeOf(context)?.load();
     };
     _sms.initialize();
+    // A tap on a spending widget, now or the one that started the app.
+    SpendWidgets.channel.setMethodCallHandler((call) async {
+      if (call.method == 'openSpend') _openSpend(call.arguments as String?);
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      try {
+        _openSpend(
+          await SpendWidgets.channel.invokeMethod<String>('takeSpendTap'),
+        );
+      } catch (_) {
+        // No widgets here, as off Android.
+      }
+    });
     widget.transactionStore.addListener(_reloadSmsQueue);
     WidgetsBinding.instance.addPostFrameCallback((_) => _reviewUpi());
     // Tell about a new version at launch, and again once its background
@@ -267,6 +282,7 @@ class _HomeScreenState extends State<HomeScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     HomeScreen.openRequests.removeListener(_showHome);
+    SpendWidgets.channel.setMethodCallHandler(null);
     AppUpdate.instance.removeListener(_onUpdateChanged);
     _network?.cancel();
     _historySlide.dispose();
@@ -283,6 +299,23 @@ class _HomeScreenState extends State<HomeScreen>
       transactionRequest++;
     });
     _selectTab(1);
+  }
+
+  void _openSpend(String? period) {
+    final kind = switch (period) {
+      'today' => PeriodKind.day,
+      'week' => PeriodKind.week,
+      'month' => PeriodKind.month,
+      _ => null,
+    };
+    if (kind == null || !mounted) return;
+    Navigator.of(context).popUntil((route) => route.isFirst);
+    _selectTab(1);
+    // The tab may only be building now.
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => _transactions.currentState?.showCurrent(kind),
+    );
+    WidgetsBinding.instance.scheduleFrame();
   }
 
   void _openBudgets(DateTime month, (String, int) currency) {

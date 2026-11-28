@@ -7,16 +7,17 @@ enum HomeCardId {
   upcomingEmis,
   upcomingPayments,
   upcomingDebts,
-  smsHistory,
   spendingPace,
-  committed,
   spending,
   cashFlow,
+  smsHistory,
   accounts,
   netWorth,
   loanPayoff,
   debts,
+  committed,
   recentTransactions,
+  widgets,
 }
 
 extension HomeCardInfo on HomeCardId {
@@ -35,6 +36,7 @@ extension HomeCardInfo on HomeCardId {
     HomeCardId.loanPayoff => 'Loan payoff',
     HomeCardId.debts => 'Debts',
     HomeCardId.recentTransactions => 'Recent transactions',
+    HomeCardId.widgets => 'Widgets',
   };
 
   String get description => switch (this) {
@@ -53,6 +55,7 @@ extension HomeCardInfo on HomeCardId {
     HomeCardId.loanPayoff => 'Balance left and when you’ll be debt-free',
     HomeCardId.debts => 'What people owe you and what you owe',
     HomeCardId.recentTransactions => 'The month’s latest entries',
+    HomeCardId.widgets => 'Add SimpleMoney to your phone’s home screen',
   };
 
   IconData get icon => switch (this) {
@@ -70,6 +73,7 @@ extension HomeCardInfo on HomeCardId {
     HomeCardId.loanPayoff => Icons.flag_outlined,
     HomeCardId.debts => Icons.handshake_outlined,
     HomeCardId.recentTransactions => Icons.receipt_long_outlined,
+    HomeCardId.widgets => Icons.widgets_outlined,
   };
 
   bool get isChart => switch (this) {
@@ -167,12 +171,14 @@ class HomeLayout extends ChangeNotifier {
       ...{...saved.map(_byName).nonNulls},
     ];
     for (final id in HomeCardId.values) {
-      if (order.contains(id)) continue;
+      // The widgets card is an extra, so it joins at the end.
+      if (order.contains(id) || id == HomeCardId.widgets) continue;
       final before = HomeCardId.values
           .take(id.index)
           .lastWhere(order.contains, orElse: () => id);
       order.insert(before == id ? 0 : order.indexOf(before) + 1, id);
     }
+    if (!order.contains(HomeCardId.widgets)) order.add(HomeCardId.widgets);
     return order;
   }
 

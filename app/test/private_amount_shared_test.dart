@@ -62,7 +62,7 @@ void main() {
     expect(find.text('₹111'), findsNothing);
   });
 
-  testWidgets('a reveal-only amount rolls when revealed, not when it changes', (
+  testWidgets('an amount rolls when revealed, not when it changes', (
     tester,
   ) async {
     var value = 123;
@@ -75,11 +75,7 @@ void main() {
               update = setState;
               return PrivateAmount(
                 label: 'Balance',
-                child: AnimatedAmount(
-                  rollOnlyOnReveal: true,
-                  value: value,
-                  format: (v) => '$v',
-                ),
+                child: AnimatedAmount(value: value, format: (v) => '$v'),
               );
             },
           ),

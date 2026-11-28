@@ -318,6 +318,9 @@ void main() {
 
   test('Only entered data counts as this phone having data', () async {
     expect(await repository.hasLedgerData(), isFalse);
+    // The empty cash account the app starts with is its own, not the user's.
+    await AccountRepository(db).ensureDefaultCashAccount();
+    expect(await repository.hasLedgerData(), isFalse);
     await addAccount();
     expect(await repository.hasLedgerData(), isTrue);
   });
@@ -452,8 +455,8 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Keep your data safe'), findsOneWidget);
-    expect(find.textContaining('Free, private and automatic'), findsOneWidget);
+    expect(find.text('Keep your story safe'), findsOneWidget);
+    expect(find.textContaining('your own Google Drive'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

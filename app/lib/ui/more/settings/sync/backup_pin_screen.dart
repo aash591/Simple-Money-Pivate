@@ -5,7 +5,7 @@ import '../../../../data/backup/backup_encryption.dart';
 import '../../../components/action_buttons.dart';
 import '../../../components/app_back_button.dart';
 import '../../../components/feature_page.dart';
-import '../../../welcome/privacy_card.dart';
+import '../../../welcome/setup_art.dart';
 
 /// [join]: entering the PIN the account's other phones already use.
 enum BackupPinPurpose { enable, unlock, disable, join }
@@ -123,77 +123,35 @@ class _BackupPinScreenState extends State<BackupPinScreen> {
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _back();
       },
-      // The same page as the first-run setup: a soft wash of the accent at
-      // the top, step dots, a picture, centred words and one wide button.
-      child: Scaffold(
-        body: DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.center,
-              colors: [
-                theme.colorScheme.primary.withValues(alpha: .1),
-                theme.scaffoldBackgroundColor,
-              ],
-            ),
-          ),
-          child: SafeArea(
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 520),
-                child: Column(
-                  children: [
-                    _header(),
-                    Expanded(
-                      child: AnimatedSwitcher(
-                        duration: MediaQuery.disableAnimationsOf(context)
-                            ? Duration.zero
-                            : const Duration(milliseconds: 200),
-                        child: KeyedSubtree(
-                          key: ValueKey(_step),
-                          child: LayoutBuilder(
-                            builder: (context, box) => SingleChildScrollView(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 24,
-                              ),
-                              child: ConstrainedBox(
-                                constraints: BoxConstraints(
-                                  minHeight: box.maxHeight,
-                                ),
-                                child: Align(
-                                  alignment: const Alignment(0, -1),
-                                  child: page.content,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                    if (_error != null)
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
-                        child: Semantics(
-                          liveRegion: true,
-                          child: Text(
-                            _error!,
-                            textAlign: TextAlign.center,
-                            style: TextStyle(color: theme.colorScheme.error),
-                          ),
-                        ),
-                      ),
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-                      child: SizedBox(
-                        width: double.infinity,
-                        child: page.action,
-                      ),
-                    ),
-                  ],
-                ),
+      // The same page as the first-run setup: step dots, a floating picture,
+      // centred words and one wide button.
+      child: SetupScaffold(
+        child: Column(
+          children: [
+            _header(),
+            Expanded(
+              child: SetupCrossfade(
+                page: _step,
+                child: SetupScrollBody(child: page.content),
               ),
             ),
-          ),
+            if (_error != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+                child: Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    _error!,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: theme.colorScheme.error),
+                  ),
+                ),
+              ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+              child: SizedBox(width: double.infinity, child: page.action),
+            ),
+          ],
         ),
       ),
     );
@@ -236,24 +194,15 @@ class _BackupPinScreenState extends State<BackupPinScreen> {
     final text = theme.textTheme;
     final muted = theme.colorScheme.onSurfaceVariant;
     Widget content({
-      required IconData icon,
+      required SetupArt art,
       required String title,
       required String message,
       List<Widget> body = const [],
-    }) => Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    }) => SetupContent(
+      art: SetupArtwork(art),
+      title: SetupTitle(title, message),
       children: [
-        HeroSlot(child: RoundIcon(icon)),
-        const SizedBox(height: 24),
-        Text(title, textAlign: TextAlign.center, style: text.headlineMedium),
-        const SizedBox(height: 10),
-        Text(
-          message,
-          textAlign: TextAlign.center,
-          style: text.bodyMedium?.copyWith(color: muted, height: 1.5),
-        ),
-        if (body.isNotEmpty) const SizedBox(height: 24),
+        if (body.isNotEmpty) const SizedBox(height: 26),
         ...body,
         const SizedBox(height: 16),
       ],
@@ -263,18 +212,23 @@ class _BackupPinScreenState extends State<BackupPinScreen> {
       case _Step.intro:
         return (
           content: content(
-            icon: Icons.lock_outline_rounded,
+            art: SetupArt.lock,
             title: 'Protect your Drive backups',
-            message: 'Add a PIN so only you can open your backups, even in your own Google Drive.',
+            message:
+                'A PIN only you know. Your backups are locked before they '
+                'leave this phone, so no one else can read them.',
             body: const [
-              PrivacyCard(
-                title: 'Good to know',
-                points: [
-                  'Backups are encrypted with your PIN before they leave this phone',
-                  'You will enter it when signing in again or restoring on a new phone',
-                  'SimpleMoney never sees your PIN and cannot recover it. If it is lost, those backups stay locked',
-                ],
-              ),
+              SetupPoints([
+                (
+                  Icons.phone_android_rounded,
+                  'You’ll enter it once on a new phone',
+                ),
+                (Icons.visibility_off_outlined, 'Simple Money never sees it'),
+                (
+                  Icons.bookmark_border_rounded,
+                  'It can’t be reset, so keep it somewhere safe',
+                ),
+              ]),
             ],
           ),
           action: PillButton(
@@ -290,14 +244,17 @@ class _BackupPinScreenState extends State<BackupPinScreen> {
           BackupPinPurpose.join => 'Enter your other phone\'s PIN',
         };
         final message = switch (widget.purpose) {
-          BackupPinPurpose.enable => '6 letters or numbers, and case-sensitive. A mix of both is harder to guess.',
+          BackupPinPurpose.enable =>
+            '6 letters or numbers. A mix of both is harder to guess.',
           BackupPinPurpose.unlock => 'Use the PIN you chose for this backup. If you forgot it, data already on your phone stays available, but this encrypted backup cannot be restored.',
           BackupPinPurpose.disable => 'Enter your current PIN. Your synced data on Google Drive will no longer be encrypted, from this phone and your other phones.',
           BackupPinPurpose.join => 'Your other phone keeps synced data locked with a PIN. Enter the same PIN to sync with it again.',
         };
         return (
           content: content(
-            icon: _setup ? Icons.pin_outlined : Icons.key_rounded,
+            art: widget.purpose == BackupPinPurpose.disable
+                ? SetupArt.unlocked
+                : SetupArt.lock,
             title: title,
             message: message,
             body: [
@@ -338,10 +295,9 @@ class _BackupPinScreenState extends State<BackupPinScreen> {
       case _Step.confirm:
         return (
           content: content(
-            icon: Icons.verified_user_outlined,
+            art: SetupArt.shield,
             title: 'Confirm your PIN',
-            message:
-                'Enter it once more so a typo does not lock you out later.',
+            message: 'Once more, so a typo can’t lock you out later.',
             body: [
               _PinBoxes(
                 controller: _confirmation,

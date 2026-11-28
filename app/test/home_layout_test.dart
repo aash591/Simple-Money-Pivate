@@ -179,7 +179,7 @@ void main() {
       // existing saved layouts.
       expect(
         layout.order.indexOf(HomeCardId.smsHistory),
-        layout.order.indexOf(HomeCardId.upcomingDebts) + 1,
+        layout.order.indexOf(HomeCardId.cashFlow) + 1,
       );
       layout.dispose();
     });

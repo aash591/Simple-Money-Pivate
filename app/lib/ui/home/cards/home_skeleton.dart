@@ -56,18 +56,17 @@ class _OverviewBones extends StatelessWidget {
   Widget build(BuildContext context) {
     final divider = Theme.of(context).colorScheme.outlineVariant;
     return MoneyCard(
-      featured: true,
       padding: EdgeInsets.zero,
       child: Shimmer(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
+            const Padding(
+              padding: EdgeInsets.fromLTRB(20, 16, 20, 16),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const SizedBox(
+                  SizedBox(
                     height: 22,
                     child: Row(
                       children: [
@@ -77,21 +76,21 @@ class _OverviewBones extends StatelessWidget {
                       ],
                     ),
                   ),
-                  const SizedBox(height: 4),
+                  SizedBox(height: 4),
                   // The 48pt hero amount.
-                  const SizedBox(
+                  SizedBox(
                     height: 52,
                     child: Align(
                       alignment: Alignment.centerLeft,
                       child: Bone(width: 190, height: 38, radius: 12),
                     ),
                   ),
-                  const SizedBox(height: 8),
-                  const Bone(width: 176, height: 22, radius: 11),
-                  const SizedBox(height: 12),
-                  const Bone(height: 6, radius: 3),
-                  const SizedBox(height: 10),
-                  const Row(
+                  SizedBox(height: 8),
+                  Bone(width: 176, height: 22, radius: 11),
+                  SizedBox(height: 12),
+                  Bone(height: 6, radius: 3),
+                  SizedBox(height: 10),
+                  Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Expanded(child: _Flow()),
@@ -162,18 +161,18 @@ class _DonutBones extends StatelessWidget {
   const _DonutBones();
 
   @override
-  Widget build(BuildContext context) => MoneyCard(
+  Widget build(BuildContext context) => const MoneyCard(
     child: Shimmer(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const _Title(170, action: true),
-          const SizedBox(height: 14),
+          _Title(170, action: true),
+          SizedBox(height: 14),
           SizedBox(
             height: 250,
             child: Stack(
               alignment: Alignment.center,
-              children: const [
+              children: [
                 SizedBox.square(dimension: 170, child: _Ring()),
                 Bone(width: 70, height: 18),
                 Positioned(top: 18, left: 0, child: _Callout()),
@@ -194,7 +193,7 @@ class _Ring extends StatelessWidget {
   const _Ring();
 
   @override
-  Widget build(BuildContext context) => CustomPaint(painter: _RingPainter());
+  Widget build(BuildContext context) => const CustomPaint(painter: const _RingPainter());
 }
 
 class _RingPainter extends CustomPainter {

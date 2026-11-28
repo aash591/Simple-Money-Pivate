@@ -868,55 +868,54 @@ class _EditAccountScreenState extends State<EditAccountScreen> {
                             ],
                           ),
                           if (_type != AccountType.cash) ...[
-                            const SizedBox(height: 16),
-                            TextField(
-                              key: const Key('account-last-digits'),
+                            const SizedBox(height: 20),
+                            _DetailField(
+                              fieldKey: const Key('account-last-digits'),
+                              label: 'Last 2 to 4 digits',
+                              hint: 'e.g. 1234',
+                              help: 'Helps match your bank messages.',
                               controller: _lastDigits,
                               enabled: _canEdit && !_saving,
-                              keyboardType: TextInputType.number,
-                              inputFormatters: [
+                              formatters: [
                                 FilteringTextInputFormatter.digitsOnly,
                                 LengthLimitingTextInputFormatter(4),
                               ],
-                              decoration: const InputDecoration(
-                                labelText: 'Last 2 to 4 digits',
-                                helperText: 'For matching bank messages.',
-                              ),
-                              onChanged: (_) => setState(() {}),
+                              onChanged: () => setState(() {}),
                             ),
                           ],
                           if (_type == AccountType.creditCard) ...[
                             const SizedBox(height: 16),
-                            TextField(
-                              key: const Key('account-credit-limit'),
-                              controller: _creditLimit,
-                              enabled: _canEdit && !_saving,
-                              keyboardType:
-                                  const TextInputType.numberWithOptions(
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              children: [
+                                Expanded(
+                                  child: _DetailField(
+                                    fieldKey: const Key('account-credit-limit'),
+                                    label: 'Credit limit',
+                                    hint: 'Optional',
+                                    prefix: currencyPrefix(_currency),
                                     decimal: true,
+                                    controller: _creditLimit,
+                                    enabled: _canEdit && !_saving,
+                                    onChanged: () => setState(() {}),
                                   ),
-                              decoration: InputDecoration(
-                                labelText: 'Credit limit',
-                                prefixText: '$_currency ',
-                                helperText: 'Leave blank if unknown.',
-                              ),
-                              onChanged: (_) => setState(() {}),
-                            ),
-                            const SizedBox(height: 16),
-                            TextField(
-                              key: const Key('account-available-limit'),
-                              controller: _availableLimit,
-                              enabled: _canEdit && !_saving,
-                              keyboardType:
-                                  const TextInputType.numberWithOptions(
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: _DetailField(
+                                    fieldKey: const Key(
+                                      'account-available-limit',
+                                    ),
+                                    label: 'Available limit',
+                                    hint: 'Optional',
+                                    prefix: currencyPrefix(_currency),
                                     decimal: true,
+                                    controller: _availableLimit,
+                                    enabled: _canEdit && !_saving,
+                                    onChanged: () => setState(() {}),
                                   ),
-                              decoration: InputDecoration(
-                                labelText: 'Available limit',
-                                prefixText: '$_currency ',
-                                helperText: 'Leave blank if unknown.',
-                              ),
-                              onChanged: (_) => setState(() {}),
+                                ),
+                              ],
                             ),
                           ],
                         ],
@@ -1269,6 +1268,108 @@ class _AccountTypeOption extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// A small label over a filled box, so what can be typed in is plain to see.
+class _DetailField extends StatelessWidget {
+  const _DetailField({
+    required this.fieldKey,
+    required this.label,
+    required this.hint,
+    required this.controller,
+    required this.enabled,
+    required this.onChanged,
+    this.help,
+    this.prefix,
+    this.decimal = false,
+    this.formatters,
+  });
+  final Key fieldKey;
+  final String label, hint;
+  final String? help, prefix;
+  final bool decimal, enabled;
+  final TextEditingController controller;
+  final VoidCallback onChanged;
+  final List<TextInputFormatter>? formatters;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    OutlineInputBorder border(Color color) => OutlineInputBorder(
+      borderRadius: BorderRadius.circular(14),
+      borderSide: BorderSide(color: color, width: 1.5),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(left: 2, bottom: 6),
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.bodySmall,
+          ),
+        ),
+        Semantics(
+          label: label,
+          child: TextField(
+            key: fieldKey,
+            controller: controller,
+            enabled: enabled,
+            keyboardType: decimal
+                ? const TextInputType.numberWithOptions(decimal: true)
+                : TextInputType.number,
+            inputFormatters: formatters,
+            style: theme.textTheme.titleSmall?.copyWith(fontSize: 15),
+            decoration: InputDecoration(
+              hintText: hint,
+              hintStyle: theme.textTheme.bodySmall?.copyWith(
+                fontSize: 15,
+                color: colors.onSurfaceVariant.withValues(alpha: .6),
+              ),
+              // Always shown: a prefixText holds its room while hidden, which
+              // left the hint stranded in the middle of the box.
+              prefixIcon: prefix == null
+                  ? null
+                  : Padding(
+                      padding: const EdgeInsets.only(left: 14, right: 6),
+                      child: Text(
+                        prefix!.trim(),
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          fontSize: 15,
+                          color: colors.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+              prefixIconConstraints: const BoxConstraints(),
+              isDense: true,
+              filled: true,
+              fillColor: colors.onSurface.withValues(alpha: .045),
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 14,
+                vertical: 14,
+              ),
+              border: border(Colors.transparent),
+              enabledBorder: border(Colors.transparent),
+              disabledBorder: border(Colors.transparent),
+              focusedBorder: border(colors.primary),
+            ),
+            onChanged: (_) => onChanged(),
+          ),
+        ),
+        if (help != null)
+          Padding(
+            padding: const EdgeInsets.only(left: 2, top: 6),
+            child: Text(
+              help!,
+              style: theme.textTheme.bodySmall?.copyWith(fontSize: 12),
+            ),
+          ),
+      ],
     );
   }
 }

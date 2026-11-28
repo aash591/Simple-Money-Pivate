@@ -43,6 +43,7 @@ import 'ui/components/glass_blur.dart' show ScreenAnchor;
 import 'dart:async' show unawaited;
 
 import 'data/daily_reminders.dart';
+import 'data/spend_widgets.dart';
 import 'ui/components/empty_art.dart' show EmptyArtWarmup;
 import 'data/backup/sync_repository.dart';
 import 'ui/components/feature_page.dart';
@@ -82,6 +83,7 @@ class _SimpleMoneyAppState extends State<SimpleMoneyApp>
         '/quick/upi' => 'upi',
         '/quick/income' => 'income',
         '/quick/expense' => 'expense',
+        '/quick/entry' => 'entry',
         _ => null,
       };
   // A notifier rather than plain state: HomeScreen is built once by
@@ -186,6 +188,44 @@ class _SimpleMoneyAppState extends State<SimpleMoneyApp>
       DailyReminders.instance.restore().then((_) => _syncDailyReminders());
       _transactions.addListener(_syncDailyReminders);
     }
+    // The one place the app recounts them; background work does it when it
+    // closes its database (SpendWidgets.closeAfterWork).
+    if (_database != null) {
+      for (final source in _widgetSources) {
+        source.addListener(_syncWidgets);
+      }
+      _widgetsMasked = _security.enabled;
+      _security.addListener(_lockChanged);
+    }
+  }
+
+  /// Whatever changes what the home screen widgets show: entries, accounts,
+  /// the main currency and its rates, and the theme. App lock too, through
+  /// [_lockChanged].
+  List<Listenable> get _widgetSources => [
+    _transactions,
+    _accounts,
+    _mainCurrency,
+    _themeMode,
+  ];
+
+  /// Security notifies on every trip to the background and back; the widgets
+  /// only care whether app lock is on.
+  bool _widgetsMasked = false;
+  void _lockChanged() {
+    if (_security.enabled == _widgetsMasked) return;
+    _widgetsMasked = _security.enabled;
+    _syncWidgets();
+  }
+
+  void _syncWidgets() {
+    if (_transactions.loading ||
+        _accounts.loading ||
+        _transactions.saving ||
+        _accounts.saving) {
+      return;
+    }
+    unawaited(SpendWidgets.refresh(_database!));
   }
 
   /// The first balance adjustment makes its own category.
@@ -312,6 +352,12 @@ class _SimpleMoneyAppState extends State<SimpleMoneyApp>
     WidgetsBinding.instance.removeObserver(this);
     const MethodChannel('simple_money/sms_changes').setMethodCallHandler(null);
     _transactions.removeListener(_syncDailyReminders);
+    if (_database != null) {
+      for (final source in _widgetSources) {
+        source.removeListener(_syncWidgets);
+      }
+      _security.removeListener(_lockChanged);
+    }
     _sync?.dispose();
     _themeMode.dispose();
     _security.dispose();

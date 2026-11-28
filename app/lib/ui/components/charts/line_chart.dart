@@ -8,6 +8,7 @@ import 'chart_data.dart';
 import 'chart_frame.dart';
 import 'chart_legend.dart';
 import 'chart_palette.dart';
+import 'chart_motion.dart';
 
 /// A horizontal marker across the plot: a budget limit, a target, an average.
 @immutable
@@ -124,20 +125,25 @@ class _LineChartState extends State<LineChart> {
           onHorizontalDragEnd: (_) => _select(null),
           // Its own layer: scrubbing repaints the plot, not the whole card.
           child: RepaintBoundary(
-            child: CustomPaint(
-              painter: _LinePainter(
-                series: series,
-                slots: slots,
-                bounds: bounds,
-                filled: widget.filled,
-                showEndMarkers: widget.showEndMarkers,
-                referenceLines: widget.referenceLines,
-                palette: palette,
-                selected: _selected,
-                labels: widget.labels,
-                formatValue: widget.formatValue,
-                style: chartLabelStyle(context),
-                scaler: MediaQuery.textScalerOf(context),
+            child: RevealOnView(
+              builder: (context, reveal) => ClipRect(
+                clipper: RevealClipper(reveal),
+                child: CustomPaint(
+                  painter: _LinePainter(
+                    series: series,
+                    slots: slots,
+                    bounds: bounds,
+                    filled: widget.filled,
+                    showEndMarkers: widget.showEndMarkers,
+                    referenceLines: widget.referenceLines,
+                    palette: palette,
+                    selected: _selected,
+                    labels: widget.labels,
+                    formatValue: widget.formatValue,
+                    style: chartLabelStyle(context),
+                    scaler: MediaQuery.textScalerOf(context),
+                  ),
+                ),
               ),
             ),
           ),

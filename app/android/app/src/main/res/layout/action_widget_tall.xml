@@ -1,0 +1,23 @@
+<!-- 1x2: the icon up top, its name at the foot. The whole card is the tap target. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/quick_widget" android:layout_width="match_parent" android:layout_height="match_parent">
+    <ImageView android:id="@+id/widget_fill" android:src="@drawable/widget_card_fill" android:tint="@color/widget_surface"
+        android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitXY"
+        android:importantForAccessibility="no" />
+    <ImageView android:id="@+id/widget_rim" android:src="@drawable/widget_card_rim" android:tint="@color/widget_rim"
+        android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitXY"
+        android:importantForAccessibility="no" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent"
+        android:orientation="vertical" android:gravity="center_horizontal" android:padding="12dp">
+        <FrameLayout android:layout_width="40dp" android:layout_height="40dp">
+            <ImageView android:id="@+id/widget_soft" android:src="@drawable/widget_soft_square" android:tint="@color/widget_soft"
+                android:layout_width="match_parent" android:layout_height="match_parent" android:importantForAccessibility="no" />
+            <ImageView android:id="@+id/widget_icon" android:src="@drawable/widget_card_add" android:tint="@color/widget_accent"
+                android:layout_width="22dp" android:layout_height="22dp" android:layout_gravity="center"
+                android:importantForAccessibility="no" />
+        </FrameLayout>
+        <TextView android:id="@+id/widget_label" android:text="@string/widget_entry_title" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:gravity="bottom|center_horizontal" android:maxLines="2"
+            android:ellipsize="end" android:textSize="12sp" android:fontFamily="sans-serif-medium"
+            android:textColor="@color/widget_text" />
+    </LinearLayout>
+</FrameLayout>

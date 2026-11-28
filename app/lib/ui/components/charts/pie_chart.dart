@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import 'chart_data.dart';
 import 'chart_palette.dart';
+import 'chart_motion.dart';
 
 /// Parts of one whole. [thickness] is the ring's width; pass 0 for a solid
 /// pie. A donut is the better default — the hole holds the total, which is
@@ -85,17 +86,20 @@ class PieChart extends StatelessWidget {
             : (details) => onSelect!(_sliceAt(details.localPosition, total)),
         child: SizedBox.square(
           dimension: size,
-          child: CustomPaint(
-            painter: _PiePainter(
-              slices: slices,
-              thickness: thickness,
-              selected: selectedIndex,
-              track: palette.track,
-            ),
-            child: Center(
-              child: Padding(
-                padding: EdgeInsets.all(thickness + 12),
-                child: inner,
+          child: RevealOnView(
+            builder: (context, reveal) => CustomPaint(
+              painter: _PiePainter(
+                reveal: reveal,
+                slices: slices,
+                thickness: thickness,
+                selected: selectedIndex,
+                track: palette.track,
+              ),
+              child: Center(
+                child: Padding(
+                  padding: EdgeInsets.all(thickness + 12),
+                  child: inner,
+                ),
               ),
             ),
           ),
@@ -128,11 +132,15 @@ class PieChart extends StatelessWidget {
 
 class _PiePainter extends CustomPainter {
   _PiePainter({
+    required this.reveal,
     required this.slices,
     required this.thickness,
     required this.selected,
     required this.track,
-  });
+  }) : super(repaint: reveal);
+
+  /// How far round the slices have swept, 0 to 1.
+  final Animation<double> reveal;
   final List<ChartEntry> slices;
   final double thickness;
   final int? selected;
@@ -164,7 +172,7 @@ class _PiePainter extends CustomPainter {
     for (var i = 0; i < slices.length; i++) {
       final slice = slices[i];
       if (slice.value <= 0) continue;
-      final sweep = slice.value / total * math.pi * 2;
+      final sweep = slice.value / total * math.pi * 2 * reveal.value;
       final dimmed = selected != null && selected != i;
       canvas.drawArc(
         selected == i ? rect.inflate(1.5) : rect,
@@ -181,6 +189,7 @@ class _PiePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_PiePainter old) =>
+      !identical(old.reveal, reveal) ||
       old.selected != selected ||
       old.thickness != thickness ||
       old.track != track ||

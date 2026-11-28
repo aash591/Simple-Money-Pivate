@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <dimen name="widget_radius">22dp</dimen>
+    <!-- One-row widgets stand as tall as a launcher's app icon. There is no
+         way to ask a launcher its icon size; this is the usual one. -->
+    <dimen name="widget_icon_size">52dp</dimen>
+</resources>

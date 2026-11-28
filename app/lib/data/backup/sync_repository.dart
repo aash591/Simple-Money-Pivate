@@ -313,12 +313,20 @@ class SyncRepository {
               .getSingle())
           .read<String>('mirror_id');
 
-  /// Whether the user has entered anything; default categories don't count.
+  /// Whether the user has entered anything. What the app makes for itself
+  /// doesn't count: default categories, and the one empty cash account it
+  /// starts an empty ledger with (see `ensureDefaultCashAccount`). The
+  /// tables are the ones [SyncBackup.hasLedgerData] counts.
   Future<bool> hasLedgerData() async =>
       (await db.customSelect(
-        '''SELECT EXISTS(SELECT 1 FROM accounts)
-            OR EXISTS(SELECT 1 FROM transactions)
-            OR EXISTS(SELECT 1 FROM budgets) AS present''',
+        '''SELECT EXISTS(SELECT 1 FROM transactions)
+            OR EXISTS(SELECT 1 FROM budgets)
+            OR EXISTS(SELECT 1 FROM debt_entries)
+            OR EXISTS(SELECT 1 FROM loans)
+            OR EXISTS(SELECT 1 FROM recurring_payments)
+            OR (SELECT COUNT(*) FROM accounts) > 1
+            OR EXISTS(SELECT 1 FROM accounts
+                      WHERE type <> 'cash' OR balance_minor <> 0) AS present''',
       ).getSingle()).read<int>('present') ==
       1;
 

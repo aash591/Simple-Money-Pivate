@@ -21,14 +21,12 @@ class PrivateAmount extends StatefulWidget {
   final TextStyle? maskStyle;
   final double height;
 
-  static DateTime? _revealedAt;
-
-  /// True for a moment after the eye was pressed to show amounts, so an
-  /// amount that appears then can roll into view, and one that appears for
-  /// any other reason (a new account, a refresh) just shows.
-  static bool get justRevealed =>
-      _revealedAt != null &&
-      DateTime.now().difference(_revealedAt!) < const Duration(seconds: 1);
+  /// Whether [context] is being shown by the eye being pressed just now, so
+  /// an amount appearing then can roll into view, and one that appears for
+  /// any other reason (a new account, a refresh) just shows. Read it once,
+  /// when first built: it is only true for the reveal itself.
+  static bool revealing(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<_Revealed>()?.now ?? false;
 
   @override
   State<PrivateAmount> createState() => _PrivateAmountState();
@@ -42,6 +40,9 @@ class _PrivateAmountState extends State<PrivateAmount>
   static int _mounted = 0;
 
   bool _pending = false;
+
+  /// Whether the last build showed the amount; see [PrivateAmount.revealing].
+  late bool _wasVisible = _shown.value;
 
   @override
   void initState() {
@@ -98,7 +99,6 @@ class _PrivateAmountState extends State<PrivateAmount>
     if (!mounted) return;
     setState(() => _pending = false);
     _sharedRevision = security?.amountPrivacyRevision;
-    if (allowed) PrivateAmount._revealedAt = DateTime.now();
     _shown.value = allowed;
     if (!allowed && security.error != null) {
       ScaffoldMessenger.maybeOf(context)
@@ -125,9 +125,21 @@ class _PrivateAmountState extends State<PrivateAmount>
     return _masked(context);
   }
 
+  /// True only for the build that turns the dots into the amount.
+  bool _revealedNow(bool visible) {
+    final now = visible && !_wasVisible;
+    _wasVisible = visible;
+    return now;
+  }
+
   Widget _masked(BuildContext context) => ValueListenableBuilder<bool>(
     valueListenable: _shown,
-    builder: (context, visible, _) => GestureDetector(
+    builder: (context, visible, _) => _maskedRow(context, visible),
+  );
+
+  Widget _maskedRow(BuildContext context, bool visible) {
+    final revealedNow = _revealedNow(visible);
+    return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: _pending ? () {} : _toggle,
       child: SizedBox(
@@ -140,7 +152,7 @@ class _PrivateAmountState extends State<PrivateAmount>
                 fit: BoxFit.scaleDown,
                 alignment: Alignment.centerLeft,
                 child: visible
-                    ? widget.child
+                    ? _Revealed(now: revealedNow, child: widget.child)
                     : Text(
                         '\u2022\u2022\u2022\u2022\u2022\u2022',
                         maxLines: 1,
@@ -171,6 +183,16 @@ class _PrivateAmountState extends State<PrivateAmount>
           ],
         ),
       ),
-    ),
-  );
+    );
+  }
+}
+
+/// Around a shown amount; [now] for the build that revealed it.
+class _Revealed extends InheritedWidget {
+  const _Revealed({required this.now, required super.child});
+  final bool now;
+
+  // Read once by the amounts below, never depended on.
+  @override
+  bool updateShouldNotify(_Revealed old) => false;
 }

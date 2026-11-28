@@ -8,6 +8,15 @@ import '../data/aurora_wallpaper.dart';
 import '../ui/theme/app_theme.dart';
 import 'pro_controller.dart';
 
+/// The saved style, accent (null when none was picked), light or dark, and
+/// whether dark is the true-black one.
+typedef SavedLook = ({
+  AppStyle style,
+  Color? accent,
+  ThemeMode mode,
+  bool black,
+});
+
 /// The looks a free user can try for an hour.
 enum PreviewLook { accent, style, wallpaper }
 
@@ -148,18 +157,34 @@ class AppearanceController extends ValueNotifier<ThemeMode> {
     _apply(prefs);
   }
 
-  void _apply(SharedPreferences prefs) {
-    style = AppStyle.values.firstWhere(
-      (style) => style.name == prefs.getString('ui_style'),
-      orElse: () =>
-          ProController.instance.featuresUnlocked ? AppStyle.glassy : freeStyle,
+  /// The look as saved, read without a controller: the home screen widgets
+  /// use this too, so they always match the app. An accent never picked, or
+  /// not a solid colour, is null.
+  static SavedLook savedLook(SharedPreferences prefs) {
+    final mode = ThemeMode.values.firstWhere(
+      (mode) => mode.name == prefs.getString('theme_mode'),
+      orElse: () => ThemeMode.system,
     );
-    final savedColor = prefs.getInt('accent_color');
-    if (savedColor != null &&
-        savedColor >= 0xff000000 &&
-        savedColor <= 0xffffffff) {
-      accentColor = Color(savedColor);
-    }
+    final color = prefs.getInt('accent_color');
+    return (
+      style: AppStyle.values.firstWhere(
+        (style) => style.name == prefs.getString('ui_style'),
+        orElse: () => ProController.instance.featuresUnlocked
+            ? AppStyle.glassy
+            : freeStyle,
+      ),
+      accent: color != null && color >= 0xff000000 && color <= 0xffffffff
+          ? Color(color)
+          : null,
+      mode: mode,
+      black: mode == ThemeMode.dark && (prefs.getBool('black_theme') ?? false),
+    );
+  }
+
+  void _apply(SharedPreferences prefs) {
+    final look = savedLook(prefs);
+    style = look.style;
+    if (look.accent != null) accentColor = look.accent!;
     _freeAccent = accentColor;
     _freeStyle = ProController.instance.featuresUnlocked ? style : freeStyle;
     final wallpaper = prefs.getString('aurora_wallpaper');
@@ -174,11 +199,8 @@ class AppearanceController extends ValueNotifier<ThemeMode> {
         );
     // Left behind by the removed Home glow switch; the glow is always on now.
     prefs.remove('home_glow');
-    value = ThemeMode.values.firstWhere(
-      (mode) => mode.name == prefs.getString('theme_mode'),
-      orElse: () => ThemeMode.system,
-    );
-    black = value == ThemeMode.dark && (prefs.getBool('black_theme') ?? false);
+    value = look.mode;
+    black = look.black;
     notifyListeners();
   }
 

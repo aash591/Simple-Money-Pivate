@@ -18,10 +18,9 @@ the name (ic_launcher_wallet3, ...) together with the manifest whenever the
 icon changes and the phone still shows the old one.
   mipmap-*/ic_app_art.png                 the bare transparent wallet, for the
                                           home screen widgets
-  drawable-nodpi/splash_icon_light.png    the splash icon, as in the app's
-  drawable-nodpi/splash_icon_dark.png     account-setup screen: the wallet on
-                                          a white tile, or on frosted glass in
-                                          dark mode, where white would glare
+  drawable-nodpi/splash_icon_light.png    the splash picture: the wallet
+  drawable-nodpi/splash_icon_dark.png     floating over a faint shadow,
+                                          straight on the page colour
 
 flutter_launcher_icons is not used for these: it would put the bare artwork
 back full-bleed, which launchers stretch into a purple square.
@@ -29,7 +28,7 @@ back full-bleed, which launchers stretch into a purple square.
 
 from pathlib import Path
 
-from PIL import Image, ImageChops, ImageDraw, ImageFilter
+from PIL import Image, ImageDraw, ImageFilter
 
 APP = Path(__file__).resolve().parent.parent
 RES = APP / 'android/app/src/main/res'
@@ -100,53 +99,44 @@ def legacy(source: Image.Image, size: int) -> Image.Image:
     return tile.resize((size, size), Image.LANCZOS)
 
 
-# The splash icon: the system draws a 288dp square; the tile is 160dp, its
-# corners 28% (as BackupHero in the app), the logo 84% of it. Drawn at 4x.
-SPLASH_PX = 288 * 4
-TILE_PX = 160 * 4
-LOGO_PX = round(TILE_PX * .84)
-ACCENT = (128, 85, 232)
+# The splash picture. The system draws a 288dp square but shows only the
+# 192dp circle in its middle, so everything stays inside that. Drawn at 4x;
+# the sizes below are in dp from the square's top.
+DP = 4
+SPLASH_PX = 288 * DP
+WALLET_W, WALLET_TOP = 96, 94
+SHADOW_Y, SHADOW_W, SHADOW_H = 196, 54, 5
 
 
-def rounded_mask(size: int, radius: int) -> Image.Image:
-    mask = Image.new('L', (size * 2, size * 2), 0)
-    ImageDraw.Draw(mask).rounded_rectangle(
-        (0, 0, size * 2 - 1, size * 2 - 1), radius=radius * 2, fill=255
+def soft_oval(width: float, height: float, blur: float, colour: tuple,
+              alpha: float) -> Image.Image:
+    """A blurred oval on the splash square, centred at the shadow's height."""
+    shape = Image.new('L', (SPLASH_PX, SPLASH_PX), 0)
+    cx, cy = SPLASH_PX / 2, SHADOW_Y * DP
+    ImageDraw.Draw(shape).ellipse(
+        (cx - width * DP / 2, cy - height * DP / 2,
+         cx + width * DP / 2, cy + height * DP / 2),
+        fill=round(255 * alpha),
     )
-    return mask.resize((size, size), Image.LANCZOS)
+    out = Image.new('RGBA', shape.size, colour + (0,))
+    out.putalpha(shape.filter(ImageFilter.GaussianBlur(blur * DP)))
+    return out
 
 
-def splash_icon(source: Image.Image, dark: bool) -> Image.Image:
+def splash_icon(wallet: Image.Image, dark: bool) -> Image.Image:
     canvas = Image.new('RGBA', (SPLASH_PX, SPLASH_PX))
-    left = (SPLASH_PX - TILE_PX) // 2
-    box = (left, left)
-    mask = rounded_mask(TILE_PX, round(TILE_PX * .28))
-    if dark:
-        # Frosted glass: a white veil, a little brighter at the top. No
-        # outline: a bright rim around it reads as a stray border.
-        veil = Image.new('RGBA', (TILE_PX, TILE_PX))
-        px = veil.load()
-        for y in range(TILE_PX):
-            alpha = round(255 * (.17 - .09 * y / TILE_PX))
-            for x in range(TILE_PX):
-                px[x, y] = (255, 255, 255, alpha)
-        veil.putalpha(ImageChops.multiply(veil.getchannel('A'), mask))
-        canvas.alpha_composite(veil, box)
-    else:
-        # A soft accent glow below the white tile, as the app draws it.
-        glow = Image.new('RGBA', (SPLASH_PX, SPLASH_PX))
-        shape = Image.new('L', (SPLASH_PX, SPLASH_PX), 0)
-        shape.paste(mask.point(lambda v: v * .16), (left, left + 32))
-        glow.putalpha(shape.filter(ImageFilter.GaussianBlur(56)))
-        glow.paste(Image.new('RGBA', glow.size, ACCENT + (0,)), mask=None)
-        glow.putalpha(shape.filter(ImageFilter.GaussianBlur(56)))
-        canvas.alpha_composite(glow)
-        tile = Image.new('RGBA', (TILE_PX, TILE_PX), (255, 255, 255, 255))
-        tile.putalpha(mask)
-        canvas.alpha_composite(tile, box)
+    # The gap between wallet and shadow is what lifts it into the air; the
+    # shadow itself is only a hint. On the dark page, where a dark shadow
+    # can't be seen, a faint glow of the wallet's colour stands in.
+    colour = (128, 85, 232) if dark else (52, 32, 112)
     canvas.alpha_composite(
-        fit(source, LOGO_PX, 1),
-        ((SPLASH_PX - LOGO_PX) // 2, (SPLASH_PX - LOGO_PX) // 2),
+        soft_oval(SHADOW_W, SHADOW_H, 3.5, colour, .3 if dark else .14)
+    )
+    width = WALLET_W * DP
+    height = round(wallet.height * width / wallet.width)
+    canvas.alpha_composite(
+        wallet.resize((width, height), Image.LANCZOS),
+        ((SPLASH_PX - width) // 2, WALLET_TOP * DP),
     )
     return canvas
 
@@ -171,7 +161,7 @@ def main() -> None:
     out = RES / 'drawable-nodpi'
     out.mkdir(exist_ok=True)
     for dark in (False, True):
-        splash_icon(full, dark).save(
+        splash_icon(source, dark).save(
             out / f"splash_icon_{'dark' if dark else 'light'}.png"
         )
     print('Launcher icons written to', RES)

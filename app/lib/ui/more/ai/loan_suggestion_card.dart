@@ -8,6 +8,7 @@ import '../../components/transactions/transaction_row.dart';
 import '../../theme/sheet_colors.dart';
 import '../../transactions/transaction_widgets.dart';
 import '../loans/loan_widgets.dart';
+import '../../components/settled_progress.dart';
 
 /// A suggested loan as it would stand once approved: what it is, how far
 /// along, which account pays, and each payment beside the transaction it
@@ -396,11 +397,14 @@ class _Progress extends StatelessWidget {
             value: '${(fraction * 100).floor()}% repaid',
             child: ClipRRect(
               borderRadius: BorderRadius.circular(4),
-              child: LinearProgressIndicator(
+              child: SettledProgress(
                 value: fraction,
-                minHeight: 8,
-                color: colors.income,
-                backgroundColor: colors.primary.withValues(alpha: 0.18),
+                builder: (context, value) => LinearProgressIndicator(
+                  value: value,
+                  minHeight: 8,
+                  color: colors.income,
+                  backgroundColor: colors.primary.withValues(alpha: 0.18),
+                ),
               ),
             ),
           ),

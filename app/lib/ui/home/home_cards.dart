@@ -1,4 +1,7 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+
+import '../../data/spend_widgets.dart';
 
 import '../../data/repositories/home_repository.dart';
 import '../../data/repositories/insights_repository.dart';
@@ -28,6 +31,7 @@ import 'cards/spending_pace_card.dart';
 import 'cards/upcoming_debts_card.dart';
 import 'cards/upcoming_emis_card.dart';
 import 'cards/upcoming_payments_card.dart';
+import 'cards/widgets_card.dart';
 
 /// Everything a Home card needs to show itself. Home fills it from the
 /// user's ledger; the arrange screen fills it with example data, so both
@@ -52,6 +56,7 @@ class HomeCardContext {
     this.viewingPast = false,
     this.spaced = true,
     this.paceNow,
+    this.widgetFigures,
   });
   final AccountStore accountStore;
   final CategoryStore categoryStore;
@@ -77,6 +82,9 @@ class HomeCardContext {
   /// Whether to leave the usual gap above a card. Off where cards are listed
   /// with their own spacing.
   final bool spaced;
+
+  /// What the home screen widgets show now; example figures when null.
+  final ValueListenable<SpendSnapshot?>? widgetFigures;
 
   /// Stands in for today when pacing the month, for example data.
   final DateTime? paceNow;
@@ -177,6 +185,10 @@ Widget? buildHomeCard(HomeCardId id, HomeCardContext c) {
         onSeeAll: c.onOpenTransactions,
       ),
     ),
+    // Only Android can add one from inside an app.
+    HomeCardId.widgets
+        when defaultTargetPlatform == TargetPlatform.android && data != null =>
+      spaced(WidgetsCard(currency: currency, figures: c.widgetFigures)),
     _ => null,
   };
 }

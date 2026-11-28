@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../components/adaptive_sheet.dart';
 import '../../theme/sheet_colors.dart';
+import '../../components/settled_progress.dart';
 
 /// Tells a fact which column of a [LoanReviewGrid] it sits in, so the
 /// second column can hug the card's trailing edge.
@@ -317,12 +318,15 @@ class LoanSummaryCard extends StatelessWidget {
               label: 'Principal repaid',
               value: '${(progress * 100).round()}%',
               child: ExcludeSemantics(
-                child: LinearProgressIndicator(
+                child: SettledProgress(
                   value: progress,
-                  minHeight: 8,
-                  borderRadius: BorderRadius.circular(8),
-                  color: colors.income,
-                  backgroundColor: colors.outline,
+                  builder: (context, value) => LinearProgressIndicator(
+                    value: value,
+                    minHeight: 8,
+                    borderRadius: BorderRadius.circular(8),
+                    color: colors.income,
+                    backgroundColor: colors.outline,
+                  ),
                 ),
               ),
             ),

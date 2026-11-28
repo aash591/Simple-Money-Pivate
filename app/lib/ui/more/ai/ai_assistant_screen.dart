@@ -168,7 +168,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
             // The blocks in the order they're used. While connecting, each
             // step is numbered, with its title outside above it.
             if (_settingUp) ...[
-              _stepLabel(1, 'Add SimpleMoney in Claude or ChatGPT'),
+              _stepLabel(1, 'Add a connector or plugin in Claude or ChatGPT'),
               _address(context),
               const SizedBox(height: appCardGap + 6),
               _stepLabel(2, 'When it asks for a code, come back and tap'),

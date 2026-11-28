@@ -3,6 +3,8 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import 'chart_motion.dart';
+
 /// A trend with no axes, small enough to sit inside a list row or a stat
 /// tile. It says "rising" or "falling", never "how much" — anything that
 /// needs a value read off it wants a [LineChart] instead.
@@ -26,11 +28,16 @@ class Sparkline extends StatelessWidget {
   Widget build(BuildContext context) => SizedBox(
     height: height,
     width: width,
-    child: CustomPaint(
-      painter: _SparklinePainter(
-        [for (final value in values) value.toDouble()],
-        color,
-        filled,
+    child: RevealOnView(
+      builder: (context, reveal) => ClipRect(
+        clipper: RevealClipper(reveal),
+        child: CustomPaint(
+          painter: _SparklinePainter(
+            [for (final value in values) value.toDouble()],
+            color,
+            filled,
+          ),
+        ),
       ),
     ),
   );

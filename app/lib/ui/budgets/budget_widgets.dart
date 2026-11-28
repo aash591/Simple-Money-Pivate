@@ -6,6 +6,7 @@ import '../components/app_icon.dart';
 import '../components/common.dart';
 import '../components/money_text.dart';
 import '../theme/app_theme.dart';
+import '../components/settled_progress.dart';
 
 /// Accent while under the limit, coral once spending passes it.
 Color budgetColor(BuildContext context, BudgetLine line) =>
@@ -69,8 +70,9 @@ class BudgetTotalIcon extends StatelessWidget {
 String budgetCaption(BudgetLine line, String Function(int) format) =>
     line.isOver ? '${format(-line.left)} over' : '${format(line.left)} left';
 
-/// A rounded track filled to how much of a budget is used; the fill eases to
-/// its new width when the numbers change, unless motion is reduced.
+/// A rounded track filled to how much of a budget is used; the fill eases in
+/// once the screen has settled, and to its new width when the numbers change,
+/// unless motion is reduced.
 class BudgetProgressBar extends StatelessWidget {
   const BudgetProgressBar({
     super.key,
@@ -89,13 +91,9 @@ class BudgetProgressBar extends StatelessWidget {
       child: Container(
         height: height,
         color: Theme.of(context).colorScheme.onSurface.withValues(alpha: .07),
-        child: TweenAnimationBuilder<double>(
-          tween: Tween(end: fraction.clamp(0, 1).toDouble()),
-          duration: MediaQuery.disableAnimationsOf(context)
-              ? Duration.zero
-              : const Duration(milliseconds: 450),
-          curve: Curves.easeOutCubic,
-          builder: (context, value, _) => FractionallySizedBox(
+        child: SettledProgress(
+          value: fraction.clamp(0, 1).toDouble(),
+          builder: (context, value) => FractionallySizedBox(
             alignment: Alignment.centerLeft,
             widthFactor: value,
             child: ColoredBox(color: color),

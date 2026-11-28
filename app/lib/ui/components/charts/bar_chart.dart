@@ -7,6 +7,7 @@ import 'chart_data.dart';
 import 'chart_frame.dart';
 import 'chart_legend.dart';
 import 'chart_palette.dart';
+import 'chart_motion.dart';
 
 /// Grouped puts one bar per series side by side in each slot — for comparing
 /// series against each other. Stacked adds them into one column — for a total
@@ -112,19 +113,22 @@ class _BarChartState extends State<BarChart> {
               ),
         // Its own layer: a tap repaints the plot, not the whole card.
         child: RepaintBoundary(
-          child: CustomPaint(
-            painter: _BarPainter(
-              series: widget.series,
-              slots: _slots,
-              bounds: bounds,
-              layout: widget.layout,
-              maxBarThickness: widget.maxBarThickness,
-              palette: palette,
-              selected: _selected,
-              labels: widget.labels,
-              formatValue: widget.formatValue,
-              style: chartLabelStyle(context),
-              scaler: MediaQuery.textScalerOf(context),
+          child: RevealOnView(
+            builder: (context, reveal) => CustomPaint(
+              painter: _BarPainter(
+                reveal: reveal,
+                series: widget.series,
+                slots: _slots,
+                bounds: bounds,
+                layout: widget.layout,
+                maxBarThickness: widget.maxBarThickness,
+                palette: palette,
+                selected: _selected,
+                labels: widget.labels,
+                formatValue: widget.formatValue,
+                style: chartLabelStyle(context),
+                scaler: MediaQuery.textScalerOf(context),
+              ),
             ),
           ),
         ),
@@ -154,6 +158,7 @@ class _BarChartState extends State<BarChart> {
 
 class _BarPainter extends CustomPainter {
   _BarPainter({
+    required this.reveal,
     required this.series,
     required this.slots,
     required this.bounds,
@@ -165,8 +170,10 @@ class _BarPainter extends CustomPainter {
     required this.formatValue,
     required this.style,
     required this.scaler,
-  });
+  }) : super(repaint: reveal);
 
+  /// How far the bars have grown in, 0 to 1.
+  final Animation<double> reveal;
   final List<ChartSeries> series;
   final int slots;
   final ChartBounds bounds;
@@ -278,7 +285,7 @@ class _BarPainter extends CustomPainter {
   /// A value too small to see still gets 2px, so "almost nothing" never reads
   /// as "nothing at all".
   double _length(double value, double height) =>
-      math.max(2, (value.abs() / bounds.span) * height);
+      math.max(2, (value.abs() / bounds.span) * height) * reveal.value;
 
   void _bar(
     Canvas canvas,
@@ -305,6 +312,7 @@ class _BarPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_BarPainter old) =>
+      !identical(old.reveal, reveal) ||
       old.selected != selected ||
       old.bounds != bounds ||
       old.layout != layout ||

@@ -22,6 +22,15 @@ String accountDetailLine(Account account) => account.lastDigits == null
     ? account.type.label
     : '\u2022\u2022\u2022\u2022 ${account.lastDigits}';
 
+/// Every account card's background: one quiet shade for all, a touch of the
+/// accent when [selected].
+Color accountCardColor(ColorScheme scheme, {bool selected = false}) {
+  final dark = scheme.brightness == Brightness.dark;
+  return selected
+      ? scheme.primary.withValues(alpha: dark ? .16 : .10)
+      : scheme.onSurface.withValues(alpha: dark ? .05 : .035);
+}
+
 /// The logo in a white disc, so dark and colourful marks read the same on
 /// the tinted panel.
 class AccountLogo extends StatelessWidget {
@@ -72,7 +81,6 @@ class AccountTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final dark = theme.brightness == Brightness.dark;
     final owes = account.balanceMinor < 0;
     final amount = formatAccountMoney(
       account.balanceMinor,
@@ -91,14 +99,7 @@ class AccountTile extends StatelessWidget {
         decoration: BoxDecoration(
           borderRadius: radius,
           border: Border.all(color: scheme.onSurface.withValues(alpha: .06)),
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [
-              scheme.primary.withValues(alpha: dark ? .16 : .10),
-              scheme.onSurface.withValues(alpha: dark ? .05 : .025),
-            ],
-          ),
+          color: accountCardColor(scheme),
         ),
         child: InkWell(
           onTap: onTap,

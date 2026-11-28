@@ -46,6 +46,9 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
       builder: (context, _) {
         final security = widget.controller;
         final blurred = security.blursPreview;
+        final locked =
+            security.requiresUnlock ||
+            (!security.ready && security.error != null);
         return Stack(
           fit: StackFit.expand,
           children: [
@@ -71,8 +74,7 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
                 ),
               ),
             ),
-            if (security.requiresUnlock ||
-                (!security.ready && security.error != null))
+            if (locked)
               _LockScreen(security: security, onRetry: _start)
             else if (security.covered)
               security.hideAppPreview

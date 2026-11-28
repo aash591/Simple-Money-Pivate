@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../data/spend_widgets.dart';
 import '../domain/transaction.dart';
 import '../state/account_store.dart';
 import '../state/category_store.dart';
@@ -69,11 +70,21 @@ class _QuickEntryScreenState extends State<QuickEntryScreen> {
         accountStore: widget.accounts,
         categoryStore: widget.categories,
         transactionStore: widget.transactions,
-        initialType: widget.action == 'income'
-            ? TransactionType.income
-            : TransactionType.expense,
+        // "entry" picks no type, so the sheet asks: expense, income or
+        // transfer.
+        initialType: switch (widget.action) {
+          'income' => TransactionType.income,
+          'expense' => TransactionType.expense,
+          _ => null,
+        },
       );
     }
+    // This engine closes with the sheet. A save has already started the
+    // widgets' recount (the app listens to the ledger); let it finish.
+    await SpendWidgets.idle().timeout(
+      const Duration(seconds: 2),
+      onTimeout: () {},
+    );
     if (mounted) await SystemNavigator.pop();
   }
 
@@ -122,9 +133,9 @@ class _QuickEntryScreenState extends State<QuickEntryScreen> {
                         },
                         child: const Text('Try again'),
                       ),
-                      TextButton(
+                      const TextButton(
                         onPressed: SystemNavigator.pop,
-                        child: const Text('Close'),
+                        child: Text('Close'),
                       ),
                     ],
                   ),

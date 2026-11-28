@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'chart_data.dart';
 import 'chart_frame.dart';
 import 'chart_palette.dart';
+import 'chart_motion.dart';
 
 /// Builds the mark inside a slice's callout badge — an icon, usually.
 typedef ChartBadgeBuilder = Widget Function(BuildContext context, int index);
@@ -64,10 +65,10 @@ class CalloutDonutChart extends StatefulWidget {
 }
 
 class _CalloutDonutChartState extends State<CalloutDonutChart>
-    with TickerProviderStateMixin {
+    with TickerProviderStateMixin, InViewTrigger {
   late final _reveal = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 900),
+    duration: ChartMotion.reveal,
   );
   late final _pop = AnimationController(
     vsync: this,
@@ -80,12 +81,13 @@ class _CalloutDonutChartState extends State<CalloutDonutChart>
 
   @override
   void didChangeDependencies() {
+    if (_reduceMotion) _reveal.value = 1;
     super.didChangeDependencies();
-    if (_reduceMotion) {
-      _reveal.value = 1;
-    } else if (_reveal.isDismissed) {
-      _reveal.forward();
-    }
+  }
+
+  @override
+  void onInView() {
+    if (_reveal.isDismissed) _reveal.forward();
   }
 
   @override
@@ -95,7 +97,6 @@ class _CalloutDonutChartState extends State<CalloutDonutChart>
     if (_selected != null && _selected! >= widget.slices.length) {
       _selected = _previous = null;
     }
-    if (!_reduceMotion) _reveal.forward(from: 0);
   }
 
   @override
@@ -195,11 +196,11 @@ class _CalloutDonutChartState extends State<CalloutDonutChart>
                   animation: Listenable.merge([_reveal, _pop]),
                   child: _center(context, g),
                   builder: (context, center) {
-                    final reveal = Curves.easeOutCubic.transform(_reveal.value);
+                    final reveal = ChartMotion.curve.transform(_reveal.value);
                     final labels = const Interval(
-                      .55,
+                      .45,
                       1,
-                      curve: Curves.easeOut,
+                      curve: ChartMotion.curve,
                     ).transform(_reveal.value);
                     final t = Curves.easeOutCubic.transform(_pop.value);
                     final alphas = [

@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'spend_widgets.dart';
+
 import 'package:crypto/crypto.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -294,7 +296,7 @@ Future<void> processBackgroundSms() async {
     }
     success = true;
   } finally {
-    await db?.close();
+    await SpendWidgets.closeAfterWork(db);
     await worker.invokeMethod<void>('complete', success);
   }
 }
@@ -325,7 +327,7 @@ Future<void> processBackgroundCategoryPick() async {
     // The transaction or category changed since the pill was shown; the
     // notification as it stands is still right.
   } finally {
-    await db?.close();
+    await SpendWidgets.closeAfterWork(db);
     await worker.invokeMethod<void>('complete', true);
   }
 }

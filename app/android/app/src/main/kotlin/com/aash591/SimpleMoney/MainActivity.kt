@@ -9,6 +9,20 @@ import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
 import android.view.HapticFeedbackConstants
+import android.view.animation.PathInterpolator
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
+import android.graphics.Canvas
+import android.graphics.ColorFilter
+import android.graphics.LinearGradient
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.PixelFormat
+import android.graphics.Rect
+import android.graphics.Shader
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.Drawable
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -25,6 +39,8 @@ open class MainActivity : FlutterFragmentActivity() {
 
         private const val CHANNEL = "simple_money/screen_lock"
         private const val SCREEN_OFF_KEY = "screen_turned_off"
+        private const val SPLASH_ICON_MS = 160L
+        private const val SPLASH_WAVE_MS = 850L
     }
 
     // Registers its contact-picker result callback, which Android only allows
@@ -32,6 +48,7 @@ open class MainActivity : FlutterFragmentActivity() {
     private val people = PeopleBridge(this)
     private val smsInbox = SmsInboxBridge(this)
     private var smsChanges: MethodChannel? = null
+    private var widgets: MethodChannel? = null
     private val smsChangedReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) { smsChanges?.invokeMethod("changed", null) }
     }
@@ -55,6 +72,7 @@ open class MainActivity : FlutterFragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (this !is TranslucentSheetActivity) leaveSplashGently()
         androidx.core.content.ContextCompat.registerReceiver(this, smsChangedReceiver,
             IntentFilter("$packageName.SMS_LEDGER_CHANGED"), androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
         // Registered for the activity's lifetime rather than only while
@@ -69,6 +87,7 @@ open class MainActivity : FlutterFragmentActivity() {
         if (this !is QuickEntryActivity) {
             QuickShortcuts.publish(this)
             refreshQuickActionWidgets(this)
+            SpendWidgets.redraw(this)
             openQuickAction(intent)
         }
     }
@@ -76,6 +95,7 @@ open class MainActivity : FlutterFragmentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (this !is QuickEntryActivity) openQuickAction(intent)
+        takeSpendTap(intent)?.let { widgets?.invokeMethod("openSpend", it) }
         // A cold start is on Home already; a running app may be anywhere.
         if (intent.getBooleanExtra("open_home", false)) {
             smsChanges?.invokeMethod("openHome", null)
@@ -154,6 +174,16 @@ open class MainActivity : FlutterFragmentActivity() {
         startActivity(entry)
     }
 
+    // The period of a spending widget that was tapped, taken once so that
+    // recreating the activity doesn't jump to it again.
+    private fun takeSpendTap(source: Intent): String? {
+        val period = source.getStringExtra(SpendWidgets.EXTRA_PERIOD) ?: return null
+        source.removeExtra(SpendWidgets.EXTRA_PERIOD)
+        // Reopening from Recents replays the intent that started the app.
+        if (source.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return null
+        return period
+    }
+
     override fun onDestroy() {
         smsInbox.dispose()
         unregisterReceiver(smsChangedReceiver)
@@ -172,6 +202,7 @@ open class MainActivity : FlutterFragmentActivity() {
         KeepAliveBridge(this).attach(flutterEngine)
         smsChanges = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "simple_money/sms_changes")
         RealtimeSmsNotifications.attach(this, flutterEngine)
+        widgets = SpendWidgets.attach(this, flutterEngine) { takeSpendTap(intent) }
         ImprovementBridge(this).attach(flutterEngine)
         paymentPlace.attach(flutterEngine)
         PdfTextBridge(this).attach(flutterEngine)
@@ -262,8 +293,115 @@ open class MainActivity : FlutterFragmentActivity() {
         runCatching { splashScreen.setSplashScreenTheme(theme) }
     }
 
+    // Without this the splash vanishes in one frame. Instead, once the app's
+    // first frame is ready, the wallet fades out first, then the splash's
+    // colour clears from the top down like a wave with a soft edge, quick to
+    // start and easing gently to the end. With animations off in the phone's
+    // settings, it simply goes.
+    private fun leaveSplashGently() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+        splashScreen.setOnExitAnimationListener { splash ->
+            val colour = (splash.background as? ColorDrawable)?.color
+                ?: getColor(R.color.launch_background)
+            val wave = SplashWave(colour)
+            splash.background = wave
+            splash.iconView?.animate()
+                ?.alpha(0f)
+                ?.setDuration(SPLASH_ICON_MS)
+                ?.setInterpolator(PathInterpolator(0.4f, 0f, 1f, 1f))
+                ?.start()
+            ValueAnimator.ofFloat(0f, 1f).apply {
+                startDelay = SPLASH_ICON_MS / 2
+                // Long enough, and evenly enough eased, that the clear is seen
+                // even where the haze is close to the page's own colour.
+                duration = SPLASH_WAVE_MS
+                interpolator = PathInterpolator(0.45f, 0f, 0.25f, 1f)
+                addUpdateListener { wave.progress = it.animatedValue as Float }
+                addListener(object : AnimatorListenerAdapter() {
+                    override fun onAnimationEnd(animation: Animator) = splash.remove()
+                })
+                start()
+            }
+        }
+    }
+
+    /**
+     * The splash's colour, cleared from the top-left corner towards the
+     * bottom-right to [progress] (0 to 1). There is no edge as such: the
+     * colour thins out gradually across a wide band, so it reads as a soft
+     * haze passing rather than a line.
+     */
+    private class SplashWave(colour: Int) : Drawable() {
+        private val paint = Paint()
+        private val shift = Matrix()
+
+        // A smooth ramp from clear to solid (an ease-in-out), not a straight
+        // one, so neither end of the band shows a seam.
+        private val colours = intArrayOf(
+            withAlpha(colour, 0f),
+            withAlpha(colour, .05f),
+            withAlpha(colour, .18f),
+            withAlpha(colour, .5f),
+            withAlpha(colour, .82f),
+            withAlpha(colour, .95f),
+            colour,
+        )
+        private val stops = floatArrayOf(0f, .15f, .3f, .5f, .7f, .85f, 1f)
+
+        var progress = 0f
+            set(value) {
+                field = value
+                invalidateSelf()
+            }
+
+        // The band, one FEATHER long along the diagonal from the top-left
+        // corner; each frame only moves it.
+        override fun onBoundsChange(bounds: Rect) {
+            val left = bounds.left.toFloat()
+            val top = bounds.top.toFloat()
+            paint.shader = LinearGradient(
+                left, top,
+                left + bounds.width() * FEATHER, top + bounds.height() * FEATHER,
+                colours, stops, Shader.TileMode.CLAMP,
+            )
+        }
+
+        override fun draw(canvas: Canvas) {
+            val box = bounds
+            // Along the diagonal: 0 at the top-left corner, 1 at the
+            // bottom-right. The band starts wholly before the corner and ends
+            // wholly past the far one, so the first frame is covered and the
+            // last is clear.
+            val start = -FEATHER + (1 + FEATHER) * progress
+            shift.setTranslate(box.width() * start, box.height() * start)
+            paint.shader?.setLocalMatrix(shift)
+            // The whole layer thins as it travels too, so it dissolves away
+            // with a lean rather than sliding off like a curtain.
+            paint.alpha = (255 * Math.pow(1.0 - progress, 1.1)).toInt()
+            canvas.drawRect(box, paint)
+        }
+
+        private fun withAlpha(colour: Int, alpha: Float) =
+            (colour and 0x00FFFFFF) or ((alpha * 255).toInt() shl 24)
+
+        override fun setAlpha(alpha: Int) {
+            paint.alpha = alpha
+        }
+
+        override fun setColorFilter(colorFilter: ColorFilter?) {
+            paint.colorFilter = colorFilter
+        }
+
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity() = PixelFormat.TRANSLUCENT
+
+        companion object {
+            const val FEATHER = .6f
+        }
+    }
+
     override fun onStop() {
-        if (this !is QuickEntryActivity && this !is SmsNotificationActivity) syncSplashTheme()
+        if (this !is TranslucentSheetActivity) syncSplashTheme()
         super.onStop()
     }
 }

@@ -5,13 +5,13 @@ import 'package:flutter/material.dart';
 /// Every screen has the same background, so the background never moves:
 /// only the content does. Opening a page, its background fades in over the
 /// old one (the same picture, so nothing seems to change) while the old
-/// content drifts aside and fades out, and the new content glides in a short
-/// way from the side and fades in. Going back plays it the other way.
+/// content fades out, and the new content fades in, drifting only a hair from
+/// the side. Going back plays it the other way.
 ///
 /// Nothing slides at the page level, so no edge ever opens onto the empty
 /// window behind.
 abstract final class PageMotion {
-  static const duration = Duration(milliseconds: 450);
+  static const duration = Duration(milliseconds: 420);
   static const reverseDuration = Duration(milliseconds: 380);
 
   /// The whole page, background included, fades in over the first half of
@@ -24,8 +24,8 @@ abstract final class PageMotion {
 
   /// How far, as a share of the width, the arriving content travels, and how
   /// far the covered content drifts the other way.
-  static const contentShift = 0.18;
-  static const coveredShift = 0.08;
+  static const contentShift = 0.04;
+  static const coveredShift = 0.0;
 
   /// Content moving: quick to start, gentle to stop, both ways. As reverse
   /// curves (they run from 1 down to 0) the ease-in curves also start quick.
@@ -35,7 +35,7 @@ abstract final class PageMotion {
   /// The content fades are slow and even, easing in and out, so nothing
   /// appears or disappears at once. Arriving content fades in across most of
   /// the move; leaving content fades over the first part of going back.
-  static const contentIn = Interval(0.1, 0.9, curve: Curves.easeInOut);
+  static const contentIn = Interval(0.15, 1, curve: Curves.easeInOut);
   static const contentOutBack = Interval(0.4, 1, curve: Curves.easeInOut);
 
   /// Covered content fades out over the first part of the move; uncovered

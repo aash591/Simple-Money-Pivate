@@ -4,6 +4,7 @@ import '../../../domain/account.dart';
 import '../../../domain/currency_scope.dart';
 import '../../components/account_tile.dart';
 import '../../components/common.dart';
+import '../../components/settled_progress.dart';
 
 /// Shared presentation for saved accounts and SMS account previews.
 class AccountCard extends StatefulWidget {
@@ -70,7 +71,6 @@ class _AccountCardState extends State<AccountCard> {
           );
     final colors = Theme.of(context).colorScheme;
     const radius = BorderRadius.all(Radius.circular(appCardRadius));
-    final dark = Theme.of(context).brightness == Brightness.dark;
     return AnimatedScale(
       scale: pressed ? .985 : 1,
       duration: Duration(
@@ -93,22 +93,11 @@ class _AccountCardState extends State<AccountCard> {
             color: Colors.transparent,
             borderRadius: radius,
             clipBehavior: Clip.antiAlias,
-            // The same soft tint as the account cards on Home.
+            // The same plain shade for every account, as on Home.
             child: Ink(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: [
-                    colors.primary.withValues(
-                      alpha: widget.selected
-                          ? (dark ? .24 : .16)
-                          : (dark ? .16 : .10),
-                    ),
-                    colors.onSurface.withValues(alpha: dark ? .05 : .025),
-                  ],
-                ),
-              ),
+              color: widget.selected
+                  ? accountCardColor(colors, selected: true)
+                  : null,
               child: InkWell(
                 onTap: onTap,
                 onTapDown: onTap == null
@@ -235,13 +224,17 @@ class _AccountCardState extends State<AccountCard> {
                         ),
                         if (used != null) ...[
                           const SizedBox(height: 10),
-                          LinearProgressIndicator(
+                          SettledProgress(
                             value: used,
-                            minHeight: 4,
-                            backgroundColor: colors.primary.withValues(
-                              alpha: .1,
-                            ),
-                            borderRadius: BorderRadius.circular(4),
+                            builder: (context, value) =>
+                                LinearProgressIndicator(
+                                  value: value,
+                                  minHeight: 4,
+                                  backgroundColor: colors.primary.withValues(
+                                    alpha: .1,
+                                  ),
+                                  borderRadius: BorderRadius.circular(4),
+                                ),
                           ),
                         ],
                       ],

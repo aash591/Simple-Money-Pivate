@@ -6,6 +6,21 @@
     <string name="widget_scan_description">Scan a UPI QR code and pay</string>
     <string name="widget_grid_label">Quick actions</string>
     <string name="widget_grid_description">Open the app, add income or expense, or scan UPI</string>
+    <string name="widget_spend_preview_title">Spent</string>
+    <!-- A zero-width space: launchers print a name under a widget, and this
+         leaves that line empty. -->
+    <string name="widget_no_label" translatable="false">​</string>
+    <string name="widget_today_title">Spent today</string>
+    <string name="widget_week_title">Spent this week</string>
+    <string name="widget_month_title">Spent this month</string>
+    <string name="widget_today_short">Today</string>
+    <string name="widget_week_short">This week</string>
+    <string name="widget_month_short">This month</string>
+    <string name="widget_entry_title">Add entry</string>
+    <string name="widget_today_description">What you’ve spent today</string>
+    <string name="widget_week_description">What you’ve spent since Monday</string>
+    <string name="widget_month_description">What you’ve spent this month</string>
+    <string name="widget_entry_description">Add an expense, income or transfer</string>
     <string name="shortcut_expense">Add expense</string>
     <string name="shortcut_income">Add income</string>
     <string name="shortcut_scan">Scan UPI</string>

@@ -69,7 +69,67 @@
             android:theme="@android:style/Theme.NoDisplay"
             android:taskAffinity="${applicationId}.quickshortcut"
             android:excludeFromRecents="true" android:noHistory="true" />
-        <receiver android:name=".ScanUpiWidget" android:label="Scan UPI" android:exported="false">
+        <receiver android:name=".SpentTodayWidget" android:label="@string/widget_no_label" android:exported="false">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/spent_today_widget_info" />
+        </receiver>
+        <receiver android:name=".SpentTodayWideWidget" android:label="@string/widget_no_label" android:exported="false">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/spent_today_wide_widget_info" />
+        </receiver>
+        <receiver android:name=".SpentTodaySmallWidget" android:label="@string/widget_no_label" android:exported="false">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/spent_today_small_widget_info" />
+        </receiver>
+        <receiver android:name=".SpentWeekWidget" android:label="@string/widget_no_label" android:exported="false">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/spent_week_widget_info" />
+        </receiver>
+        <receiver android:name=".SpentWeekWideWidget" android:label="@string/widget_no_label" android:exported="false">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/spent_week_wide_widget_info" />
+        </receiver>
+        <receiver android:name=".SpentWeekSmallWidget" android:label="@string/widget_no_label" android:exported="false">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/spent_week_small_widget_info" />
+        </receiver>
+        <receiver android:name=".SpentMonthWidget" android:label="@string/widget_no_label" android:exported="false">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/spent_month_widget_info" />
+        </receiver>
+        <receiver android:name=".SpentMonthWideWidget" android:label="@string/widget_no_label" android:exported="false">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/spent_month_wide_widget_info" />
+        </receiver>
+        <receiver android:name=".SpentMonthSmallWidget" android:label="@string/widget_no_label" android:exported="false">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/spent_month_small_widget_info" />
+        </receiver>
+        <receiver android:name=".ScanCardWidget" android:label="@string/widget_no_label" android:exported="false">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/scan_card_widget_info" />
+        </receiver>
+        <receiver android:name=".ScanCardWideWidget" android:label="@string/widget_no_label" android:exported="false">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/scan_card_wide_widget_info" />
+        </receiver>
+        <receiver android:name=".ScanCardSmallWidget" android:label="@string/widget_no_label" android:exported="false">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/scan_card_small_widget_info" />
+        </receiver>
+        <receiver android:name=".AddEntryWidget" android:label="@string/widget_no_label" android:exported="false">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/add_entry_widget_info" />
+        </receiver>
+        <receiver android:name=".AddEntryWideWidget" android:label="@string/widget_no_label" android:exported="false">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/add_entry_wide_widget_info" />
+        </receiver>
+        <receiver android:name=".AddEntrySmallWidget" android:label="@string/widget_no_label" android:exported="false">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/add_entry_small_widget_info" />
+        </receiver>
+        <receiver android:name=".ScanUpiWidget" android:label="Scan UPI (small)" android:exported="false">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/scan_upi_widget_info" />
         </receiver>

@@ -12,7 +12,7 @@ import '../../../state/transaction_store.dart';
 import '../../components/action_buttons.dart';
 import '../../components/app_toast.dart';
 import '../../components/animated_amount.dart';
-import '../../components/account_tile.dart' show AccountLogo;
+import '../../components/account_tile.dart' show AccountLogo, accountCardColor;
 import '../../components/app_icon.dart';
 import '../../components/private_amount.dart';
 import '../../components/search_field.dart';
@@ -312,7 +312,6 @@ class _BrokerTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final dark = theme.brightness == Brightness.dark;
     final text = theme.textTheme;
     final value = holdings.holdingsValueMinor(broker);
     final cost = holdings.holdingsCostMinor(broker);
@@ -325,14 +324,8 @@ class _BrokerTile extends StatelessWidget {
         decoration: BoxDecoration(
           borderRadius: radius,
           border: Border.all(color: scheme.onSurface.withValues(alpha: .06)),
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [
-              scheme.primary.withValues(alpha: dark ? .16 : .10),
-              scheme.onSurface.withValues(alpha: dark ? .05 : .025),
-            ],
-          ),
+          // The same quiet shade as every other account card.
+          color: accountCardColor(scheme),
         ),
         child: InkWell(
           onTap: onTap,

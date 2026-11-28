@@ -25,28 +25,42 @@ void main() {
       .map((text) => text.data ?? '')
       .join();
 
-  testWidgets('Digits roll vertically while the currency stays still', (
-    tester,
-  ) async {
+  testWidgets('A newly shown or changed amount does not roll', (tester) async {
     await tester.pumpWidget(host(1500));
-    final semantics = tester.ensureSemantics();
-    expect(find.bySemanticsLabel('INR 1500'), findsOneWidget);
-    semantics.dispose();
-    final currencyPosition = tester.getTopLeft(find.text('I'));
-    await tester.pump(const Duration(milliseconds: 180));
-    expect(tester.getTopLeft(find.text('I')), currencyPosition);
-    expect(
-      tester
-          .widgetList<Positioned>(find.byType(Positioned))
-          .any((position) => (position.top ?? 0) < 0),
-      isTrue,
-    );
-    await tester.pumpAndSettle();
+    expect(tester.hasRunningAnimations, isFalse);
     expect(displayed(tester), 'INR 1500');
     await tester.pumpWidget(host(-725));
-    await tester.pumpAndSettle();
+    expect(tester.hasRunningAnimations, isFalse);
     expect(displayed(tester), 'INR -725');
   });
+
+  testWidgets(
+    'Revealed digits roll vertically while the currency stays still',
+    (tester) async {
+      await tester.pumpWidget(host(1500, private: true));
+      await tester.tap(find.byTooltip('Show savings'));
+      await tester.pump();
+      await tester.pump();
+      final semantics = tester.ensureSemantics();
+      expect(find.bySemanticsLabel(RegExp('INR 1500')), findsOneWidget);
+      semantics.dispose();
+      final currency = find.descendant(
+        of: find.byType(AnimatedAmount),
+        matching: find.text('I'),
+      );
+      final currencyPosition = tester.getTopLeft(currency);
+      await tester.pump(const Duration(milliseconds: 180));
+      expect(tester.getTopLeft(currency), currencyPosition);
+      expect(
+        tester
+            .widgetList<Positioned>(find.byType(Positioned))
+            .any((position) => (position.top ?? 0) < 0),
+        isTrue,
+      );
+      await tester.pumpAndSettle();
+      expect(displayed(tester), 'INR 1500');
+    },
+  );
 
   testWidgets(
     'Rapid updates settle exactly and unchanged values do not roll again',

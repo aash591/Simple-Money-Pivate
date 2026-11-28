@@ -18,7 +18,7 @@ import android.os.Build
 import android.widget.RemoteViews
 
 internal fun quickAction(intent: Intent): String? =
-    intent.getStringExtra("quick_action")?.takeIf { it in listOf("upi", "income", "expense") }
+    intent.getStringExtra("quick_action")?.takeIf { it in listOf("upi", "income", "expense", "entry") }
 
 internal fun quickEntryIntent(context: Context, action: String) =
     Intent(context, QuickEntryActivity::class.java)
@@ -97,6 +97,41 @@ class ScanUpiWidget : QuickActionWidget("upi", R.layout.scan_upi_widget)
 class AddIncomeWidget : QuickActionWidget("income", R.layout.add_income_widget)
 class AddExpenseWidget : QuickActionWidget("expense", R.layout.add_expense_widget)
 
+/** One button in the app's theme, at any size from 1x1 to 2x2. */
+abstract class CardActionWidget(
+    private val action: String,
+    private val icon: Int,
+    private val label: Int,
+) : CardWidget() {
+    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) = draw(context, manager, ids)
+
+    override fun draw(context: Context, manager: AppWidgetManager, ids: IntArray) {
+        val name = context.getString(label)
+        val darkName = lazy { wallpaperWantsDarkText(context) }
+        for (id in ids) {
+            val tap = quickEntryPending(context, id, action)
+            manager.updateAppWidget(id, shapedCard(context, manager, id, LAYOUTS, darkName) { views ->
+                text(R.id.widget_label, "text")
+                views.setImageViewResource(R.id.widget_icon, icon)
+                views.setTextViewText(R.id.widget_label, name)
+                views.setContentDescription(R.id.quick_widget, name)
+                views.setOnClickPendingIntent(R.id.quick_widget, tap)
+            })
+        }
+    }
+
+    private companion object {
+        val LAYOUTS = CardLayouts(R.layout.action_widget_large, R.layout.action_widget_wide,
+            R.layout.action_widget_tall, R.layout.action_widget_small)
+    }
+}
+open class ScanCardWidget : CardActionWidget("upi", R.drawable.widget_card_scan, R.string.shortcut_scan)
+class ScanCardWideWidget : ScanCardWidget()
+class ScanCardSmallWidget : ScanCardWidget()
+open class AddEntryWidget : CardActionWidget("entry", R.drawable.widget_card_add, R.string.widget_entry_title)
+class AddEntryWideWidget : AddEntryWidget()
+class AddEntrySmallWidget : AddEntryWidget()
+
 /** 2x2 grid: open the app, add income, add expense, scan UPI. */
 class QuickActionsGridWidget : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
@@ -119,7 +154,8 @@ class QuickActionsGridWidget : AppWidgetProvider() {
 /** Replace saved RemoteViews too, so existing widgets pick up intent fixes. */
 internal fun refreshQuickActionWidgets(context: Context) {
     val manager = AppWidgetManager.getInstance(context)
-    for (provider in listOf(ScanUpiWidget(), AddIncomeWidget(), AddExpenseWidget(), QuickActionsGridWidget())) {
+    for (provider in listOf(ScanUpiWidget(), AddIncomeWidget(), AddExpenseWidget(), QuickActionsGridWidget()) +
+        SpendWidgets.actionCards) {
         val ids = manager.getAppWidgetIds(ComponentName(context, provider.javaClass))
         if (ids.isNotEmpty()) provider.onUpdate(context, manager, ids)
     }

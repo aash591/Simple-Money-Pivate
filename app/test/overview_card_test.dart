@@ -53,18 +53,15 @@ void main() {
     tester,
   ) async {
     await show(tester, summary(500, 100));
-    Finder segment(Color color) => find.byWidgetPredicate(
+    await tester.pumpAndSettle();
+    // A fifth went out: the filled part is a fifth of the 3px track.
+    final fill = find.byWidgetPredicate(
       (w) =>
-          w is DecoratedBox &&
-          w.decoration is BoxDecoration &&
-          (w.decoration as BoxDecoration).color == color,
+          w is FractionallySizedBox &&
+          ((w.widthFactor ?? 0) - .2).abs() < .001,
     );
-    final out = tester.getSize(segment(coral));
-    final left = tester.getSize(segment(green));
-    expect(out.height, 6);
-    expect(left.height, 6);
-    // A fifth went out, so the red part is a quarter of the green.
-    expect(out.width / left.width, closeTo(.25, .02));
+    expect(fill, findsOneWidget);
+    expect(tester.getSize(fill).height, 3);
   });
 
   testWidgets('spending past income says so, calmly', (tester) async {

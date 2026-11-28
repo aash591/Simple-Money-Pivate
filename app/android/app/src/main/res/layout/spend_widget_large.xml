@@ -1,0 +1,27 @@
+<!-- 2x2: an accent mark and the period up top, the amount resting below. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/spend_widget" android:layout_width="match_parent" android:layout_height="match_parent">
+    <ImageView android:id="@+id/widget_fill" android:src="@drawable/widget_card_fill" android:tint="@color/widget_surface"
+        android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitXY"
+        android:importantForAccessibility="no" />
+    <ImageView android:id="@+id/widget_rim" android:src="@drawable/widget_card_rim" android:tint="@color/widget_rim"
+        android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitXY"
+        android:importantForAccessibility="no" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent"
+        android:orientation="vertical" android:padding="16dp">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="horizontal" android:gravity="center_vertical">
+            <ImageView android:id="@+id/widget_mark" android:src="@drawable/widget_mark" android:tint="@color/widget_accent"
+                android:layout_width="3dp" android:layout_height="14dp" android:scaleType="fitXY"
+                android:importantForAccessibility="no" />
+            <TextView android:id="@+id/spend_title" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:maxLines="1" android:ellipsize="end" android:textSize="13sp" android:layout_marginStart="8dp"
+                android:textColor="@color/widget_subtle" />
+        </LinearLayout>
+        <TextView android:id="@+id/spend_amount" android:text="—" android:layout_width="match_parent"
+            android:layout_height="0dp" android:layout_weight="1" android:gravity="bottom|start" android:maxLines="1"
+            android:autoSizeTextType="uniform" android:autoSizeMinTextSize="14sp" android:autoSizeMaxTextSize="34sp"
+            android:textSize="34sp" android:fontFamily="sans-serif-medium" android:letterSpacing="-0.02"
+            android:textColor="@color/widget_text" />
+    </LinearLayout>
+</FrameLayout>

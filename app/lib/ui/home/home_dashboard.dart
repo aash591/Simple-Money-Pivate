@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../data/repositories/sms_import_repository.dart';
+import '../../data/spend_widgets.dart';
 import '../../state/sms_import_store.dart';
 import '../../data/repositories/home_repository.dart';
 import '../../data/repositories/insights_repository.dart';
@@ -319,6 +320,7 @@ class _HomeDashboardState extends State<HomeDashboard> {
             summary: error == null ? summary : null,
             insights: error == null ? insights : null,
             budget: budget,
+            widgetFigures: SpendWidgets.latest,
             onOpenTransactions: _transactions,
             onOpenBudgets: () =>
                 widget.onOpenBudgets(month, (currency.code, currency.digits)),

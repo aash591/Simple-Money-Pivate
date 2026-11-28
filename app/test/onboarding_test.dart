@@ -95,6 +95,8 @@ void main() {
       );
       await tester.pump(const Duration(milliseconds: 50));
     }
+    // Let the pages' crossfade finish, so only the new page is on screen.
+    if (ready()) await tester.pump(const Duration(milliseconds: 400));
     if (!ready()) {
       // What the screen showed instead, to see where it stopped.
       final texts = find
@@ -137,35 +139,31 @@ void main() {
     addTearDown(sync.dispose);
     await open(tester, sync: sync);
     await waitFor(tester, () => shows('Welcome to Simple Money'));
-    // The welcome lists every step that follows.
-    expect(find.text('Google Drive backup'), findsOneWidget);
-    expect(find.text('Payments from SMS'), findsOneWidget);
-    expect(find.text('Your accounts'), findsOneWidget);
     expect(find.bySemanticsLabel('Step 1 of 5'), findsOneWidget);
-    final heroTop = tester.getRect(find.byType(HeroSlot)).top;
-    final heroSize = tester.getSize(find.byType(HeroSlot));
+    final heroTop = tester.getRect(find.byType(HeroSlot).last).top;
+    final heroSize = tester.getSize(find.byType(HeroSlot).last);
     await tester.tap(find.text('Get started'));
-    await waitFor(tester, () => shows('Keep your data safe'));
+    await waitFor(tester, () => shows('Keep your story safe'));
     expect(find.text('Continue with Google'), findsOneWidget);
     // Says where the backup lives, before asking to sign in.
     expect(shows('private, hidden app data folder'), isTrue);
     expect(shows('Only Simple Money can open it'), isTrue);
     expect(find.bySemanticsLabel('Step 2 of 5'), findsOneWidget);
     // The picture is the same size and in the same place on every page.
-    expect(tester.getRect(find.byType(HeroSlot)).top, heroTop);
-    expect(tester.getSize(find.byType(HeroSlot)), heroSize);
+    expect(tester.getRect(find.byType(HeroSlot).last).top, heroTop);
+    expect(tester.getSize(find.byType(HeroSlot).last), heroSize);
     expect(tester.takeException(), isNull);
 
     await tester.tap(find.text('Skip'));
-    await waitFor(tester, () => shows('Enable Automatic Detection'));
-    expect(tester.getRect(find.byType(HeroSlot)).top, heroTop);
+    await waitFor(tester, () => shows('Let your bank texts do the typing'));
+    expect(tester.getRect(find.byType(HeroSlot).last).top, heroTop);
     expect(tester.takeException(), isNull);
 
     // Back returns to the backup step.
     await tester.binding.handlePopRoute();
-    await waitFor(tester, () => shows('Keep your data safe'));
+    await waitFor(tester, () => shows('Keep your story safe'));
     await tester.tap(find.text('Skip'));
-    await waitFor(tester, () => shows('Enable Automatic Detection'));
+    await waitFor(tester, () => shows('Let your bank texts do the typing'));
 
     await tester.tap(find.text('Skip'));
     await waitFor(tester, () => done);
@@ -201,12 +199,11 @@ void main() {
       ),
     );
     await waitFor(tester, () => shows('Welcome to Simple Money'));
-    expect(find.text('Currency'), findsOneWidget);
     await tester.tap(find.text('Get started'));
-    await waitFor(tester, () => shows('Each account can have'));
+    await waitFor(tester, () => shows('Each account can still keep'));
     expect(find.text('USD'), findsOneWidget);
     await tester.tap(find.text('Continue'));
-    await waitFor(tester, () => shows('Enable Automatic Detection'));
+    await waitFor(tester, () => shows('Let your bank texts do the typing'));
     expect(controller.code, 'USD');
     expect(
       (await prefs()).getString(MainCurrencyController.preferenceKey),
@@ -217,9 +214,8 @@ void main() {
   testWidgets('without Drive there is no backup step', (tester) async {
     await open(tester);
     await waitFor(tester, () => shows('Welcome to Simple Money'));
-    expect(find.text('Google Drive backup'), findsNothing);
     await tester.tap(find.text('Get started'));
-    await waitFor(tester, () => shows('Enable Automatic Detection'));
+    await waitFor(tester, () => shows('Let your bank texts do the typing'));
     await tester.tap(find.text('Skip'));
     await waitFor(tester, () => done);
     // No backup step was shown, so it isn't marked seen.
@@ -230,21 +226,17 @@ void main() {
     await open(tester);
     await waitFor(tester, () => shows('Welcome to Simple Money'));
     await tester.tap(find.text('Get started'));
-    await waitFor(tester, () => shows('Enable Automatic Detection'));
-    expect(shows('Bank transactions are picked out of your SMS'), isTrue);
-    expect(find.text('Your Privacy Matters'), findsOneWidget);
+    await waitFor(tester, () => shows('Let your bank texts do the typing'));
+    expect(shows('added the moment its SMS arrives'), isTrue);
     expect(
-      find.text('Only bank transaction messages are used'),
+      find.text('Only bank messages. OTPs and chats are skipped'),
       findsOneWidget,
     );
-    expect(
-      find.text('Messages are read on your device and never uploaded'),
-      findsOneWidget,
-    );
+    expect(find.text('Read on your phone, never uploaded'), findsOneWidget);
     expect(shows('ask to allow SMS and notifications'), isTrue);
-    // Skip is at the top right; Setup Permissions is the one bottom button.
+    // Skip is at the top right; Allow SMS is the one bottom button.
     expect(find.text('Skip'), findsOneWidget);
-    expect(find.text('Setup Permissions'), findsOneWidget);
+    expect(find.text('Allow SMS'), findsOneWidget);
     // Nothing is asked until the button is tapped.
     expect(inbox.requests, 0);
   });
@@ -256,18 +248,18 @@ void main() {
     await open(tester);
     await waitFor(tester, () => shows('Welcome to Simple Money'));
     await tester.tap(find.text('Get started'));
-    await waitFor(tester, () => shows('Enable Automatic Detection'));
-    await tester.tap(find.text('Setup Permissions'));
+    await waitFor(tester, () => shows('Let your bank texts do the typing'));
+    await tester.tap(find.text('Allow SMS'));
     await waitFor(tester, () => shows('Permission wasn’t given'));
     // Still on the same page, nothing finished, SMS off.
     expect(inbox.requests, 1);
     expect(done, isFalse);
     expect(store.enabled, isFalse);
     expect((await prefs()).getBool(Onboarding.doneKey), isNull);
-    expect(find.text('Setup Permissions'), findsOneWidget);
+    expect(find.text('Allow SMS'), findsOneWidget);
 
     // Trying again asks again, and is refused again.
-    await tester.tap(find.text('Setup Permissions'));
+    await tester.tap(find.text('Allow SMS'));
     await waitFor(tester, () => inbox.requests == 2);
     await waitFor(tester, () => shows('Permission wasn’t given'));
     expect(done, isFalse);
@@ -294,12 +286,12 @@ void main() {
     await open(tester);
     await waitFor(tester, () => shows('Welcome to Simple Money'));
     await tester.tap(find.text('Get started'));
-    await waitFor(tester, () => shows('Enable Automatic Detection'));
-    await tester.tap(find.text('Setup Permissions'));
+    await waitFor(tester, () => shows('Let your bank texts do the typing'));
+    await tester.tap(find.text('Allow SMS'));
     await waitFor(tester, () => inbox.requests == 1);
     await waitFor(tester, () => store.enabled);
     // The scan ends on its result; the balances wait for the person to go on.
-    await waitFor(tester, () => shows('Scan complete'));
+    await waitFor(tester, () => shows('Your money, in one place'));
     expect(shows('Check your balances'), isFalse);
     expect(inbox.requests, 1);
     expect(store.enabled, isTrue);
@@ -314,7 +306,7 @@ void main() {
 
     // Then the choice: save what was found, or only what comes from now on.
     await tester.tap(find.text('Continue'));
-    await waitFor(tester, () => shows('Save your transactions?'));
+    await waitFor(tester, () => shows('Bring in your past?'));
     await tester.tap(find.text('Save found transactions'));
     await waitFor(tester, () => done);
     expect((await prefs()).getBool(Onboarding.doneKey), isTrue);
@@ -326,7 +318,7 @@ void main() {
     await open(tester);
     await waitFor(tester, () => shows('Welcome to Simple Money'));
     await tester.tap(find.text('Get started'));
-    await waitFor(tester, () => shows('Enable Automatic Detection'));
+    await waitFor(tester, () => shows('Let your bank texts do the typing'));
     expect(find.text('Skip'), findsNothing);
     expect(find.bySemanticsLabel('Step 2 of 2'), findsOneWidget);
     await tester.tap(find.text('Finish'));

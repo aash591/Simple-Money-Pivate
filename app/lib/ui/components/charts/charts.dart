@@ -27,3 +27,4 @@ export 'line_chart.dart';
 export 'pie_chart.dart';
 export 'ranked_bar_chart.dart';
 export 'sparkline.dart';
+export 'chart_motion.dart';

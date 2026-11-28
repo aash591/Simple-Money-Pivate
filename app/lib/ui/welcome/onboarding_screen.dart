@@ -19,10 +19,8 @@ import '../../state/sms_import_store.dart';
 import '../../state/sync_controller.dart';
 import '../../state/transaction_store.dart';
 import '../components/action_buttons.dart';
-import '../components/common.dart';
 import '../components/currency_flag.dart';
 import '../components/feature_page.dart';
-import '../components/menu_list.dart';
 import '../more/accounts/account_card.dart';
 import '../more/accounts/currency_screen.dart';
 import '../more/accounts/edit_account_screen.dart';
@@ -30,7 +28,7 @@ import '../more/settings/sync/backup_widgets.dart';
 import '../more/settings/sync/backup_pin_screen.dart';
 import '../more/settings/sync/sync_flow.dart';
 import 'backup_welcome_screen.dart';
-import 'privacy_card.dart';
+import 'setup_art.dart';
 
 enum _Step { welcome, currency, backup, sms, accounts, save }
 
@@ -169,7 +167,11 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     setState(() => _steps = [_Step.welcome, ...setup]);
   }
 
+  /// The app has just opened on the welcome; see [_arriving].
+  bool _entering = true;
+
   void _next() {
+    _entering = false;
     if (_index + 1 < _steps!.length) {
       setState(() => _index++);
     } else {
@@ -230,7 +232,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
   Future<void> _connect() async {
     final sync = widget.sync!;
-    if (!await connectDrive(context, sync) || !mounted) return;
+    if (!await connectDrive(context, sync) || !mounted) {
+      return;
+    }
     // Backups can be locked with a PIN from the start; skipping is fine.
     if (sync.status?.encryption == null) {
       await showBackupPinFlow(
@@ -337,7 +341,6 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final step = _step;
     return PopScope(
       // Back steps back; it can't leave the scan, which is already running.
@@ -347,37 +350,13 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           setState(() => _index--);
         }
       },
-      child: Scaffold(
-        body: DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.center,
-              colors: [
-                theme.colorScheme.primary.withValues(alpha: .1),
-                theme.scaffoldBackgroundColor,
-              ],
-            ),
-          ),
-          child: SafeArea(
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 520),
-                child: step == null
-                    ? const SizedBox.expand()
-                    : AnimatedSwitcher(
-                        duration: MediaQuery.disableAnimationsOf(context)
-                            ? Duration.zero
-                            : const Duration(milliseconds: 200),
-                        child: SizedBox.expand(
-                          key: ValueKey(step),
-                          child: _page(context, step),
-                        ),
-                      ),
+      child: SetupScaffold(
+        child: step == null
+            ? const SizedBox.expand()
+            : SetupCrossfade(
+                page: step,
+                child: SizedBox.expand(child: _page(context, step)),
               ),
-            ),
-          ),
-        ),
       ),
     );
   }
@@ -393,65 +372,42 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             : 0);
   }
 
-  /// The welcome fills the page: the hero floats in the space above, the
-  /// setup list rests at the bottom, and a small screen or a big font just
-  /// scrolls.
-  Widget _welcomePage() => CustomScrollView(
-    slivers: [
-      SliverFillRemaining(
-        hasScrollBody: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
-          child: _WelcomeContent(
-            currency: _steps!.contains(_Step.currency),
-            backup: _steps!.contains(_Step.backup),
-            sms: _steps!.contains(_Step.sms),
-          ),
-        ),
-      ),
-    ],
-  );
+  /// While the app has just opened on the welcome, its parts arrive in turn:
+  /// the wallet, then the words, then the dots and the button.
+  Widget _arriving(_Step step, Widget child) =>
+      step == _Step.welcome && _entering
+      ? SetupEntrance(delay: const Duration(milliseconds: 500), child: child)
+      : child;
 
   Widget _page(BuildContext context, _Step step) => Column(
     children: [
-      _header(step),
+      _arriving(step, _header(step)),
       Expanded(
-        child: step == _Step.welcome
-            ? _welcomePage()
-            : LayoutBuilder(
-                builder: (context, box) => Scrollbar(
-                  controller: step == _Step.accounts ? _scroll : null,
-                  // The balances list is long: keep its handle on show.
-                  thumbVisibility: step == _Step.accounts,
-                  thickness: 5,
-                  radius: const Radius.circular(3),
-                  child: SingleChildScrollView(
-                    controller: step == _Step.accounts ? _scroll : null,
-                    padding: const EdgeInsets.symmetric(horizontal: 24),
-                    child: ConstrainedBox(
-                      constraints: BoxConstraints(minHeight: box.maxHeight),
-                      // Pictures sit at the top, so they stay put from page to page;
-                      // only the accounts step, which has none, is centred.
-                      child: Align(
-                        alignment: step == _Step.accounts
-                            ? Alignment.center
-                            : const Alignment(0, -1),
-                        child: switch (step) {
-                          _Step.welcome => const SizedBox.shrink(),
-                          _Step.currency => _currencyContent(context),
-                          _Step.backup => const BackupWelcomeContent(),
-                          _Step.sms => _SmsContent(denied: _smsDenied),
-                          _Step.accounts => _accountsContent(context),
-                          _Step.save => _saveContent(context),
-                        },
-                      ),
-                    ),
-                  ),
-                ),
-              ),
+        child: Scrollbar(
+          controller: step == _Step.accounts ? _scroll : null,
+          // The balances list is long: keep its handle on show.
+          thumbVisibility: step == _Step.accounts,
+          thickness: 5,
+          radius: const Radius.circular(3),
+          child: SetupScrollBody(
+            controller: step == _Step.accounts ? _scroll : null,
+            // Only the accounts step, which has no picture, is centred.
+            alignment: step == _Step.accounts
+                ? Alignment.center
+                : const Alignment(0, -1),
+            child: switch (step) {
+              _Step.welcome => _WelcomeContent(entering: _entering),
+              _Step.currency => _currencyContent(context),
+              _Step.backup => const BackupWelcomeContent(),
+              _Step.sms => _SmsContent(denied: _smsDenied),
+              _Step.accounts => _accountsContent(context),
+              _Step.save => _saveContent(context),
+            },
+          ),
+        ),
       ),
       switch (step) {
-        _Step.welcome => _welcomeBar(),
+        _Step.welcome => _arriving(step, _welcomeBar()),
         _Step.currency => _currencyBar(),
         _Step.backup => _backupBar(),
         _Step.sms => _smsBar(),
@@ -503,9 +459,18 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
   Widget _welcomeBar() => Padding(
     padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-    child: SizedBox(
-      width: double.infinity,
-      child: PillButton(label: 'Get started', onPressed: _next),
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          'About a minute to set up',
+          textAlign: TextAlign.center,
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+        const SizedBox(height: 12),
+        PillButton(label: 'Get started', onPressed: _next),
+      ],
     ),
   );
 
@@ -525,42 +490,65 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     final theme = Theme.of(context);
     final text = theme.textTheme;
     final currency = _currency!;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    return SetupContent(
+      art: SetupArtwork(
+        SetupArt.currency,
+        symbol: currencyPrefix(currency.code).trim(),
+      ),
+      title: const SetupTitle(
+        'What do you spend in?',
+        'Totals are shown in this currency. Each account can still keep '
+            'its own.',
+      ),
       children: [
-        const HeroSlot(child: RoundIcon(Icons.currency_exchange_rounded)),
-        const SizedBox(height: 24),
-        Text(
-          'Choose your currency',
-          textAlign: TextAlign.center,
-          style: text.headlineMedium,
-        ),
-        const SizedBox(height: 10),
-        Text(
-          'Each account can have its own currency, so you can mix them. This '
-          'main one is used for combined totals and summaries. Change it '
-          'anytime in More › Settings.',
-          textAlign: TextAlign.center,
-          style: text.bodyMedium?.copyWith(
-            color: theme.colorScheme.onSurfaceVariant,
-            height: 1.5,
-          ),
-        ),
-        const SizedBox(height: 24),
-        MoneyCard(
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
-          child: Material(
-            type: MaterialType.transparency,
-            child: ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: CurrencyFlag(currency.territory),
-              title: Text(currency.code, style: text.titleMedium),
-              subtitle: Text(currency.name),
-              trailing: const Icon(Icons.chevron_right_rounded),
-              onTap: _pickCurrency,
+        const SizedBox(height: 26),
+        Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            onTap: _pickCurrency,
+            borderRadius: BorderRadius.circular(16),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(
+                  color: theme.colorScheme.onSurface.withValues(alpha: .12),
+                ),
+              ),
+              child: Row(
+                children: [
+                  CurrencyFlag(currency.territory),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(currency.code, style: text.titleMedium),
+                        Text(
+                          currency.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: text.bodySmall,
+                        ),
+                      ],
+                    ),
+                  ),
+                  Text(
+                    'Change',
+                    style: text.labelLarge?.copyWith(
+                      color: theme.colorScheme.primary,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
+        ),
+        const SizedBox(height: 12),
+        Text(
+          'You can change it later in More › Settings.',
+          textAlign: TextAlign.center,
+          style: text.bodySmall,
         ),
         if (_error != null) ...[
           const SizedBox(height: 14),
@@ -603,7 +591,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     child: SizedBox(
       width: double.infinity,
       child: PillButton(
-        label: _smsWasOn ? 'Finish' : 'Setup Permissions',
+        label: _smsWasOn ? 'Finish' : 'Allow SMS',
         loading: _asking,
         onPressed: _allowSms,
       ),
@@ -652,7 +640,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         ),
         const SizedBox(height: 10),
         PillButton(
-          label: 'Only save from now on',
+          label: 'Start from today',
           primary: false,
           onPressed: _saving ? null : () => _chooseSaving(false),
         ),
@@ -685,42 +673,17 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   }
 
   Widget _saveContent(BuildContext context) {
-    final theme = Theme.of(context);
-    final text = theme.textTheme;
     final number = NumberFormat.decimalPattern();
-    final accounts = _rows?.length ?? 0;
     final found = _sms.foundTransactions;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    return SetupContent(
+      art: const SetupArtwork(SetupArt.save),
+      title: SetupTitle(
+        'Bring in your past?',
+        'Save the ${number.format(found)} '
+            '${found == 1 ? 'payment' : 'payments'} found in your SMS, or '
+            'start fresh from today. Your accounts stay either way.',
+      ),
       children: [
-        const RoundIcon(Icons.receipt_long_rounded),
-        const SizedBox(height: 24),
-        Text(
-          'Save your transactions?',
-          textAlign: TextAlign.center,
-          style: text.headlineMedium,
-        ),
-        const SizedBox(height: 10),
-        Text(
-          'Here are your ${number.format(accounts)} ${accounts == 1 ? 'account' : 'accounts'}, '
-          'and we found ${number.format(found)} ${found == 1 ? 'transaction' : 'transactions'} '
-          'in your SMS. You can go back to edit your accounts. Your accounts '
-          'are kept either way.',
-          textAlign: TextAlign.center,
-          style: text.bodyMedium?.copyWith(
-            color: theme.colorScheme.onSurfaceVariant,
-            height: 1.5,
-          ),
-        ),
-        const SizedBox(height: 22),
-        Row(
-          children: [
-            Expanded(child: _Figure(number.format(found), 'Transactions')),
-            const SizedBox(width: 10),
-            Expanded(child: _Figure(number.format(accounts), 'Accounts')),
-          ],
-        ),
         if (_error != null) ...[
           const SizedBox(height: 14),
           ErrorBanner(_error!),
@@ -732,42 +695,20 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   /// What the scan found, before the balances: how much it added, and a
   /// button to go and check the accounts.
   Widget _scanResult(BuildContext context, List<Account> rows) {
-    final theme = Theme.of(context);
-    final text = theme.textTheme;
     final number = NumberFormat.decimalPattern();
-    final saved = _sms.foundTransactions;
-    final banks = _sms.foundAccounts.length;
-    final muted = text.bodyMedium?.copyWith(
-      color: theme.colorScheme.onSurfaceVariant,
-      height: 1.5,
-    );
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    return SetupContent(
+      art: const SetupArtwork(SetupArt.found),
+      title: const SetupTitle(
+        'Your money, in one place',
+        'Balances come from your bank SMS. Banks don’t always send the '
+            'latest, so give each one a quick look.',
+      ),
       children: [
-        const RoundIcon(Icons.task_alt_rounded),
-        const SizedBox(height: 24),
-        Text(
-          'Scan complete',
-          textAlign: TextAlign.center,
-          style: text.headlineMedium,
-        ),
-        const SizedBox(height: 10),
-        Text(
-          'Balances are taken from your bank SMS. Banks don’t always send the '
-          'latest balance, so check each one next. You can adjust a balance '
-          'later too.',
-          textAlign: TextAlign.center,
-          style: muted,
-        ),
-        const SizedBox(height: 22),
-        Row(
-          children: [
-            Expanded(child: _Figure(number.format(saved), 'Transactions')),
-            const SizedBox(width: 10),
-            Expanded(child: _Figure(number.format(banks), 'Banks')),
-          ],
-        ),
+        const SizedBox(height: 26),
+        _Figures([
+          (number.format(_sms.foundTransactions), 'Payments'),
+          (number.format(_sms.foundAccounts.length), 'Banks'),
+        ]),
         if (_sms.error != null) ...[
           const SizedBox(height: 14),
           ErrorBanner(_sms.error!),
@@ -786,46 +727,25 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     );
     final rows = _rows;
     if (rows == null) {
-      return Column(
-        mainAxisSize: MainAxisSize.min,
+      return SetupContent(
+        art: const SetupArtwork(SetupArt.sms),
+        title: SetupTitle(
+          'Reading your bank messages',
+          _sms.importing
+              ? 'Saving your payments…'
+              : '${number.format(_sms.scannedMessages)} checked so far',
+        ),
         children: [
-          const RoundIcon(Icons.manage_search_rounded),
           const SizedBox(height: 24),
-          Text(
-            'Finding your accounts',
-            textAlign: TextAlign.center,
-            style: text.headlineMedium,
-          ),
-          const SizedBox(height: 10),
-          Text(
-            _sms.importing
-                ? 'Saving your transactions…'
-                : '${number.format(_sms.scannedMessages)} messages checked',
-            textAlign: TextAlign.center,
-            style: muted,
-          ),
-          const SizedBox(height: 22),
           const LinearProgressIndicator(
-            borderRadius: BorderRadius.all(Radius.circular(4)),
+            minHeight: 3,
+            borderRadius: BorderRadius.all(Radius.circular(2)),
           ),
-          const SizedBox(height: 22),
-          Row(
-            children: [
-              Expanded(
-                child: _Figure(
-                  number.format(_sms.foundTransactions),
-                  'Transactions',
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: _Figure(
-                  number.format(_sms.foundAccounts.length),
-                  'Banks',
-                ),
-              ),
-            ],
-          ),
+          const SizedBox(height: 26),
+          _Figures([
+            (number.format(_sms.foundTransactions), 'Payments'),
+            (number.format(_sms.foundAccounts.length), 'Banks'),
+          ]),
         ],
       );
     }
@@ -875,84 +795,29 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   }
 }
 
-/// The welcome: what Simple Money does, and the steps that follow.
+/// The welcome: the wallet, and why it is worth a minute.
 class _WelcomeContent extends StatelessWidget {
-  const _WelcomeContent({
-    required this.currency,
-    required this.backup,
-    required this.sms,
-  });
-  final bool currency, backup, sms;
+  const _WelcomeContent({required this.entering});
+
+  /// The app has just opened on it: the words follow the wallet in.
+  final bool entering;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final text = theme.textTheme;
-    // The hero floats a little above the middle of the free space, and the
-    // setup list rests at the bottom.
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Expanded(
-          child: Align(
-            alignment: const Alignment(0, -.25),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                const HeroSlot(child: AppLogoTile(size: 120)),
-                const SizedBox(height: 28),
-                Text(
-                  'Welcome to Simple Money',
-                  textAlign: TextAlign.center,
-                  style: text.headlineMedium,
-                ),
-                const SizedBox(height: 10),
-                Text(
-                  'Build better money habits and move toward financial freedom.',
-                  textAlign: TextAlign.center,
-                  style: text.bodyMedium?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                    height: 1.5,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 24),
-        MenuGroup(
-          label: 'Quick setup',
-          children: [
-            if (currency)
-              const MenuRow(
-                icon: Icons.currency_exchange_rounded,
-                title: 'Currency',
-                trailing: SizedBox.shrink(),
-              ),
-            if (backup)
-              MenuRow(
-                icon: Icons.cloud_rounded,
-                title: 'Google Drive backup',
-                trailing: const SizedBox.shrink(),
-              ),
-            if (sms)
-              MenuRow(
-                icon: Icons.sms_rounded,
-                title: 'Payments from SMS',
-                trailing: const SizedBox.shrink(),
-              ),
-            if (sms)
-              const MenuRow(
-                icon: Icons.account_balance_wallet_rounded,
-                title: 'Your accounts',
-                trailing: SizedBox.shrink(),
-              ),
-          ],
-        ),
-        // Air between the list and the button below.
-        const SizedBox(height: 12),
-      ],
+    const title = SetupTitle(
+      'Welcome to Simple Money',
+      'Every coffee, bill and payday in one calm place. See where your '
+          'money goes, and keep more of it.',
+    );
+    return SetupContent(
+      art: const SetupArtwork(SetupArt.welcome),
+      title: entering
+          ? const SetupEntrance(
+              delay: Duration(milliseconds: 250),
+              child: title,
+            )
+          : title,
+      children: [],
     );
   }
 }
@@ -965,60 +830,39 @@ class _SmsContent extends StatelessWidget {
   final bool denied;
 
   @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final text = theme.textTheme;
-    final muted = text.bodyMedium?.copyWith(
-      color: theme.colorScheme.onSurfaceVariant,
-      height: 1.5,
-    );
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        const HeroSlot(child: RoundIcon(Icons.sms_rounded)),
-        const SizedBox(height: 24),
-        Text(
-          'Enable Automatic Detection',
-          textAlign: TextAlign.center,
-          style: text.headlineMedium,
+  Widget build(BuildContext context) => SetupContent(
+    art: const SetupArtwork(SetupArt.sms),
+    title: const SetupTitle(
+      'Let your bank texts do the typing',
+      'Each payment is added the moment its SMS arrives. No more typing '
+          'in every coffee.',
+    ),
+    children: [
+      const SizedBox(height: 26),
+      const SetupPoints([
+        (Icons.phone_android_rounded, 'Read on your phone, never uploaded'),
+        (
+          Icons.mark_chat_read_outlined,
+          'Only bank messages. OTPs and chats are skipped',
         ),
-        const SizedBox(height: 10),
-        Text(
-          'Bank transactions are picked out of your SMS and added for you, '
-          'including new ones as they arrive.',
-          textAlign: TextAlign.center,
-          style: muted,
-        ),
-        const SizedBox(height: 24),
-        const PrivacyCard(
-          title: 'Your Privacy Matters',
-          points: [
-            'Only bank transaction messages are used',
-            'Messages are read on your device and never uploaded',
-            'Not sold or shared with anyone',
-            'OTPs and personal messages are ignored',
-            'You can turn this off anytime in More › Settings',
-          ],
-        ),
-        if (denied) ...[
-          const SizedBox(height: 14),
-          const ErrorBanner(
-            'Permission wasn’t given. Tap Setup Permissions to try again, '
-            'or turn it on in Android Settings › Apps › Simple Money › '
-            'Permissions.',
-          ),
-        ],
+        (Icons.toggle_off_outlined, 'Turn it off anytime in More › Settings'),
+      ]),
+      if (denied) ...[
         const SizedBox(height: 14),
-        Text(
-          'Your phone will ask to allow SMS and notifications. '
-          'You can skip this and add transactions yourself.',
-          textAlign: TextAlign.center,
-          style: text.bodySmall,
+        const ErrorBanner(
+          'Permission wasn’t given. Tap Allow SMS to try again, or turn it on '
+          'in Android Settings › Apps › Simple Money › Permissions.',
         ),
       ],
-    );
-  }
+      const SizedBox(height: 14),
+      Text(
+        'Your phone will ask to allow SMS and notifications. Or skip, and '
+        'add payments yourself.',
+        textAlign: TextAlign.center,
+        style: Theme.of(context).textTheme.bodySmall,
+      ),
+    ],
+  );
 }
 
 class _Dots extends StatelessWidget {
@@ -1055,22 +899,32 @@ class _Dots extends StatelessWidget {
   }
 }
 
-class _Figure extends StatelessWidget {
-  const _Figure(this.value, this.label);
-  final String value, label;
+/// Big numbers side by side, with what they count under them.
+class _Figures extends StatelessWidget {
+  const _Figures(this.figures);
+  final List<(String, String)> figures;
 
   @override
   Widget build(BuildContext context) {
-    final text = Theme.of(context).textTheme;
-    return MoneyCard(
-      padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
-      child: Column(
-        children: [
-          Text(value, style: text.titleLarge),
-          const SizedBox(height: 2),
-          Text(label, style: text.bodySmall),
-        ],
-      ),
+    final theme = Theme.of(context);
+    return Row(
+      children: [
+        for (final (value, label) in figures)
+          Expanded(
+            child: Column(
+              children: [
+                Text(
+                  value,
+                  style: theme.textTheme.headlineSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(label, style: theme.textTheme.bodySmall),
+              ],
+            ),
+          ),
+      ],
     );
   }
 }

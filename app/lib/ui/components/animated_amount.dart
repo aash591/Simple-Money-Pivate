@@ -2,16 +2,21 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../theme/app_motion.dart';
+
 import 'private_amount.dart';
 
 /// A money amount whose digits roll like an odometer. Currency symbols, signs
 /// and separators stay still; each digit reel turns on its own.
 ///
+/// It rolls only when the eye was just pressed to show amounts. Opening the
+/// app, switching account or period, a refresh and the like change the digits
+/// without any motion.
+///
 /// The motion is meant to be quiet: a long, soft deceleration with no
 /// overshoot, the digits at the right (the ones that change most) finishing
 /// first, and the reel fading out at its top and bottom edge so digits dissolve
-/// rather than being cut off. A rising value rolls up and a falling one rolls
-/// down. Nothing moves for reduced motion, or when the value hasn't changed.
+/// rather than being cut off. Nothing moves for reduced motion.
 ///
 /// Reusable anywhere an amount is shown: pass the minor-unit [value] and a
 /// [format] that turns it into text. Place inside PrivateAmount when the value
@@ -22,39 +27,21 @@ class AnimatedAmount extends StatefulWidget {
     required this.value,
     required this.format,
     this.style,
-    this.rollOnlyOnReveal = false,
   });
 
   final int value;
   final String Function(int) format;
   final TextStyle? style;
 
-  /// Roll only when the eye was just pressed to show amounts. Switching
-  /// account or period, a refresh and the like change the digits without
-  /// any motion.
-  final bool rollOnlyOnReveal;
-
-  /// The curve every reel decelerates along: quick off the mark, then a long
-  /// gentle settle (an ease-out-quint).
-  static const curve = Cubic(0.22, 1, 0.36, 1);
+  /// The curve every reel decelerates along: the app's shared settle.
+  static const curve = AppMotion.enter;
 
   @override
   State<AnimatedAmount> createState() => _AnimatedAmountState();
 }
 
 class _AnimatedAmountState extends State<AnimatedAmount> {
-  /// Which way the last change went: 1 up, -1 down.
-  int _direction = 1;
-  late final bool _rollOnMount =
-      !widget.rollOnlyOnReveal || PrivateAmount.justRevealed;
-
-  @override
-  void didUpdateWidget(AnimatedAmount oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.value != oldWidget.value) {
-      _direction = widget.value > oldWidget.value ? 1 : -1;
-    }
-  }
+  late final bool _rollOnMount = PrivateAmount.revealing(context);
 
   @override
   Widget build(BuildContext context) {
@@ -98,9 +85,7 @@ class _AnimatedAmountState extends State<AnimatedAmount> {
                     key: ValueKey(--place),
                     digit: digit,
                     place: place,
-                    rollsUp: _direction > 0,
                     roll: _rollOnMount,
-                    rollOnChange: !widget.rollOnlyOnReveal,
                     width: width,
                     height: height,
                     style: textStyle,
@@ -120,18 +105,15 @@ class _DigitReel extends StatefulWidget {
     super.key,
     required this.digit,
     required this.place,
-    required this.rollsUp,
     required this.roll,
-    required this.rollOnChange,
     required this.width,
     required this.height,
     required this.style,
   });
   final int digit, place;
-  final bool rollsUp;
 
-  /// Whether to roll into place when first shown, and when the digit changes.
-  final bool roll, rollOnChange;
+  /// Whether to roll into place when first shown.
+  final bool roll;
   final double width, height;
   final TextStyle style;
 
@@ -169,25 +151,8 @@ class _DigitReelState extends State<_DigitReel>
   void didUpdateWidget(_DigitReel oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.digit == widget.digit) return;
-    if (!widget.rollOnChange) {
-      _from = _to = widget.digit.toDouble();
-      _controller.value = 1;
-      return;
-    }
-    // Continue from the visible position if data updates mid-roll, then turn
-    // the way the value moved: up to the next matching digit, or down to the
-    // previous one.
-    _from = _position;
-    final base = _from.floorToDouble();
-    final turn = (widget.digit - base.toInt()) % 10;
-    if (widget.rollsUp) {
-      _to = base + turn;
-      if (_to <= _from) _to += 10;
-    } else {
-      _to = base + turn - 10;
-      if (_to >= _from) _to -= 10;
-    }
-    _controller.forward(from: 0);
+    _from = _to = widget.digit.toDouble();
+    _controller.value = 1;
   }
 
   @override
@@ -197,16 +162,16 @@ class _DigitReelState extends State<_DigitReel>
   }
 
   /// Fades the reel out over its top and bottom edge.
-  static final _edge = LinearGradient(
+  static final _edge = const LinearGradient(
     begin: Alignment.topCenter,
     end: Alignment.bottomCenter,
-    colors: const [
+    colors: [
       Color(0x00000000),
       Color(0xFF000000),
       Color(0xFF000000),
       Color(0x00000000),
     ],
-    stops: const [0, .22, .78, 1],
+    stops: [0, .22, .78, 1],
   );
 
   @override

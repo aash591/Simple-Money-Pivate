@@ -10,6 +10,7 @@ import 'home_card.dart';
 import '../../components/private_amount.dart';
 import '../../components/animated_amount.dart';
 import '../../components/empty_chart_preview.dart';
+import '../../components/settled_progress.dart';
 
 /// The month at a glance: what was saved, the money in and out behind it,
 /// and how much of the budget is left.
@@ -38,7 +39,6 @@ class OverviewCard extends StatelessWidget {
     final budget = this.budget;
     final empty = data.income == 0 && data.spent == 0;
     return HomeCard(
-      featured: true,
       padding: EdgeInsets.zero,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -46,7 +46,7 @@ class OverviewCard extends StatelessWidget {
           InkWell(
             onTap: onOpenTransactions,
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
+              padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -69,7 +69,7 @@ class OverviewCard extends StatelessWidget {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 4),
+                  const SizedBox(height: 12),
                   if (empty)
                     // Nothing this month yet: the card as it will look.
                     EmptyChartPreview(
@@ -106,7 +106,7 @@ class OverviewCard extends StatelessWidget {
             InkWell(
               onTap: onOpenBudgets,
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+                padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
                 child: Row(
                   children: [
                     const BudgetTotalIcon(size: 44),
@@ -122,10 +122,10 @@ class OverviewCard extends StatelessWidget {
     );
   }
 
-  /// A short verdict on the month, shown beside the title: the share of the
+  /// A short verdict on the month, shown at the foot of the card: the share of the
   /// income kept, or that more went out than came in. Null when there is
   /// nothing to judge.
-  Widget? _chip(BuildContext context) {
+  Widget? _verdict(BuildContext context) {
     final theme = Theme.of(context);
     final income = data.income, net = data.income - data.spent;
     final String text;
@@ -141,23 +141,14 @@ class OverviewCard extends StatelessWidget {
       // Quiet grey while on track; only an overspend gets a colour.
       color = net >= 0 ? theme.colorScheme.onSurfaceVariant : coral;
     }
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-      decoration: BoxDecoration(
-        color: color == coral
-            ? color.withValues(alpha: .10)
-            : theme.colorScheme.onSurface.withValues(alpha: .06),
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Text(
-        text,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        // The same face and size as the small labels around it.
-        style: theme.textTheme.bodySmall?.copyWith(
-          color: color,
-          fontWeight: FontWeight.w600,
-        ),
+    return Text(
+      text,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      // The same face and size as the small labels around it.
+      style: theme.textTheme.bodySmall?.copyWith(
+        color: color,
+        fontWeight: FontWeight.w600,
       ),
     );
   }
@@ -174,7 +165,7 @@ class OverviewCard extends StatelessWidget {
   }) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final chip = sample ? null : _chip(context);
+    final verdict = sample ? null : _verdict(context);
     final hero = AnimatedAmount(
       value: net,
       format: (value) => '${value < 0 ? '-' : ''}${_amount(value.abs())}',
@@ -200,55 +191,7 @@ class OverviewCard extends StatelessWidget {
               child: hero,
             ),
           ),
-        // Flush with the bar's left edge, which is where the amount starts.
-        if (chip != null) ...[
-          const SizedBox(height: 8),
-          Align(alignment: Alignment.centerLeft, child: chip),
-        ],
-        const SizedBox(height: 12),
-        // The bar is the month's money in: what went out, then what's left.
-        Semantics(
-          label: 'Spent ${(spentShare * 100).round()}% of money in',
-          child: SizedBox(
-            height: 4,
-            // Stretched, or the colour boxes have no child to size them and
-            // collapse to nothing.
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (spentShare > 0)
-                  Expanded(
-                    flex: (spentShare * 1000).round().clamp(1, 1000),
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        // Ink while on track, coral only once it passes the income.
-                        color: spent > income
-                            ? coral
-                            : colors.onSurface.withValues(alpha: .6),
-                        borderRadius: const BorderRadius.all(
-                          Radius.circular(2),
-                        ),
-                      ),
-                    ),
-                  ),
-                if (spentShare > 0 && spentShare < 1) const SizedBox(width: 2),
-                if (spentShare < 1)
-                  Expanded(
-                    flex: ((1 - spentShare) * 1000).round().clamp(1, 1000),
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: colors.onSurface.withValues(alpha: .10),
-                        borderRadius: const BorderRadius.all(
-                          Radius.circular(2),
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 20),
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -274,6 +217,47 @@ class OverviewCard extends StatelessWidget {
             ),
           ],
         ),
+        const SizedBox(height: 16),
+        // The bar is the month's money in: what went out, then what's left.
+        Semantics(
+          label: 'Spent ${(spentShare * 100).round()}% of money in',
+          child: SizedBox(
+            height: 3,
+            child: SettledProgress(
+              value: spentShare,
+              builder: (context, share) => Stack(
+                fit: StackFit.expand,
+                children: [
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: colors.onSurface.withValues(alpha: .10),
+                      borderRadius: const BorderRadius.all(
+                        Radius.circular(1.5),
+                      ),
+                    ),
+                  ),
+                  FractionallySizedBox(
+                    alignment: Alignment.centerLeft,
+                    widthFactor: share,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        // Ink while on track, coral only once it passes the
+                        // income.
+                        color: spent > income
+                            ? coral
+                            : colors.onSurface.withValues(alpha: .6),
+                        borderRadius: const BorderRadius.all(
+                          Radius.circular(1.5),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        if (verdict != null) ...[const SizedBox(height: 8), verdict],
       ],
     );
   }
@@ -323,14 +307,17 @@ class OverviewCard extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 10),
-        LinearProgressIndicator(
+        SettledProgress(
           value: budget.fraction.clamp(0.0, 1.0),
-          color: color,
-          backgroundColor: color.withValues(alpha: .12),
-          borderRadius: BorderRadius.circular(8),
-          minHeight: 6,
-          semanticsLabel: 'Budget used',
-          semanticsValue: '${budget.percentUsed.clamp(0, 100)}%',
+          builder: (context, value) => LinearProgressIndicator(
+            value: value,
+            color: color,
+            backgroundColor: color.withValues(alpha: .12),
+            borderRadius: BorderRadius.circular(8),
+            minHeight: 3,
+            semanticsLabel: 'Budget used',
+            semanticsValue: '${budget.percentUsed.clamp(0, 100)}%',
+          ),
         ),
       ],
     );
@@ -388,7 +375,7 @@ class _Flow extends StatelessWidget {
             value: value,
             format: format,
             style: theme.textTheme.titleSmall?.copyWith(
-              fontSize: 16,
+              fontSize: 17,
               color: theme.colorScheme.onSurface,
               fontWeight: FontWeight.w600,
               fontFeatures: const [FontFeature.tabularFigures()],

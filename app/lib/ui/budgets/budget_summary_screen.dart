@@ -22,6 +22,7 @@ import '../theme/app_theme.dart';
 import '../transactions/transaction_sheet.dart';
 import 'budget_widgets.dart';
 import 'set_budget_screen.dart';
+import '../components/settled_progress.dart';
 
 /// One budget's month at a glance: what's left, how the spending is pacing,
 /// where it went, how recent months compare, and the transactions behind it.
@@ -1147,13 +1148,9 @@ class _BudgetRing extends StatelessWidget {
       fit: StackFit.expand,
       children: [
         ExcludeSemantics(
-          child: TweenAnimationBuilder<double>(
-            tween: Tween(end: fraction.clamp(0, 1).toDouble()),
-            duration: MediaQuery.disableAnimationsOf(context)
-                ? Duration.zero
-                : const Duration(milliseconds: 650),
-            curve: Curves.easeOutCubic,
-            builder: (context, value, _) => CustomPaint(
+          child: SettledProgress(
+            value: fraction.clamp(0, 1).toDouble(),
+            builder: (context, value) => CustomPaint(
               painter: _RingPainter(
                 value: value,
                 color: color,
