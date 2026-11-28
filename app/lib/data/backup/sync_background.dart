@@ -15,16 +15,18 @@ void driveSyncDispatcher() {
     WidgetsFlutterBinding.ensureInitialized();
     if (task != _task) return true;
     final db = AppDatabase();
+    SyncEngine? engine;
     try {
       final repository = SyncRepository(db);
       await repository.bindInstallation(
         await DriveAuthorization().installationId(),
       );
       // In the background an upload shows at once, until it's done.
-      final engine = SyncEngine(
+      engine = SyncEngine(
         repository,
         progress: SyncNotifications()..background = true,
       );
+      // The upload and the pull share one connection.
       final uploaded = await engine.run();
       // The app opens with other phones' changes already merged.
       try {
@@ -34,6 +36,7 @@ void driveSyncDispatcher() {
     } catch (_) {
       return false;
     } finally {
+      engine?.close();
       await db.close();
     }
   });

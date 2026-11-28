@@ -30,21 +30,81 @@ class SyncEngine {
   final SyncRepository repository;
   final OpenMirrorTransport _openTransport;
 
-  static Future<MirrorTransport> _googleTransport(String email) async =>
-      DriveClient(
-        await DriveAuthorization()
-            .token(email: email)
-            .timeout(const Duration(seconds: 45)),
-      );
+  static Future<MirrorTransport> _googleTransport(String email) async {
+    Future<String> token() => DriveAuthorization()
+        .token(email: email)
+        .timeout(const Duration(seconds: 45));
+    return DriveClient(await token(), refreshToken: token);
+  }
+
+  /// The connection to Drive, kept between checks: a check every minute
+  /// then neither asks Google for a token nor sets up a new secure
+  /// connection each time. Dropped when the account changes or a request
+  /// fails, so the next check starts afresh.
+  _SharedTransport? _shared;
+  ({String email, Future<_SharedTransport> future})? _opening;
+  var _openings = 0;
+
+  Future<_SharedTransport> _sharedTransport(String email) {
+    final current = _shared;
+    if (current != null && current.email == email) return Future.value(current);
+    if (current != null) _retire(current);
+    final opening = _opening;
+    if (opening != null && opening.email == email) return opening.future;
+    final generation = ++_openings;
+    final future = Future.sync(() => _openTransport(email)).then((transport) {
+      final shared = _SharedTransport(email, transport);
+      // Asked for another account meanwhile: used once, then closed.
+      if (generation == _openings) {
+        _shared = shared;
+      } else {
+        shared.retired = true;
+      }
+      return shared;
+    });
+    _opening = (email: email, future: future);
+    future.then<void>((_) {}, onError: (Object _) {}).whenComplete(() {
+      if (generation == _openings) _opening = null;
+    });
+    return future;
+  }
+
+  void _retire(_SharedTransport shared) {
+    shared.retired = true;
+    if (identical(_shared, shared)) _shared = null;
+    if (shared.users == 0) shared.transport.close();
+  }
+
+  /// Runs [use] with the shared connection for [email].
+  Future<T> _withTransport<T>(
+    String email,
+    Future<T> Function(MirrorTransport transport) use,
+  ) async {
+    final shared = await _sharedTransport(email);
+    shared.users++;
+    try {
+      return await use(shared.transport);
+    } catch (_) {
+      _retire(shared);
+      rethrow;
+    } finally {
+      shared.users--;
+      if (shared.retired && shared.users == 0) shared.transport.close();
+    }
+  }
+
+  /// Closes the kept connection (e.g. when a background run ends).
+  void close() {
+    if (_shared case final shared?) _retire(shared);
+  }
 
   /// The newest backup on the connected account from another installation.
   Future<SyncBackup?> findBackup({bool requirePin = false}) async {
     final status = await repository.status();
     if (!status.enabled) return null;
-    final transport = await _openTransport(status.email!);
     final subject = await repository.subject();
     final keys = <String, BackupKey>{};
-    try {
+    return _withTransport(status.email!, (transport) async {
       return await findLatestBackup(
         transport,
         excludeMirrorId: await repository.mirrorId(),
@@ -58,9 +118,7 @@ class SyncEngine {
           return key;
         },
       );
-    } finally {
-      transport.close();
-    }
+    });
   }
 
   /// How long a check lists only files changed since the last one, and how
@@ -80,8 +138,7 @@ class SyncEngine {
   Future<int> pull({bool full = false}) async {
     final status = await repository.status();
     if (!status.enabled || status.restorePending) return 0;
-    final transport = await _openTransport(status.email!);
-    try {
+    return _withTransport(status.email!, (transport) async {
       final own = await repository.mirrorId();
       final listing = await repository.listState();
       final listAll =
@@ -162,7 +219,11 @@ class SyncEngine {
         return repository.mergeSnapshot(name, sequence, data);
       }
 
-      var changed = 0;
+      // What to download and merge, in the order it's merged.
+      final reads =
+          <
+            ({String name, int sequence, Future<SyncBackup?> Function() read})
+          >[];
       for (final phone in drivePhones(files, excludeMirrorId: own)) {
         final sections = phone.sections.entries.toList()
           ..sort((a, b) => compareSections(a.key, b.key));
@@ -179,35 +240,70 @@ class SyncEngine {
             await repository.markMerged(name, file.sequence);
             continue;
           }
-          final data = await _read(() => readFile(transport, file, lookup));
-          if (data != null) changed += await merge(name, file.sequence, data);
+          reads.add((
+            name: name,
+            sequence: file.sequence,
+            read: () => _read(() => readFile(transport, file, lookup)),
+          ));
         }
         // A phone on the previous version: its single file.
         if (phone.single case final single?) {
           final name = '${phone.mirrorId}/';
           if (single.sequence > (peers[name] ?? 0)) {
-            final data = await _read(() => readFile(transport, single, lookup));
-            if (data != null) {
-              changed += await merge(name, single.sequence, data);
-            }
+            reads.add((
+              name: name,
+              sequence: single.sequence,
+              read: () => _read(() => readFile(transport, single, lookup)),
+            ));
           }
         }
         // An older version's chain: only whole listings show all of it.
         if (listAll && phone.legacy.isNotEmpty) {
           final end = chainEnd(phone.legacy);
           if (end > (peers[phone.mirrorId] ?? 0)) {
-            final data = await _read(
-              () => readChain(transport, phone.legacy, lookup),
-            );
-            if (data != null) changed += await merge(phone.mirrorId, end, data);
+            reads.add((
+              name: phone.mirrorId,
+              sequence: end,
+              read: () =>
+                  _read(() => readChain(transport, phone.legacy, lookup)),
+            ));
           }
         }
       }
+      var changed = 0;
+      await downloadAhead(reads, (read) => read.read(), (read, data) async {
+        if (data == null) return;
+        changed += await merge(read.name, read.sequence, data);
+      });
       await repository.saveListState(cursor, full: listAll);
       if (nextToken != null) await repository.saveChangesToken(nextToken);
       return changed;
-    } finally {
-      transport.close();
+    });
+  }
+
+  /// How many files download at once while earlier ones are merged.
+  static const downloadsAhead = 4;
+
+  /// Runs [read] for [items], up to [downloadsAhead] at a time, and hands
+  /// each result to [use] in the items' order, one at a time: the waiting
+  /// is for the network, so it overlaps with merging what has arrived.
+  static Future<void> downloadAhead<T, R>(
+    List<T> items,
+    Future<R> Function(T item) read,
+    Future<void> Function(T item, R result) use,
+  ) async {
+    final started = <Future<R>?>[];
+    for (var i = 0; i < items.length; i++) {
+      while (started.length < items.length &&
+          started.length < i + downloadsAhead) {
+        final item = items[started.length];
+        // Awaited in turn below; one stopped early isn't an unhandled error.
+        final future = Future.sync(() => read(item))..ignore();
+        started.add(future);
+      }
+      final result = await started[i]!;
+      started[i] = null; // Merged: no need to keep it in memory.
+      await use(items[i], result);
     }
   }
 
@@ -264,23 +360,23 @@ class SyncEngine {
     if (backup.files.isNotEmpty) {
       final status = await repository.status();
       final subject = await repository.subject();
-      final transport = await _openTransport(status.email!);
-      try {
-        for (final file in backup.files) {
-          final data = await readFile(transport, file, (configuration) async {
+      await _withTransport(status.email!, (transport) async {
+        await downloadAhead(
+          backup.files,
+          (file) => readFile(transport, file, (configuration) async {
             if (subject == null) return null;
             return keyStore.read(subject, configuration);
-          });
-          await repository.mergeSnapshot(
-            '${file.mirrorId}/${file.section}',
-            file.sequence,
-            data,
-            quiet: true,
-          );
-        }
-      } finally {
-        transport.close();
-      }
+          }),
+          (file, data) => repository
+              .mergeSnapshot(
+                '${file.mirrorId}/${file.section}',
+                file.sequence,
+                data,
+                quiet: true,
+              )
+              .then((_) {}),
+        );
+      });
     }
     // An imported file replaces this phone's data only. Sync stays off
     // until turned on again, then offers to keep it or use the synced data.
@@ -472,8 +568,7 @@ class SyncEngine {
     await _owning((owner) async {
       // Off before listing, so no upload can land after the wipe.
       await repository.disconnect();
-      final transport = await _openTransport(email);
-      try {
+      await _withTransport(email, (transport) async {
         final files = await transport.listFiles();
         var next = 0;
         Future<void> worker() async {
@@ -485,9 +580,7 @@ class SyncEngine {
         await Future.wait([
           for (var i = 0; i < min(6, files.length); i++) worker(),
         ]);
-      } finally {
-        transport.close();
-      }
+      });
       await repository.forgetFiles();
       await repository.restartMirror();
     });
@@ -525,7 +618,7 @@ class SyncEngine {
     if (initial.restorePending) return false;
     if (initial.pending == 0) return true;
     if (!await repository.acquire(owner, force: force)) return false;
-    MirrorTransport? transport;
+    _SharedTransport? shared;
     try {
       // Re-read after acquiring ownership: an account change could have happened
       // between the initial status check and the lease acquisition.
@@ -544,7 +637,9 @@ class SyncEngine {
         encryptionFingerprint(current.encryption),
         await repository.encryptionAt(),
       );
-      transport = await _openTransport(current.email!);
+      shared = await _sharedTransport(current.email!);
+      shared.users++;
+      final transport = shared.transport;
       // Edits made during an upload go up with the next. Bounded so a
       // background run ends.
       var reported = false;
@@ -554,12 +649,46 @@ class SyncEngine {
           if (reported) progress?.finished();
           return true;
         }
-        progress?.started(plan.sections.length);
+        final total = plan.sections.length;
+        progress?.started(total);
         reported = true;
-        for (final (index, section) in plan.sections.indexed) {
-          if (!await repository.renew(owner)) return true;
-          await _uploadSection(transport, mirror, section, key, choice);
-          progress?.advanced(index + 1, plan.sections.length);
+        // A few at a time. The small tables (accounts, categories, ...) go
+        // up before the transactions and messages using them, as before.
+        var done = 0;
+        var stop = false;
+        for (final group in [
+          [
+            for (final s in plan.sections)
+              if (!s.contains('/')) s,
+          ],
+          [
+            for (final s in plan.sections)
+              if (s.contains('/')) s,
+          ],
+        ]) {
+          var next = 0;
+          Future<void> worker() async {
+            while (!stop && next < group.length) {
+              final section = group[next++];
+              if (!await repository.renew(owner)) {
+                stop = true;
+                return;
+              }
+              try {
+                await _uploadSection(transport, mirror, section, key, choice);
+              } catch (_) {
+                stop = true; // The others finish; nothing more starts.
+                rethrow;
+              }
+              progress?.advanced(++done, total);
+            }
+          }
+
+          await Future.wait([
+            for (var i = 0; i < min(uploadsAtOnce, group.length); i++) worker(),
+          ]);
+          // Ownership lost: another runner carries on.
+          if (stop) return true;
         }
         for (final MapEntry(key: section, value: fileId)
             in plan.retire.entries) {
@@ -583,6 +712,8 @@ class SyncEngine {
       }
       return waiting == 0;
     } catch (error) {
+      // The next try starts with a new connection (and token).
+      if (shared != null) _retire(shared);
       final message = switch (error) {
         DriveSyncException(:final message) => message,
         BackupEncryptionException(:final message) => message,
@@ -594,10 +725,16 @@ class SyncEngine {
       progress?.failed((await repository.status()).pending);
       return false;
     } finally {
-      transport?.close();
+      if (shared != null) {
+        shared.users--;
+        if (shared.retired && shared.users == 0) shared.transport.close();
+      }
       await repository.release(owner);
     }
   }
+
+  /// How many section files upload at once.
+  static const uploadsAtOnce = 3;
 
   /// Uploads [section] as it is now, making its file first when needed. The
   /// file's ID is saved before it is created, so a lost response never
@@ -649,6 +786,16 @@ class SyncEngine {
       return;
     }
   }
+}
+
+/// The kept connection to Drive for one account, and how many runs use it
+/// now: once [retired], the last of them closes it.
+class _SharedTransport {
+  _SharedTransport(this.email, this.transport);
+  final String email;
+  final MirrorTransport transport;
+  int users = 0;
+  bool retired = false;
 }
 
 /// Which of two encryption choices (when chosen, fingerprint) is newer and

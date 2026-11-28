@@ -100,44 +100,76 @@ abstract interface class ChangeFeed {
 /// content is replaced instead. Every upload is checked against Drive's MD5
 /// before it counts.
 class DriveClient implements MirrorTransport, ChangeFeed {
-  DriveClient(this.token, {http.Client? client})
-    : _client = client ?? http.Client();
-  final String token;
+  /// With [refreshToken], a request Drive refuses with 401 (the token
+  /// expired while this client was kept for reuse) gets a new token and is
+  /// sent once more; a 401 changes nothing on Drive, so that's safe.
+  DriveClient(String token, {http.Client? client, this.refreshToken})
+    : _token = token,
+
+      _client = client ?? http.Client();
+  String _token;
+  String get token => _token;
+  final Future<String> Function()? refreshToken;
   final http.Client _client;
-  Map<String, String> get _headers => {'Authorization': 'Bearer $token'};
+  Map<String, String> get _headers => {'Authorization': 'Bearer $_token'};
+
+  /// Sends [send], and again with a new token after a 401.
+  Future<http.Response> _authorized(
+    Future<http.Response> Function() send,
+  ) async {
+    final response = await send();
+    final refresh = refreshToken;
+    if (response.statusCode != 401 || refresh == null) return response;
+    _token = await refresh().timeout(const Duration(seconds: 45));
+    return send();
+  }
 
   Future<Map<String, dynamic>> account() async => _json(
-    await _client
-        .get(
-          Uri.https('www.googleapis.com', '/oauth2/v3/userinfo'),
-          headers: _headers,
-        )
-        .timeout(const Duration(seconds: 30)),
-  );
-
-  @override
-  Future<String> newFileId() async {
-    final data = _json(
-      await _client
+    await _authorized(
+      () => _client
           .get(
-            Uri.https('www.googleapis.com', '/drive/v3/files/generateIds', {
-              'count': '1',
-              'space': 'appDataFolder',
-              'type': 'files',
-            }),
+            Uri.https('www.googleapis.com', '/oauth2/v3/userinfo'),
             headers: _headers,
           )
           .timeout(const Duration(seconds: 30)),
+    ),
+  );
+
+  /// IDs asked for ahead: each day and month makes a new file, and one
+  /// request then covers several of them.
+  final _spareIds = <String>[];
+  static const _idsPerRequest = 10;
+
+  @override
+  Future<String> newFileId() async {
+    if (_spareIds.isNotEmpty) return _spareIds.removeLast();
+    final data = _json(
+      await _authorized(
+        () => _client
+            .get(
+              Uri.https('www.googleapis.com', '/drive/v3/files/generateIds', {
+                'count': '$_idsPerRequest',
+                'space': 'appDataFolder',
+                'type': 'files',
+              }),
+              headers: _headers,
+            )
+            .timeout(const Duration(seconds: 30)),
+      ),
     );
-    return (data['ids'] as List).single as String;
+    final ids = (data['ids'] as List).cast<String>();
+    _spareIds.addAll(ids.skip(1));
+    return ids.first;
   }
 
   @override
   Future<void> upload(SyncBatch batch) async {
-    var response = await _send(batch, replace: batch.replace);
+    var response = await _authorized(
+      () => _send(batch, replace: batch.replace),
+    );
     if (!batch.replace && response.statusCode == 409) {
       // Made by an earlier try whose response was lost.
-      response = await _send(batch, replace: true);
+      response = await _authorized(() => _send(batch, replace: true));
     }
     if (response.statusCode == 404) throw const DriveFileMissing();
     final stored = _json(response);
@@ -218,19 +250,23 @@ class DriveClient implements MirrorTransport, ChangeFeed {
         ? ''
         : " and modifiedTime > '${modifiedAfter.toUtc().toIso8601String()}'";
     do {
+      final page = pageToken;
       final data = _json(
-        await _client
-            .get(
-              Uri.https('www.googleapis.com', '/drive/v3/files', {
-                'spaces': 'appDataFolder',
-                'q': '($formats) and trashed = false$since',
-                'fields': 'nextPageToken,files(id,modifiedTime,appProperties)',
-                'pageSize': '1000',
-                'pageToken': ?pageToken,
-              }),
-              headers: _headers,
-            )
-            .timeout(const Duration(seconds: 30)),
+        await _authorized(
+          () => _client
+              .get(
+                Uri.https('www.googleapis.com', '/drive/v3/files', {
+                  'spaces': 'appDataFolder',
+                  'q': '($formats) and trashed = false$since',
+                  'fields':
+                      'nextPageToken,files(id,modifiedTime,appProperties)',
+                  'pageSize': '1000',
+                  'pageToken': ?page,
+                }),
+                headers: _headers,
+              )
+              .timeout(const Duration(seconds: 30)),
+        ),
       );
       for (final file in data['files'] as List? ?? const []) {
         if (_fileOf(file) case final parsed?) files.add(parsed);
@@ -275,15 +311,17 @@ class DriveClient implements MirrorTransport, ChangeFeed {
   @override
   Future<String> startToken() async =>
       _json(
-            await _client
-                .get(
-                  Uri.https(
-                    'www.googleapis.com',
-                    '/drive/v3/changes/startPageToken',
-                  ),
-                  headers: _headers,
-                )
-                .timeout(const Duration(seconds: 30)),
+            await _authorized(
+              () => _client
+                  .get(
+                    Uri.https(
+                      'www.googleapis.com',
+                      '/drive/v3/changes/startPageToken',
+                    ),
+                    headers: _headers,
+                  )
+                  .timeout(const Duration(seconds: 30)),
+            ),
           )['startPageToken']
           as String;
 
@@ -292,20 +330,23 @@ class DriveClient implements MirrorTransport, ChangeFeed {
     final files = <MirrorFile>[];
     var pageToken = token;
     while (true) {
+      final page = pageToken;
       final data = _json(
-        await _client
-            .get(
-              Uri.https('www.googleapis.com', '/drive/v3/changes', {
-                'pageToken': pageToken,
-                'spaces': 'appDataFolder',
-                'pageSize': '1000',
-                'fields':
-                    'nextPageToken,newStartPageToken,'
-                    'changes(removed,file(id,modifiedTime,trashed,appProperties))',
-              }),
-              headers: _headers,
-            )
-            .timeout(const Duration(seconds: 30)),
+        await _authorized(
+          () => _client
+              .get(
+                Uri.https('www.googleapis.com', '/drive/v3/changes', {
+                  'pageToken': page,
+                  'spaces': 'appDataFolder',
+                  'pageSize': '1000',
+                  'fields':
+                      'nextPageToken,newStartPageToken,'
+                      'changes(removed,file(id,modifiedTime,trashed,appProperties))',
+                }),
+                headers: _headers,
+              )
+              .timeout(const Duration(seconds: 30)),
+        ),
       );
       for (final change in data['changes'] as List? ?? const []) {
         if (change is! Map || change['removed'] == true) continue;
@@ -322,14 +363,16 @@ class DriveClient implements MirrorTransport, ChangeFeed {
 
   @override
   Future<Uint8List> download(String fileId) async {
-    final response = await _client
-        .get(
-          Uri.https('www.googleapis.com', '/drive/v3/files/$fileId', {
-            'alt': 'media',
-          }),
-          headers: _headers,
-        )
-        .timeout(const Duration(seconds: 45));
+    final response = await _authorized(
+      () => _client
+          .get(
+            Uri.https('www.googleapis.com', '/drive/v3/files/$fileId', {
+              'alt': 'media',
+            }),
+            headers: _headers,
+          )
+          .timeout(const Duration(seconds: 45)),
+    );
     // Not JSON on success; _json only raises the matching sync error.
     if (response.statusCode >= 300) _json(response);
     return response.bodyBytes;
@@ -337,12 +380,14 @@ class DriveClient implements MirrorTransport, ChangeFeed {
 
   @override
   Future<void> deleteFile(String fileId) async {
-    final response = await _client
-        .delete(
-          Uri.https('www.googleapis.com', '/drive/v3/files/$fileId'),
-          headers: _headers,
-        )
-        .timeout(const Duration(seconds: 30));
+    final response = await _authorized(
+      () => _client
+          .delete(
+            Uri.https('www.googleapis.com', '/drive/v3/files/$fileId'),
+            headers: _headers,
+          )
+          .timeout(const Duration(seconds: 30)),
+    );
     // Already gone counts as deleted.
     if (response.statusCode == 404) return;
     if (response.statusCode >= 300) _json(response);

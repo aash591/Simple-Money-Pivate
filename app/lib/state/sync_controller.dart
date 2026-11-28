@@ -1,4 +1,5 @@
 import '../data/platform_info.dart';
+
 import 'dart:async';
 
 import 'package:cached_network_image/cached_network_image.dart';
@@ -56,6 +57,9 @@ class SyncController extends ChangeNotifier with WidgetsBindingObserver {
   /// A forced check (Sync now, pulling a list down, back to the app) was
   /// asked for and hasn't started yet: the next check to start is forced.
   bool _forcePending = false;
+
+  /// The same for Sync now, whose check also lists every file on Drive.
+  bool _fullPending = false;
   Timer? _timer;
 
   /// How often other phones' changes are checked for while the app is open.
@@ -101,15 +105,14 @@ class SyncController extends ChangeNotifier with WidgetsBindingObserver {
       if (!supported || _disposed) return;
       _connectivity = Connectivity().onConnectivityChanged.listen((networks) {
         if (networks.any((network) => network != ConnectivityResult.none)) {
+          // A new network: the kept connection's sockets may be dead.
+          engine.close();
           unawaited(_tick(force: true));
         }
       }, onError: (Object _) {});
       if (status?.enabled == true) await _background.enable();
       if (_disposed) return;
-      _timer = Timer.periodic(
-        checkEvery,
-        (_) => unawaited(_tick()),
-      );
+      _timer = Timer.periodic(checkEvery, (_) => unawaited(_tick()));
       await _tick();
     } catch (_) {
       actionError = 'Sync could not start. Reopen the app to retry.';
@@ -133,7 +136,7 @@ class SyncController extends ChangeNotifier with WidgetsBindingObserver {
   /// changes. A regular check while one is running is skipped; a [force]d
   /// one waits for it and then runs, so Sync now and pulling a list down
   /// always fetch what is on Drive by then.
-  Future<void> _tick({bool force = false}) async {
+  Future<void> _tick({bool force = false, bool full = false}) async {
     if (_disposed ||
         connecting ||
         restoring ||
@@ -144,6 +147,7 @@ class SyncController extends ChangeNotifier with WidgetsBindingObserver {
       return;
     }
     if (force) _forcePending = true;
+    if (full) _fullPending = _forcePending = force = true;
     while (true) {
       final running = _check;
       if (running == null) break;
@@ -156,8 +160,8 @@ class SyncController extends ChangeNotifier with WidgetsBindingObserver {
         return;
       }
     }
-    final check = _runCheck(force: _forcePending);
-    _forcePending = false;
+    final check = _runCheck(force: _forcePending, full: _fullPending);
+    _forcePending = _fullPending = false;
     _check = check;
     try {
       await check;
@@ -166,21 +170,26 @@ class SyncController extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _runCheck({required bool force}) async {
+  Future<void> _runCheck({required bool force, bool full = false}) async {
     try {
       await refresh();
       if (status?.enabled != true) return;
       if (status!.pending > 0) {
-        await _background.enqueue();
-        if (_disposed) return;
-        _running = engine.run(force: force).then((success) {
-          if (success) actionError = null;
+        // Uploaded here; a background job is only queued when this one
+        // fails (or the app is left with edits waiting), so it doesn't
+        // repeat the upload and the pull after it.
+        _running = engine.run(force: force).then((success) async {
+          if (success) {
+            actionError = null;
+          } else if (!_disposed) {
+            await _background.enqueue().catchError((Object _) {});
+          }
         });
         _notify();
         await _running;
         await refresh();
       }
-      await _pull(force: force);
+      await _pull(force: force, full: full);
     } catch (_) {
       actionError = 'Sync will retry. Your changes are saved on this device.';
       _notify();
@@ -196,7 +205,7 @@ class SyncController extends ChangeNotifier with WidgetsBindingObserver {
   /// running, and at once when [force]d (opening the app, Sync now, pulling
   /// a list down). Once Android stops the app, WorkManager's periodic run
   /// does it instead.
-  Future<void> _pull({bool force = false}) async {
+  Future<void> _pull({bool force = false, bool full = false}) async {
     final last = _lastPull;
     if (_disposed || status?.enabled != true) return;
     final every = _foreground ? pullEvery : backgroundPullEvery;
@@ -205,8 +214,10 @@ class SyncController extends ChangeNotifier with WidgetsBindingObserver {
     }
     _lastPull = DateTime.now();
     try {
-      // A forced check (Sync now, back to the app) lists every file.
-      final changed = await engine.pull(full: force);
+      // Only Sync now lists every file; the other checks read Drive's change
+      // log, which already shows every upload (and a full listing still
+      // runs hourly to catch anything it missed).
+      final changed = await engine.pull(full: full);
       // Also catches what the background job merged while the app was away.
       final progress = await repository.peerProgress();
       final seen = _seenProgress;
@@ -553,7 +564,7 @@ class SyncController extends ChangeNotifier with WidgetsBindingObserver {
     final stopwatch = Stopwatch()..start();
     unawaited(_refreshProfile());
     try {
-      await _tick(force: true);
+      await _tick(force: true, full: true);
       // Nothing pending still means this device is confirmed up to date —
       // show that as of now rather than leaving the last real upload's time.
       if (status?.enabled == true &&
@@ -631,7 +642,16 @@ class SyncController extends ChangeNotifier with WidgetsBindingObserver {
     if (state == AppLifecycleState.paused && status?.enabled == true) {
       // Shows an upload still running, or edits not up yet, until they are.
       notifications?.leftApp(waiting: status?.pending ?? 0);
-      unawaited(_background.enqueue().catchError((Object _) {}));
+      // Edits not up yet go up even if the app is swiped away. With
+      // nothing waiting, the periodic job covers pulling.
+      unawaited(() async {
+        try {
+          await refresh();
+          if ((status?.pending ?? 0) > 0 || uploading) {
+            await _background.enqueue();
+          }
+        } catch (_) {}
+      }());
     }
   }
 
