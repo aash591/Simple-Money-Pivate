@@ -224,7 +224,7 @@ const defaultCategoryGroups = <DefaultCategoryGroup>[
     categories: [
       (name: 'Debt', icon: 'credit', children: []),
       (name: 'Debt Collection', icon: 'bank_card', children: []),
-      (name: 'Loan', icon: 'bank', children: []),
+      (name: 'Money lent', icon: 'bank', children: []),
       (name: 'Repayment', icon: 'bank_transfer', children: []),
     ],
   ),

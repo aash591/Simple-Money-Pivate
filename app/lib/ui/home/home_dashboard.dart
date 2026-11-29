@@ -27,6 +27,7 @@ import 'cards/currency_scope_bar.dart';
 import 'cards/home_card.dart';
 import 'cards/home_skeleton.dart';
 import 'home_cards.dart';
+import 'top_categories_screen.dart';
 import '../sms/balance_mismatch_card.dart';
 import 'cards/home_header.dart';
 
@@ -279,6 +280,20 @@ class _HomeDashboardState extends State<HomeDashboard> {
   }
 
   void _transactions() => widget.onOpenTransactions(month);
+  void _topCategories() => Navigator.of(context).push(
+    FeatureRoute<void>(
+      TopCategoriesScreen(
+        accountStore: widget.accountStore,
+        categoryStore: widget.categoryStore,
+        transactionStore: widget.transactionStore,
+        initialMonth: month,
+        initialScope: currency,
+        loanStore: widget.loanStore,
+        debtStore: widget.debtStore,
+        recurringPaymentStore: widget.recurringPaymentStore,
+      ),
+    ),
+  );
   void _changeMonth(DateTime value) {
     setState(() => month = DateTime(value.year, value.month));
     _reload();
@@ -322,6 +337,7 @@ class _HomeDashboardState extends State<HomeDashboard> {
             budget: budget,
             widgetFigures: SpendWidgets.latest,
             onOpenTransactions: _transactions,
+            onOpenTopCategories: _topCategories,
             onOpenBudgets: () =>
                 widget.onOpenBudgets(month, (currency.code, currency.digits)),
           ),

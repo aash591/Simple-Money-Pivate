@@ -22,6 +22,8 @@ import 'package:simple_money/state/transaction_store.dart';
 import 'package:simple_money/ui/components/charts/charts.dart';
 import 'package:simple_money/domain/currency_scope.dart';
 import 'package:simple_money/domain/currency.dart';
+import 'package:simple_money/data/repositories/debt_repository.dart';
+import 'package:simple_money/domain/debt.dart';
 import 'package:simple_money/data/repositories/insights_repository.dart';
 import 'package:simple_money/data/rates/exchange_rates.dart';
 import 'package:simple_money/state/main_currency_controller.dart';
@@ -579,6 +581,68 @@ void main() {
       client.close();
     },
   );
+
+  testWidgets('Top expenses opens a category as filtered transactions', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 1800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.runAsync(() async {
+      await expense(12345, DateTime.now(), title: 'Lunch today');
+      await transactions.addExpenseOrIncome(
+        type: TransactionType.expense,
+        amountMinor: 500,
+        accountId: accounts.accounts.first.id,
+        categoryId: categories.categories
+            .firstWhere((c) => c.name == 'Shopping')
+            .id,
+        title: 'New shoes',
+        date: DateTime.now(),
+      );
+      await DebtRepository(db).addEntry(
+        newPersonName: 'Rahul',
+        kind: DebtKind.lend,
+        amountMinor: 700,
+        accountId: accounts.accounts.first.id,
+        date: DateTime.now(),
+      );
+      await transactions.load();
+    });
+    await tester.pumpWidget(
+      SimpleMoneyApp(
+        accountStore: accounts,
+        categoryStore: categories,
+        transactionStore: transactions,
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Top expense categories'));
+    await tester.pumpAndSettle();
+    // Anywhere on the title strip, not only the chevron.
+    await tester.tap(find.text('Top expense categories'));
+    await tester.pumpAndSettle();
+    expect(find.text('Top expenses'), findsOneWidget);
+    expect(find.text('Shopping'), findsOneWidget);
+    // Lending is listed apart, and is no part of what was spent.
+    expect(find.text('Not counted in total spent'), findsOneWidget);
+    expect(find.text('Lent'), findsOneWidget);
+    expect(find.text('₹128.45'), findsOneWidget);
+    await tester.tap(find.text('Lent'));
+    await tester.pumpAndSettle();
+    expect(find.text('Lent to Rahul'), findsOneWidget);
+    expect(find.text('Lunch today'), findsNothing);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Food & Beverage'));
+    await tester.pumpAndSettle();
+    expect(find.text('Viewing category'), findsOneWidget);
+    expect(find.text('Lunch today'), findsOneWidget);
+    expect(find.text('New shoes'), findsNothing);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 
   testWidgets(
     'Home refreshes and opens the chosen month and transaction details',

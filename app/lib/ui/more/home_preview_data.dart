@@ -91,6 +91,7 @@ class HomePreviewData {
     spaced: false,
     paceNow: paceNow,
     onOpenTransactions: () {},
+    onOpenTopCategories: () {},
     onOpenBudgets: () {},
   );
 
@@ -214,7 +215,8 @@ class HomePreviewData {
       dailyIncome: [for (var d = 1; d <= monthLength; d++) d == 1 ? income : 0],
       dailyExpenses: daily,
       categories: [
-        for (final c in byCategory) (name: c.$1, icon: c.$2, amount: c.$3),
+        for (final (i, c) in byCategory.indexed)
+          (id: i + 1, name: c.$1, icon: c.$2, amount: c.$3, count: 1),
       ],
       recent: [
         MoneyTransaction(

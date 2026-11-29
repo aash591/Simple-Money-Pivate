@@ -122,6 +122,8 @@ class TransactionsScreen extends StatefulWidget {
     this.monthRequest = 0,
     this.initialAccountId,
     this.initialPeriod,
+    this.initialCategoryId,
+    this.initialCurrency,
     this.parentHandlesBack = false,
     this.preview,
     this.onSync,
@@ -154,6 +156,13 @@ class TransactionsScreen extends StatefulWidget {
   /// place in it are copied, so the list covers what the page was showing.
   /// All time when null.
   final PeriodController? initialPeriod;
+
+  /// With [initialMonth], opens on that month's expenses in this category,
+  /// as Top expense categories does; 0 is uncategorized spending.
+  final int? initialCategoryId;
+
+  /// The currency the totals open on, with [initialCategoryId].
+  final TransactionCurrency? initialCurrency;
   final bool parentHandlesBack;
   final TransactionPreview? preview;
 
@@ -401,9 +410,30 @@ class TransactionsScreenState extends State<TransactionsScreen>
       }
     } else if (widget.initialMonth != null) {
       _period.select(PeriodKind.month, anchor: widget.initialMonth);
+      if (widget.initialCategoryId case final id?) _showExpensesIn(id);
     } else {
       _restoreSavedRange();
     }
+  }
+
+  void _showExpensesIn(int categoryId) {
+    _filter = _TransactionFilter.expense;
+    _chosenCurrency = widget.initialCurrency;
+    if (categoryId != 0) {
+      _categoryId = categoryId;
+      _grouping = _Grouping.category;
+      return;
+    }
+    // No category to filter by, so these are shown as a picked set of rows.
+    _linked = (
+      label: 'Uncategorized',
+      kind: 'category',
+      icon: const AppIcon(null, size: 28),
+      ids: {
+        for (final t in widget.transactionStore.transactions)
+          if (t.categoryId == null) t.id,
+      },
+    );
   }
 
   void _onPeriodChanged() {
@@ -1886,7 +1916,10 @@ class TransactionsScreenState extends State<TransactionsScreen>
                 value: _MenuAction.select,
                 label: _selection == null ? 'Select' : 'Cancel selection',
               ),
-            const MorePopupItem(value: _MenuAction.range, label: 'Select time range'),
+            const MorePopupItem(
+              value: _MenuAction.range,
+              label: 'Select time range',
+            ),
             if (_grouping == _Grouping.category) ...[
               const MorePopupItem(
                 value: _MenuAction.filter,
@@ -1901,7 +1934,10 @@ class TransactionsScreenState extends State<TransactionsScreen>
                 value: _MenuAction.category,
                 label: 'View by category',
               ),
-              const MorePopupItem(value: _MenuAction.filter, label: 'Filter by type'),
+              const MorePopupItem(
+                value: _MenuAction.filter,
+                label: 'Filter by type',
+              ),
             ],
             if (_isSearch || widget.preview != null)
               const MorePopupItem(

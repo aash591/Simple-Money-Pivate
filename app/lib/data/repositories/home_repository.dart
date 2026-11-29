@@ -1,10 +1,21 @@
 import 'package:drift/drift.dart';
 
+import '../../domain/category.dart';
 import '../../domain/transaction.dart';
 import '../../domain/currency_scope.dart';
 import '../db/app_database.dart';
 import 'ledger_scope.dart';
 import 'transaction_repository.dart';
+
+/// What one category took in a month. [id] is 0 and [icon] null for
+/// uncategorized spending.
+typedef CategorySpend = ({
+  int id,
+  String name,
+  String? icon,
+  int amount,
+  int count,
+});
 
 class HomeSummary {
   const HomeSummary({
@@ -21,9 +32,8 @@ class HomeSummary {
   final Set<String> missingCurrencies;
   final List<int> dailyIncome, dailyExpenses;
 
-  /// Spending per top-level category, biggest first. [icon] is the parent's
-  /// icon key, null for uncategorized spending.
-  final List<({String name, String? icon, int amount})> categories;
+  /// Spending per top-level category, biggest first, with the parent's icon.
+  final List<CategorySpend> categories;
   final List<MoneyTransaction> recent;
 }
 
@@ -73,7 +83,8 @@ class HomeRepository {
         final categories = await database.customSelect(
           '''
       SELECT COALESCE(p.id, c.id, 0) AS id, COALESCE(p.name, c.name, 'Uncategorized') AS name,
-        COALESCE(p.icon, c.icon) AS icon, a.currency, a.digits, SUM(t.amount_minor) AS amount
+        COALESCE(p.icon, c.icon) AS icon, a.currency, a.digits, SUM(t.amount_minor) AS amount,
+        COUNT(*) AS count
       $source LEFT JOIN categories c ON c.id = t.category_id
       LEFT JOIN categories p ON p.id = c.parent_id
       WHERE $filter AND t.type = 'expense'
@@ -91,22 +102,7 @@ class HomeRepository {
           final converted = amount(row);
           if (converted != null) previousSpent += converted;
         }
-        final grouped = <int, ({String name, String? icon, int amount})>{};
-        for (final row in categories) {
-          final converted = amount(row);
-          if (converted == null) continue;
-          final id = row.read<int>('id');
-          grouped[id] = (
-            name: row.read<String>('name'),
-            icon: row.readNullable<String>('icon'),
-            amount: (grouped[id]?.amount ?? 0) + converted,
-          );
-        }
-        final categoryTotals = grouped.values.toList()
-          ..sort((a, b) {
-            final order = b.amount.compareTo(a.amount);
-            return order == 0 ? a.name.compareTo(b.name) : order;
-          });
+        final categoryTotals = _byCategory(categories, conversion);
         return HomeSummary(
           income: income.fold(0, (a, b) => a + b),
           spent: expenses.fold(0, (a, b) => a + b),
@@ -124,4 +120,62 @@ class HomeRepository {
           ),
         );
       });
+
+  /// The month's money lent and debts paid back, which spending leaves out,
+  /// per Debt/Loan category.
+  Future<List<CategorySpend>> debtPayments(
+    DateTime month,
+    CurrencyScope scope,
+  ) async {
+    final rows = await database
+        .customSelect(
+          '''
+      SELECT c.id, c.name, c.icon, a.currency, a.digits,
+        SUM(t.amount_minor) AS amount, COUNT(*) AS count
+      $ledgerSource JOIN categories c ON c.id = t.category_id
+      WHERE ${ledgerRangeFilter(scope)} AND t.type = 'expense'
+        AND c.type = 'debt_loan' AND c.name IN (?, ?)
+      GROUP BY c.id, a.currency, a.digits''',
+          variables: [
+            ...ledgerArgs(
+              scope,
+              DateTime(month.year, month.month),
+              DateTime(month.year, month.month + 1),
+            ),
+            const Variable(moneyLentCategory),
+            const Variable(repaymentCategory),
+          ],
+        )
+        .get();
+    return _byCategory(rows, CurrencyTotals(scope));
+  }
+
+  /// [rows] of per-currency totals as one converted total per category,
+  /// biggest first.
+  static List<CategorySpend> _byCategory(
+    List<QueryRow> rows,
+    CurrencyTotals conversion,
+  ) {
+    final grouped = <int, CategorySpend>{};
+    for (final row in rows) {
+      final converted = conversion.convert(
+        row.read<int>('amount'),
+        row.read<String>('currency'),
+        row.read<int>('digits'),
+      );
+      if (converted == null) continue;
+      final id = row.read<int>('id');
+      grouped[id] = (
+        id: id,
+        name: row.read<String>('name'),
+        icon: row.readNullable<String>('icon'),
+        amount: (grouped[id]?.amount ?? 0) + converted,
+        count: (grouped[id]?.count ?? 0) + row.read<int>('count'),
+      );
+    }
+    return grouped.values.toList()..sort((a, b) {
+      final order = b.amount.compareTo(a.amount);
+      return order == 0 ? a.name.compareTo(b.name) : order;
+    });
+  }
 }

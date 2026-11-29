@@ -5,6 +5,7 @@ import 'package:drift_flutter/drift_flutter.dart';
 import 'package:flutter/foundation.dart' show kProfileMode;
 
 import 'default_categories.dart';
+import '../../domain/category.dart';
 import '../../domain/debt.dart';
 import '../../domain/loan.dart';
 import '../../domain/recurring_payment.dart';
@@ -38,7 +39,7 @@ class AppDatabase extends GeneratedDatabase {
   /// solely so the profile-seed behavior can be verified in tests.
   final bool _seedProfileData;
   @override
-  int get schemaVersion => 57;
+  int get schemaVersion => 58;
   @override
   Iterable<TableInfo<Table, Object?>> get allTables => const [];
   @override
@@ -427,6 +428,14 @@ class AppDatabase extends GeneratedDatabase {
           ).getSingleOrNull();
           if (exists != null) await createSyncTriggers(this, table);
         }
+      }
+      // v58: the category for money lent was called "Loan". Last, so its
+      // sync triggers are current and the new name is uploaded.
+      if (from < 58 && await _tableExists('categories')) {
+        await customStatement(
+          "UPDATE categories SET name = '$moneyLentCategory' "
+          "WHERE type = 'debt_loan' AND parent_id IS NULL AND name = 'Loan'",
+        );
       }
     },
     beforeOpen: (_) async {

@@ -7,13 +7,18 @@ import '../../domain/currency_scope.dart';
 const ledgerSource =
     'FROM transactions t JOIN accounts a ON a.id = t.account_id';
 
+/// [ledgerFilter] without the debt exclusion, for totals of debts
+/// themselves.
+String ledgerRangeFilter(CurrencyScope scope) =>
+    't.date >= ? AND t.date < ? '
+    '${scope is SingleCurrency ? 'AND a.currency = ? AND a.digits = ? ' : ''}';
+
 /// The WHERE clause those aggregates share: a half-open date range, the
 /// currency scope when it names one, and the debt exclusion — lending,
 /// borrowing and paying debts back move balances but are neither income nor
 /// spending. Pair it with [ledgerArgs], which supplies the `?`s in order.
 String ledgerFilter(CurrencyScope scope) =>
-    't.date >= ? AND t.date < ? '
-    '${scope is SingleCurrency ? 'AND a.currency = ? AND a.digits = ? ' : ''}'
+    '${ledgerRangeFilter(scope)}'
     'AND NOT EXISTS (SELECT 1 FROM categories dc '
     "WHERE dc.id = t.category_id AND dc.type = 'debt_loan')";
 

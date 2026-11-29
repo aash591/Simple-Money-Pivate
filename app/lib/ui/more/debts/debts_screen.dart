@@ -189,67 +189,68 @@ class _DebtsScreenState extends State<DebtsScreen> {
             .where((debts) => _matches(debts, query))
             .toList()
           ..sort(_byUrgency);
-    return Column(
-      children: [
-        Padding(
+    // The totals scroll away with the list under them.
+    return NestedScrollView(
+      headerSliverBuilder: (context, _) => [
+        SliverPadding(
           padding: const EdgeInsets.fromLTRB(18, 10, 18, 0),
-          // Both totals stand the same height, however long their captions.
-          child: IntrinsicHeight(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(
-                  child: _TotalCard(
-                    label: 'Owed to you',
-                    amount: total(owedToYou: true),
-                    icon: Icons.south_west_rounded,
-                    people: all(owedToYou: true),
-                    color: owedColor(context, toYou: true),
-                    selected: _page == 0,
-                    onTap: () => _showPage(0),
+          sliver: SliverToBoxAdapter(
+            // Both totals stand the same height, however long their captions.
+            child: IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(
+                    child: _TotalCard(
+                      label: 'Owed to you',
+                      amount: total(owedToYou: true),
+                      icon: Icons.south_west_rounded,
+                      people: all(owedToYou: true),
+                      color: owedColor(context, toYou: true),
+                      selected: _page == 0,
+                      onTap: () => _showPage(0),
+                    ),
                   ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: _TotalCard(
-                    label: 'You owe',
-                    amount: total(owedToYou: false),
-                    icon: Icons.north_east_rounded,
-                    people: all(owedToYou: false),
-                    color: owedColor(context, toYou: false),
-                    selected: _page == 1,
-                    onTap: () => _showPage(1),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: _TotalCard(
+                      label: 'You owe',
+                      amount: total(owedToYou: false),
+                      icon: Icons.north_east_rounded,
+                      people: all(owedToYou: false),
+                      color: owedColor(context, toYou: false),
+                      selected: _page == 1,
+                      onTap: () => _showPage(1),
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
-        Expanded(
-          child: PageView(
-            controller: _pages,
-            onPageChanged: (page) => setState(() => _page = page),
-            children: [
-              _PeopleList(
-                key: const PageStorageKey('debts-owed-to-you'),
-                owedToYou: true,
-                people: side(owedToYou: true),
-                searching: query.isNotEmpty,
-                store: _store,
-                onTap: _open,
-              ),
-              _PeopleList(
-                key: const PageStorageKey('debts-you-owe'),
-                owedToYou: false,
-                people: side(owedToYou: false),
-                searching: query.isNotEmpty,
-                store: _store,
-                onTap: _open,
-              ),
-            ],
-          ),
-        ),
       ],
+      body: PageView(
+        controller: _pages,
+        onPageChanged: (page) => setState(() => _page = page),
+        children: [
+          _PeopleList(
+            key: const PageStorageKey('debts-owed-to-you'),
+            owedToYou: true,
+            people: side(owedToYou: true),
+            searching: query.isNotEmpty,
+            store: _store,
+            onTap: _open,
+          ),
+          _PeopleList(
+            key: const PageStorageKey('debts-you-owe'),
+            owedToYou: false,
+            people: side(owedToYou: false),
+            searching: query.isNotEmpty,
+            store: _store,
+            onTap: _open,
+          ),
+        ],
+      ),
     );
   }
 
@@ -336,13 +337,16 @@ class _PeopleList extends StatelessWidget {
     );
     if (people.isEmpty) {
       // The message sits in the middle of the space under the heading.
-      return Padding(
-        padding: const EdgeInsets.fromLTRB(18, 22, 18, 104),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            header,
-            Expanded(
+      return CustomScrollView(
+        slivers: [
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(18, 22, 18, 0),
+            sliver: SliverToBoxAdapter(child: header),
+          ),
+          SliverFillRemaining(
+            hasScrollBody: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(18, 24, 18, 104),
               child: Center(
                 child: Text(
                   searching
@@ -357,8 +361,8 @@ class _PeopleList extends StatelessWidget {
                 ),
               ),
             ),
-          ],
-        ),
+          ),
+        ],
       );
     }
     return ListView(

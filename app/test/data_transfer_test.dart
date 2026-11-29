@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:drift/native.dart';
@@ -96,6 +97,71 @@ void main() {
     }
     // Imported data is queued as the phone's new synced copy.
     expect((await SyncRepository(other).status()).pending, greaterThan(0));
+  });
+
+  Future<List<String>> lendNames(AppDatabase d) async => [
+    for (final row
+        in await d
+            .customSelect(
+              "SELECT name FROM categories WHERE type = 'debt_loan' "
+              "AND name IN ('Loan', 'Money lent')",
+            )
+            .get())
+      row.read<String>('name'),
+  ];
+
+  Future<void> useOldLendName(AppDatabase d) => d.customStatement(
+    "UPDATE categories SET name = 'Loan' WHERE name = 'Money lent'",
+  );
+
+  test('Upgrading renames the Loan debt category to Money lent', () async {
+    final directory = await Directory.systemTemp.createTemp('lend_v58_');
+    final file = File('${directory.path}/ledger.sqlite');
+    var disk = AppDatabase(NativeDatabase(file), false);
+    try {
+      await useOldLendName(disk);
+      await disk.customStatement('DELETE FROM sync_outbox');
+      await disk.customStatement('PRAGMA user_version = 57');
+      await disk.close();
+
+      disk = AppDatabase(NativeDatabase(file), false);
+      expect(await lendNames(disk), ['Money lent']);
+      // The new name is uploaded like any other edit.
+      final queued = await disk
+          .customSelect(
+            "SELECT 1 FROM sync_outbox WHERE table_name = 'categories'",
+          )
+          .get();
+      expect(queued, hasLength(1));
+    } finally {
+      await disk.close();
+      await directory.delete(recursive: true);
+    }
+  });
+
+  test('Older backups and phones cannot bring the Loan name back', () async {
+    await useOldLendName(db);
+    final data = parseLedgerExport(await exportLedger(db));
+
+    final restored = AppDatabase(NativeDatabase.memory(), false);
+    addTearDown(restored.close);
+    await SyncEngine(
+      SyncRepository(restored),
+      openTransport: (_) => throw StateError('unused'),
+    ).restore(data);
+    expect(await lendNames(restored), ['Money lent']);
+
+    // An edit of that category merged from a phone still on the old name.
+    final merged = AppDatabase(NativeDatabase.memory(), false);
+    addTearDown(merged.close);
+    await merged.customStatement(
+      "DELETE FROM categories WHERE name = 'Money lent'",
+    );
+    await merged.customStatement(
+      "DELETE FROM sync_row_meta WHERE table_name = 'categories'",
+    );
+    await SyncRepository(merged).mergeSnapshot('other-phone', 1, data);
+    expect(await lendNames(merged), ['Money lent']);
   });
 
   test('Only SimpleMoney exports are accepted', () {

@@ -45,6 +45,7 @@ class HomeCardContext {
     required this.currency,
     required this.onOpenTransactions,
     required this.onOpenBudgets,
+    required this.onOpenTopCategories,
     this.loanStore,
     this.recurringPaymentStore,
     this.debtStore,
@@ -88,7 +89,7 @@ class HomeCardContext {
 
   /// Stands in for today when pacing the month, for example data.
   final DateTime? paceNow;
-  final VoidCallback onOpenTransactions, onOpenBudgets;
+  final VoidCallback onOpenTransactions, onOpenBudgets, onOpenTopCategories;
 }
 
 /// The card [id] stands for, or null when it has nothing to show.
@@ -147,7 +148,11 @@ Widget? buildHomeCard(HomeCardId id, HomeCardContext c) {
       ),
     ),
     HomeCardId.spending when data != null => spaced(
-      SpendingCard(data: data, month: c.month, currency: currency),
+      SpendingCard(
+        data: data,
+        currency: currency,
+        onSeeAll: c.onOpenTopCategories,
+      ),
     ),
     HomeCardId.cashFlow when trends != null => spaced(
       CashFlowCard(flows: trends.flows, currency: currency),

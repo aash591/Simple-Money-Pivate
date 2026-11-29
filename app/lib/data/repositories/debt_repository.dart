@@ -1,5 +1,6 @@
 import 'package:drift/drift.dart';
 
+import '../../domain/category.dart';
 import '../../domain/debt.dart';
 import '../../domain/transaction.dart';
 import '../db/app_database.dart';
@@ -23,10 +24,10 @@ class DebtRepository {
 
   /// The default Debt/Loan category each kind is filed under.
   static const _categories = {
-    DebtKind.lend: (name: 'Loan', icon: 'bank'),
+    DebtKind.lend: (name: moneyLentCategory, icon: 'bank'),
     DebtKind.borrow: (name: 'Debt', icon: 'credit'),
     DebtKind.collect: (name: 'Debt Collection', icon: 'bank_card'),
-    DebtKind.repay: (name: 'Repayment', icon: 'bank_transfer'),
+    DebtKind.repay: (name: repaymentCategory, icon: 'bank_transfer'),
   };
 
   static const _dropUnusedPeople =

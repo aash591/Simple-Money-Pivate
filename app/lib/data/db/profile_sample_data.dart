@@ -476,7 +476,7 @@ extension _ProfileSampleData on AppDatabase {
 
     Future<int> categoryFor(DebtKind kind) async {
       final name = switch (kind) {
-        DebtKind.lend => 'Loan',
+        DebtKind.lend => moneyLentCategory,
         DebtKind.borrow => 'Debt',
         DebtKind.collect => 'Debt Collection',
         DebtKind.repay => 'Repayment',

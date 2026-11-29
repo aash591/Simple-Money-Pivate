@@ -263,7 +263,7 @@ void main() {
     test('A deleted Debt/Loan category is added back when needed', () async {
       final loan = (await CategoryRepository(
         db,
-      ).load()).firstWhere((category) => category.name == 'Loan');
+      ).load()).firstWhere((category) => category.name == 'Money lent');
       await CategoryRepository(db).delete(loan.id);
       final result = await debts.addEntry(
         newPersonName: 'Rahul',

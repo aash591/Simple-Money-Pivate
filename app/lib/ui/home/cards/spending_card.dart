@@ -1,9 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 
 import '../../../data/repositories/home_repository.dart';
 import '../../../domain/currency_scope.dart';
-import '../../components/adaptive_sheet.dart';
 import '../../components/app_icon.dart';
 import '../../components/charts/charts.dart';
 import '../../components/common.dart';
@@ -11,17 +9,19 @@ import '../../components/empty_chart_preview.dart';
 import 'home_card.dart';
 
 /// The month's spending by category as a pie, with the full ranking a tap
-/// away.
+/// away on its own screen.
 class SpendingCard extends StatelessWidget {
   const SpendingCard({
     super.key,
     required this.data,
-    required this.month,
     required this.currency,
+    required this.onSeeAll,
   });
   final HomeSummary data;
-  final DateTime month;
   final CurrencyScope currency;
+
+  /// Opens every category, ranked.
+  final VoidCallback onSeeAll;
 
   String _amount(double value) => homeMoney(value.round(), currency);
 
@@ -57,56 +57,40 @@ class SpendingCard extends StatelessWidget {
           color: Theme.of(context).colorScheme.onSurfaceVariant,
         );
 
-  void _details(BuildContext context) => showAdaptiveSheet<void>(
-    context,
-    builder: (context) => SheetPage(
-      header: SheetHeader('${DateFormat.MMMM().format(month)} spending'),
-      body: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text('${homeMoney(data.spent, currency)} total'),
-          const SizedBox(height: 8),
-          // Every category is listed, biggest first; past the palette's hues
-          // they wear the neutral grey rather than repeating a colour.
-          RankedBarChart(
-            entries: [
-              for (var i = 0; i < data.categories.length; i++)
-                ChartEntry(
-                  label: data.categories[i].name,
-                  value: data.categories[i].amount + .0,
-                  color: ChartPalette.of(context).series(i),
-                ),
-            ],
-            formatValue: _amount,
-            showShare: true,
-          ),
-        ],
-      ),
-    ),
-  );
-
   @override
   Widget build(BuildContext context) => HomeCard(
+    // The title strip pads itself, so a tap anywhere along it counts.
+    padding: EdgeInsets.zero,
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SectionTitle(
-          compact: true,
-          'Top expense categories',
-          action: data.spent > 0 ? 'See all' : null,
-          onTap: data.spent > 0 ? () => _details(context) : null,
-        ),
-        const SizedBox(height: 14),
-        if (data.spent == 0)
-          const _EmptyDonut()
-        else
-          CalloutDonutChart(
-            slices: _segments(context),
-            centerLabel: homeMoney(data.spent, currency),
-            centerCaption: 'spent',
-            formatValue: _amount,
-            badgeBuilder: _badge,
+        InkWell(
+          onTap: data.spent > 0 ? onSeeAll : null,
+          // The chevron inside is the button screen readers announce.
+          excludeFromSemantics: true,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 20, 20, 14),
+            child: SectionTitle(
+              compact: true,
+              'Top expense categories',
+              action: data.spent > 0 ? 'See all' : null,
+              onTap: data.spent > 0 ? onSeeAll : null,
+            ),
           ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+          child: data.spent == 0
+              ? const _EmptyDonut()
+              : CalloutDonutChart(
+                  slices: _segments(context),
+                  centerLabel: homeMoney(data.spent, currency),
+                  centerCaption: 'spent',
+                  formatValue: _amount,
+                  badgeBuilder: _badge,
+                ),
+        ),
       ],
     ),
   );

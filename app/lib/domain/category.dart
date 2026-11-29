@@ -23,6 +23,22 @@ extension CategoryTypeStorage on CategoryType {
   };
 }
 
+/// The Debt/Loan categories money going out to a person is filed under.
+const moneyLentCategory = 'Money lent';
+const repaymentCategory = 'Repayment';
+
+/// [moneyLentCategory] before v58, when it read like a bank loan.
+const _oldMoneyLentCategory = 'Loan';
+
+/// A categories row as this version names it. Backups, imports and phones not
+/// yet updated can still bring the old name.
+Map<String, Object?> currentCategoryRow(Map<String, Object?> row) =>
+    row['type'] == 'debt_loan' &&
+        row['parent_id'] == null &&
+        row['name'] == _oldMoneyLentCategory
+    ? {...row, 'name': moneyLentCategory}
+    : row;
+
 class Category {
   const Category({
     required this.id,

@@ -4,6 +4,7 @@ import 'dart:math';
 
 import 'package:drift/drift.dart';
 
+import '../../domain/category.dart';
 import '../db/app_database.dart';
 import 'sync_restore.dart';
 import 'sync_activity.dart';
@@ -433,8 +434,9 @@ class SyncRepository {
           column.read<String>('name'),
       };
       for (final row in rows) {
+        final current = table == 'categories' ? currentCategoryRow(row) : row;
         final values = {
-          for (final MapEntry(:key, :value) in row.entries)
+          for (final MapEntry(:key, :value) in current.entries)
             if (columns.contains(key)) key: value,
         };
         await db.customStatement(
@@ -1168,7 +1170,10 @@ class SyncRepository {
       final keyColumns = syncTables[table]!;
       final key = change.key;
       final where = keyColumns.map((c) => '$c = ?').join(' AND ');
-      final row = change.row;
+      final incoming = change.row;
+      final row = table == 'categories' && incoming != null
+          ? currentCategoryRow(incoming)
+          : incoming;
       final before =
           (await db
                   .customSelect(
