@@ -16,6 +16,11 @@ abstract final class ChartMotion {
   /// The app's shared settle, as the rolling amounts use.
   static const curve = AppMotion.enter;
 
+  /// A crosshair and its readout catching up with a finger. Short, and easing
+  /// out only, so a drag that keeps retargeting it never feels held back.
+  static const follow = Duration(milliseconds: 180);
+  static const followCurve = Curves.easeOutCubic;
+
   /// How much of a chart has to be on screen before it draws in: of the
   /// chart, or of the screen for one bigger than it.
   static const visibleShare = .6;

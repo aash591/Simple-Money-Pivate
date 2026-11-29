@@ -216,93 +216,114 @@ class ChartTooltipRow {
   final String label, value;
 }
 
-/// Draws the readout for the selected slot, nudged to stay inside [plot] so
-/// it never hangs off the edge of the card. Shared by the bar and line charts
-/// so a tap reads the same in both.
-void paintChartTooltip(
-  Canvas canvas, {
-  required Rect plot,
-  required Offset anchor,
-  required List<ChartTooltipRow> rows,
-  required ChartPalette palette,
-  required TextStyle style,
-  required TextScaler scaler,
-  String? title,
-}) {
-  if (rows.isEmpty) return;
-  const padding = 8.0, dot = 7.0, gap = 6.0, columnGap = 14.0;
-  TextPainter paint(String text, {bool strong = false}) => TextPainter(
-    text: TextSpan(
-      text: text,
-      style: strong ? style.copyWith(fontWeight: FontWeight.w600) : style,
-    ),
-    textDirection: TextDirection.ltr,
-    textScaler: scaler,
-    maxLines: 1,
-  )..layout();
-
-  final heading = title == null ? null : paint(title, strong: true);
-  final labels = [for (final row in rows) paint(row.label)];
-  final values = [for (final row in rows) paint(row.value, strong: true)];
-  final lineHeight = [
-    dot,
-    for (var i = 0; i < rows.length; i++)
-      math.max(labels[i].height, values[i].height),
-  ].fold(0.0, math.max);
-  final width =
-      padding * 2 +
-      [
-        if (heading != null) heading.width,
-        for (var i = 0; i < rows.length; i++)
-          dot + gap + labels[i].width + columnGap + values[i].width,
-      ].fold(0.0, math.max);
-  final height =
-      padding * 2 +
-      (heading == null ? 0.0 : heading.height + 4) +
-      lineHeight * rows.length +
-      4 * (rows.length - 1);
-
-  final left = math.min(
-    math.max(anchor.dx - width / 2, plot.left),
-    math.max(plot.left, plot.right - width),
-  );
-  var top = anchor.dy - height - 10;
-  if (top < plot.top) top = math.min(anchor.dy + 12, plot.bottom - height);
-  final rect = RRect.fromRectAndRadius(
-    Rect.fromLTWH(left, top, width, height),
-    const Radius.circular(10),
-  );
-  canvas.drawRRect(rect, Paint()..color = palette.surface);
-  canvas.drawRRect(
-    rect,
-    Paint()
-      ..color = palette.grid
-      ..style = PaintingStyle.stroke,
-  );
-
-  var y = top + padding;
-  if (heading != null) {
-    heading.paint(canvas, Offset(left + padding, y));
-    y += heading.height + 4;
-  }
-  for (var i = 0; i < rows.length; i++) {
-    final center = y + lineHeight / 2;
-    canvas.drawCircle(
-      Offset(left + padding + dot / 2, center),
-      dot / 2,
-      Paint()..color = rows[i].color,
-    );
-    labels[i].paint(
-      canvas,
-      Offset(left + padding + dot + gap, center - labels[i].height / 2),
-    );
-    values[i].paint(
-      canvas,
-      Offset(
-        left + width - padding - values[i].width,
-        center - values[i].height / 2,
+/// The readout for the selected slot, measured and placed: [rect] is where it
+/// belongs, nudged to stay inside the plot so it never hangs off the edge of
+/// the card. Shared by the bar and line charts so a tap reads the same in
+/// both. [rows] must not be empty.
+class ChartTooltip {
+  ChartTooltip({
+    required Rect plot,
+    required Offset anchor,
+    required this.rows,
+    required this.palette,
+    required TextStyle style,
+    required TextScaler scaler,
+    String? title,
+  }) {
+    TextPainter text(String value, {bool strong = false}) => TextPainter(
+      text: TextSpan(
+        text: value,
+        style: strong ? style.copyWith(fontWeight: FontWeight.w600) : style,
       ),
+      textDirection: TextDirection.ltr,
+      textScaler: scaler,
+      maxLines: 1,
+    )..layout();
+
+    final heading = _heading = title == null ? null : text(title, strong: true);
+    _labels = [for (final row in rows) text(row.label)];
+    _values = [for (final row in rows) text(row.value, strong: true)];
+    _lineHeight = [
+      _dot,
+      for (var i = 0; i < rows.length; i++)
+        math.max(_labels[i].height, _values[i].height),
+    ].fold(0.0, math.max);
+    final width =
+        _padding * 2 +
+        [
+          if (heading != null) heading.width,
+          for (var i = 0; i < rows.length; i++)
+            _dot + _gap + _labels[i].width + _columnGap + _values[i].width,
+        ].fold(0.0, math.max);
+    final height =
+        _padding * 2 +
+        (heading == null ? 0.0 : heading.height + 4) +
+        _lineHeight * rows.length +
+        4 * (rows.length - 1);
+
+    final left = math.min(
+      math.max(anchor.dx - width / 2, plot.left),
+      math.max(plot.left, plot.right - width),
     );
-    y += lineHeight + 4;
+    var top = anchor.dy - height - 10;
+    if (top < plot.top) top = math.min(anchor.dy + 12, plot.bottom - height);
+    rect = Rect.fromLTWH(left, top, width, height);
+  }
+
+  static const _padding = 8.0, _dot = 7.0, _gap = 6.0, _columnGap = 14.0;
+
+  final List<ChartTooltipRow> rows;
+  final ChartPalette palette;
+  late final Rect rect;
+  late final TextPainter? _heading;
+  late final List<TextPainter> _labels, _values;
+  late final double _lineHeight;
+
+  /// Draws into [at], or into [rect]. A chart that glides the card between
+  /// slots passes the in-between box.
+  void paint(Canvas canvas, [Rect? at]) {
+    final box = at ?? rect;
+    final shape = RRect.fromRectAndRadius(box, const Radius.circular(10));
+    canvas.drawRRect(shape, Paint()..color = palette.surface);
+    canvas.drawRRect(
+      shape,
+      Paint()
+        ..color = palette.grid
+        ..style = PaintingStyle.stroke,
+    );
+
+    canvas.save();
+    // Mid-glide the box can be smaller than what it is about to hold.
+    canvas.clipRRect(shape);
+    var y = box.top + _padding;
+    final heading = _heading;
+    if (heading != null) {
+      heading.paint(canvas, Offset(box.left + _padding, y));
+      y += heading.height + 4;
+    }
+    for (var i = 0; i < rows.length; i++) {
+      final center = y + _lineHeight / 2;
+      canvas.drawCircle(
+        Offset(box.left + _padding + _dot / 2, center),
+        _dot / 2,
+        Paint()..color = rows[i].color,
+      );
+      _labels[i].paint(
+        canvas,
+        Offset(
+          box.left + _padding + _dot + _gap,
+          center - _labels[i].height / 2,
+        ),
+      );
+      _values[i].paint(
+        canvas,
+        Offset(
+          box.right - _padding - _values[i].width,
+          center - _values[i].height / 2,
+        ),
+      );
+      y += _lineHeight + 4;
+    }
+    canvas.restore();
   }
 }

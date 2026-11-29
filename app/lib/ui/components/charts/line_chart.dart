@@ -24,7 +24,7 @@ class ChartReferenceLine {
 /// month-to-date cash flow reads.
 ///
 /// Dragging or tapping moves a crosshair and shows every series' value at
-/// that slot.
+/// that slot. The crosshair, its dots and the readout glide between slots.
 class LineChart extends StatefulWidget {
   const LineChart({
     super.key,
@@ -94,6 +94,76 @@ class _LineChartState extends State<LineChart> {
     widget.onSelect?.call(slot);
   }
 
+  /// The crosshair, its dots and the card for [slot], easing there from
+  /// wherever they are. The first touch shows them in place.
+  Widget _readout(
+    BuildContext context,
+    Size size, {
+    required int slot,
+    required int slots,
+    required List<ChartSeries> series,
+    required ChartBounds bounds,
+    required ChartPalette palette,
+  }) {
+    double x(int i) => size.width * (i + .5) / slots;
+    double y(double value) => size.height * (1 - bounds.fraction(value));
+
+    final shown = [
+      for (final s in series)
+        if (slot < s.values.length) s,
+    ];
+    final format = widget.formatValue;
+    final card = format == null || shown.isEmpty
+        ? null
+        : ChartTooltip(
+            plot: Offset.zero & size,
+            anchor: Offset(
+              x(slot),
+              shown.map((s) => y(s.values[slot])).reduce(math.min),
+            ),
+            palette: palette,
+            style: chartLabelStyle(context),
+            scaler: MediaQuery.textScalerOf(context),
+            title: slot < widget.labels.length ? widget.labels[slot] : null,
+            rows: [
+              for (final s in shown)
+                ChartTooltipRow(
+                  color: s.color,
+                  label: s.label,
+                  value: format(s.values[slot]),
+                ),
+            ],
+          );
+    final duration = MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : ChartMotion.follow;
+    return IgnorePointer(
+      child: RepaintBoundary(
+        child: TweenAnimationBuilder<double>(
+          tween: Tween(end: slot.toDouble()),
+          duration: duration,
+          curve: ChartMotion.followCurve,
+          builder: (context, position, _) => TweenAnimationBuilder<Rect?>(
+            tween: RectTween(end: card?.rect ?? Rect.zero),
+            duration: duration,
+            curve: ChartMotion.followCurve,
+            builder: (context, box, _) => CustomPaint(
+              painter: _ReadoutPainter(
+                position: position,
+                series: shown,
+                slots: slots,
+                bounds: bounds,
+                palette: palette,
+                card: card,
+                box: box,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final palette = ChartPalette.of(context);
@@ -123,29 +193,42 @@ class _LineChartState extends State<LineChart> {
           onHorizontalDragStart: (d) => pick(d.localPosition),
           onHorizontalDragUpdate: (d) => pick(d.localPosition),
           onHorizontalDragEnd: (_) => _select(null),
-          // Its own layer: scrubbing repaints the plot, not the whole card.
-          child: RepaintBoundary(
-            child: RevealOnView(
-              builder: (context, reveal) => ClipRect(
-                clipper: RevealClipper(reveal),
-                child: CustomPaint(
-                  painter: _LinePainter(
-                    series: series,
-                    slots: slots,
-                    bounds: bounds,
-                    filled: widget.filled,
-                    showEndMarkers: widget.showEndMarkers,
-                    referenceLines: widget.referenceLines,
-                    palette: palette,
-                    selected: _selected,
-                    labels: widget.labels,
-                    formatValue: widget.formatValue,
-                    style: chartLabelStyle(context),
-                    scaler: MediaQuery.textScalerOf(context),
+          child: Stack(
+            fit: StackFit.expand,
+            clipBehavior: Clip.none,
+            children: [
+              // Separate layers: scrubbing repaints the readout, not the lines.
+              RepaintBoundary(
+                child: RevealOnView(
+                  builder: (context, reveal) => ClipRect(
+                    clipper: RevealClipper(reveal),
+                    child: CustomPaint(
+                      painter: _LinePainter(
+                        series: series,
+                        slots: slots,
+                        bounds: bounds,
+                        filled: widget.filled,
+                        showEndMarkers: widget.showEndMarkers,
+                        referenceLines: widget.referenceLines,
+                        palette: palette,
+                        style: chartLabelStyle(context),
+                        scaler: MediaQuery.textScalerOf(context),
+                      ),
+                    ),
                   ),
                 ),
               ),
-            ),
+              if (_selected case final slot? when slot < slots)
+                _readout(
+                  context,
+                  constraints.biggest,
+                  slot: slot,
+                  slots: slots,
+                  series: series,
+                  bounds: bounds,
+                  palette: palette,
+                ),
+            ],
           ),
         );
       },
@@ -180,9 +263,6 @@ class _LinePainter extends CustomPainter {
     required this.showEndMarkers,
     required this.referenceLines,
     required this.palette,
-    required this.selected,
-    required this.labels,
-    required this.formatValue,
     required this.style,
     required this.scaler,
   });
@@ -193,16 +273,12 @@ class _LinePainter extends CustomPainter {
   final bool filled, showEndMarkers;
   final List<ChartReferenceLine> referenceLines;
   final ChartPalette palette;
-  final int? selected;
-  final List<String> labels;
-  final ChartValueFormatter? formatValue;
   final TextStyle style;
   final TextScaler scaler;
 
   @override
   void paint(Canvas canvas, Size size) {
     if (slots == 0 || size.width <= 0) return;
-    final plot = Offset.zero & size;
     double x(int slot) => size.width * (slot + .5) / slots;
     double y(double value) => size.height * (1 - bounds.fraction(value));
 
@@ -277,51 +353,10 @@ class _LinePainter extends CustomPainter {
           canvas,
           Offset(x(s.values.length - 1), y(s.values.last)),
           s.color,
+          palette.surface,
         );
       }
     }
-
-    final format = formatValue;
-    final slot = selected;
-    if (slot == null) return;
-    canvas.drawLine(
-      Offset(x(slot), 0),
-      Offset(x(slot), size.height),
-      Paint()..color = palette.label.withValues(alpha: .35),
-    );
-    var top = size.height;
-    for (final s in series) {
-      if (slot >= s.values.length) continue;
-      final at = Offset(x(slot), y(s.values[slot]));
-      _marker(canvas, at, s.color);
-      top = math.min(top, at.dy);
-    }
-    if (format == null) return;
-    paintChartTooltip(
-      canvas,
-      plot: plot,
-      anchor: Offset(x(slot), top),
-      palette: palette,
-      style: style,
-      scaler: scaler,
-      title: slot < labels.length ? labels[slot] : null,
-      rows: [
-        for (final s in series)
-          if (slot < s.values.length)
-            ChartTooltipRow(
-              color: s.color,
-              label: s.label,
-              value: format(s.values[slot]),
-            ),
-      ],
-    );
-  }
-
-  /// A dot wears a ring in the surface colour so it stays legible where lines
-  /// cross or markers overlap.
-  void _marker(Canvas canvas, Offset at, Color color) {
-    canvas.drawCircle(at, 6, Paint()..color = palette.surface);
-    canvas.drawCircle(at, 4.5, Paint()..color = color);
   }
 
   // One path for all the dashes: one stroke to draw rather than dozens.
@@ -330,12 +365,65 @@ class _LinePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_LinePainter old) =>
-      old.selected != selected ||
       old.bounds != bounds ||
       old.filled != filled ||
       old.slots != slots ||
       old.palette.surface != palette.surface ||
       old.referenceLines.length != referenceLines.length ||
-      !listEquals(old.series, series) ||
-      !listEquals(old.labels, labels);
+      !listEquals(old.series, series);
+}
+
+/// A dot wears a ring in the surface colour so it stays legible where lines
+/// cross or markers overlap.
+void _marker(Canvas canvas, Offset at, Color color, Color ring) {
+  canvas.drawCircle(at, 6, Paint()..color = ring);
+  canvas.drawCircle(at, 4.5, Paint()..color = color);
+}
+
+/// What a touch lays over the lines. [position] may be part-way between two
+/// slots, so the dots ride along their lines as the crosshair moves.
+class _ReadoutPainter extends CustomPainter {
+  _ReadoutPainter({
+    required this.position,
+    required this.series,
+    required this.slots,
+    required this.bounds,
+    required this.palette,
+    required this.card,
+    required this.box,
+  });
+
+  final double position;
+
+  /// Only the series with a value at the selected slot.
+  final List<ChartSeries> series;
+  final int slots;
+  final ChartBounds bounds;
+  final ChartPalette palette;
+  final ChartTooltip? card;
+  final Rect? box;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (slots == 0 || size.width <= 0) return;
+    double x(double slot) => size.width * (slot + .5) / slots;
+    double y(double value) => size.height * (1 - bounds.fraction(value));
+
+    canvas.drawLine(
+      Offset(x(position), 0),
+      Offset(x(position), size.height),
+      Paint()..color = palette.label.withValues(alpha: .35),
+    );
+    for (final s in series) {
+      // A line that stops short keeps its dot on its last point.
+      final at = position.clamp(0.0, s.values.length - 1.0);
+      final from = s.values[at.floor()];
+      final value = from + (s.values[at.ceil()] - from) * (at - at.floor());
+      _marker(canvas, Offset(x(at), y(value)), s.color, palette.surface);
+    }
+    card?.paint(canvas, box);
+  }
+
+  @override
+  bool shouldRepaint(_ReadoutPainter old) => true;
 }

@@ -262,24 +262,25 @@ class _BarPainter extends CustomPainter {
 
     final format = formatValue;
     if (selected == null || format == null) return;
-    paintChartTooltip(
-      canvas,
+    final rows = [
+      for (final s in series)
+        if (selected! < s.values.length && s.values[selected!] != 0)
+          ChartTooltipRow(
+            color: s.colorAt(selected!),
+            label: s.label,
+            value: format(s.values[selected!]),
+          ),
+    ];
+    if (rows.isEmpty) return;
+    ChartTooltip(
       plot: plot,
       anchor: tooltipAnchor,
       palette: palette,
       style: style,
       scaler: scaler,
       title: selected! < labels.length ? labels[selected!] : null,
-      rows: [
-        for (final s in series)
-          if (selected! < s.values.length && s.values[selected!] != 0)
-            ChartTooltipRow(
-              color: s.colorAt(selected!),
-              label: s.label,
-              value: format(s.values[selected!]),
-            ),
-      ],
-    );
+      rows: rows,
+    ).paint(canvas);
   }
 
   /// A value too small to see still gets 2px, so "almost nothing" never reads
