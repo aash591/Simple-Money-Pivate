@@ -9,6 +9,7 @@ import '../../../domain/transaction.dart';
 import '../../../state/account_store.dart';
 import '../../../state/category_store.dart';
 import '../../../state/transaction_store.dart';
+import '../../components/account_balance_card.dart';
 import '../../components/account_tile.dart';
 import '../../components/animated_amount.dart';
 import '../../components/category_ranking_list.dart';
@@ -194,10 +195,14 @@ class _AccountOverviewScreenState extends State<AccountOverviewScreen> {
                   SliverToBoxAdapter(
                     child: Padding(
                       padding: const EdgeInsets.fromLTRB(18, 12, 18, 8),
-                      child: AccountTile(
+                      child: AccountBalanceCard(
                         account: account,
-                        width: null,
-                        dense: true,
+                        title: account.name,
+                        detail: accountDetailLine(account),
+                        balance: account.balanceMinor,
+                        balanceLabel: '${account.name} balance',
+                        currency: (account.currency, account.digits),
+                        format: money,
                       ),
                     ),
                   ),

@@ -16,6 +16,8 @@ import 'package:simple_money/state/account_store.dart';
 import 'package:simple_money/state/category_store.dart';
 import 'package:simple_money/state/transaction_store.dart';
 import 'package:simple_money/ui/components/app_back_button.dart';
+import 'package:simple_money/ui/components/account_balance_card.dart';
+import 'package:simple_money/ui/components/common.dart';
 import 'package:simple_money/ui/components/category_ranking_list.dart';
 import 'package:simple_money/ui/budgets/budget_widgets.dart';
 import 'package:simple_money/ui/transactions/transactions_screen.dart';
@@ -113,6 +115,29 @@ void main() {
     // The old chips are gone; the Transactions screen's ribbon replaces them.
     expect(find.text('This year'), findsNothing);
     expect(find.text('SBI'), findsOneWidget);
+    final sharedCard = find.byType(AccountBalanceCard);
+    expect(sharedCard, findsOneWidget);
+    expect(
+      find.descendant(of: sharedCard, matching: find.byType(MoneyCard)),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: sharedCard, matching: find.text('Balance')),
+      findsNothing,
+    );
+    expect(
+      find.descendant(
+        of: sharedCard,
+        matching: find.byIcon(Icons.unfold_more_rounded),
+      ),
+      findsNothing,
+    );
+    expect(find.byTooltip('Show sbi balance'), findsOneWidget);
+    await tester.tap(find.byTooltip('Show sbi balance'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Hide sbi balance'), findsOneWidget);
+    await tester.tap(find.byTooltip('Hide sbi balance'));
+    await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
 
     // Scrolling carries the account card away, while the ribbon stops just
@@ -188,6 +213,15 @@ void main() {
     await tester.pumpAndSettle();
     // The Transactions screen slides in over this page, on this account.
     expect(find.text('Transactions'), findsOneWidget);
+    expect(find.byType(AccountBalanceCard), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(AccountBalanceCard),
+        matching: find.byIcon(Icons.unfold_more_rounded),
+      ),
+      findsOneWidget,
+    );
+    expect(find.byTooltip('Show sbi balance'), findsOneWidget);
     expect(find.text('Spent'), findsNothing);
     // Back returns to the account page.
     await tester.tap(find.byType(AppBackButton).first);

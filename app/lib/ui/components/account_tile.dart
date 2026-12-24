@@ -34,22 +34,23 @@ Color accountCardColor(ColorScheme scheme, {bool selected = false}) {
 /// The logo in a white disc, so dark and colourful marks read the same on
 /// the tinted panel.
 class AccountLogo extends StatelessWidget {
-  const AccountLogo(this.icon, {super.key});
+  const AccountLogo(this.icon, {super.key, this.size = 42});
   final String? icon;
+  final double size;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return Container(
-      width: 42,
-      height: 42,
+      width: size,
+      height: size,
       alignment: Alignment.center,
       decoration: BoxDecoration(
         color: scheme.surface,
         shape: BoxShape.circle,
         border: Border.all(color: scheme.onSurface.withValues(alpha: .06)),
       ),
-      child: AppIcon(icon, size: 28),
+      child: AppIcon(icon, size: size * 2 / 3),
     );
   }
 }

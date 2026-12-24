@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import '../components/transactions/transaction_day_group.dart';
 import '../components/transactions/transaction_list_row.dart';
@@ -31,7 +30,7 @@ import '../../state/transaction_store.dart';
 import '../../state/main_currency_controller.dart';
 import 'transaction_currency_sheet.dart';
 import 'currency_summary_carousel.dart';
-import '../components/animated_amount.dart';
+import '../components/account_balance_card.dart';
 import '../components/app_icon.dart';
 import '../components/info_guide.dart';
 import '../components/app_toast.dart';
@@ -44,7 +43,6 @@ import '../components/tab_header.dart';
 import '../components/more_popup_button.dart';
 import '../components/row_transition.dart';
 import '../components/search_field.dart';
-import '../components/private_amount.dart';
 import '../components/sheet_scroll_indicator.dart';
 import '../components/secondary_header.dart';
 import '../components/skeleton.dart';
@@ -1986,37 +1984,8 @@ class TransactionsScreenState extends State<TransactionsScreen>
         builder: (context, fold, _) => _balanceCard(context, fold),
       );
 
-  /// Text sizes for the card, measured once per text and style rather than on
-  /// every frame of a fold.
-  final _measured = <(String, TextStyle, double), Size>{};
-
-  Size _measure(BuildContext context, String text, TextStyle style) {
-    final scale = MediaQuery.textScalerOf(context).scale(1);
-    if (_measured.length > 24) _measured.clear();
-    return _measured.putIfAbsent((text, style, scale), () {
-      final painter = TextPainter(
-        text: TextSpan(text: text, style: style),
-        textDirection: Directionality.of(context),
-        textScaler: MediaQuery.textScalerOf(context),
-        maxLines: 1,
-      )..layout();
-      final size = painter.size;
-      painter.dispose();
-      return size;
-    });
-  }
-
-  /// [fold] runs from 0 (full card) to 1 (folded). Open, the name, detail
-  /// and balance stack. Folded, they share one row: the name gives way (and
-  /// is cut off) so the balance always shows in full. When even that leaves
-  /// the name too little room, the balance stays on a second row instead.
-  ///
-  /// The balance is laid out once at its full size and only scaled while it
-  /// folds, so a fold costs a repaint, not a fresh layout of every digit.
+  /// One shared compact card; keep the existing fold and account-picker action.
   Widget _balanceCard(BuildContext context, double fold) {
-    double lerp(double open, double folded) => open + (folded - open) * fold;
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
     final account = _selectedAccount;
     final currency = _currencyFor(_activeRange);
     final mixed =
@@ -2032,167 +2001,18 @@ class TransactionsScreenState extends State<TransactionsScreen>
         ? (mixed ? 'Balance · ${currency.$1}' : 'Total balance')
         : '${account.name} balance';
     final balance = _currentBalance(currency);
-    final titleStyle = theme.textTheme.titleSmall!.copyWith(
-      fontWeight: FontWeight.w600,
-    );
-    final detailStyle = theme.textTheme.bodySmall!;
-    final amountStyle = theme.textTheme.bodyMedium!.copyWith(
-      fontSize: 28,
-      fontWeight: FontWeight.w700,
-      letterSpacing: -0.4,
-      color: scheme.onSurface,
-      fontFeatures: const [FontFeature.tabularFigures()],
-    );
-    // The eye that hides the balance sits beside it, inside the same block.
-    const eye = 30.0, baseFoldedScale = 22 / 28, minFoldedScale = 16 / 28;
-    final titleH = _measure(context, 'Ag', titleStyle).height;
-    final detailH = detail.isEmpty
-        ? 0.0
-        : _measure(context, 'Ag', detailStyle).height;
-    final text = _measure(context, _money(balance, currency), amountStyle);
-    // The balance block at full size: digits plus the eye.
-    final blockW = text.width + eye, blockH = text.height;
-    final iconSize = lerp(40, 28);
-    final gap = lerp(14, 10);
-    final padLeft = lerp(16, 14);
-    final padV = lerp(14, 8);
-    const chevron = 20.0, chevronGap = 4.0;
     return Padding(
-      padding: EdgeInsets.only(bottom: lerp(4, 0)),
-      child: MoneyCard(
-        padding: EdgeInsets.zero,
-        child: Material(
-          type: MaterialType.transparency,
-          child: InkWell(
-            key: const Key('transaction-account-filter'),
-            onTap: _selectAccount,
-            child: LayoutBuilder(
-              builder: (context, box) {
-                final textLeft = iconSize + gap;
-                final avail =
-                    box.maxWidth -
-                    padLeft -
-                    12 -
-                    textLeft -
-                    chevron -
-                    chevronGap;
-                // Row mode: the name keeps at least a little room beside the
-                // balance. Otherwise the balance stays under the name.
-                const nameMin = 72.0, between = 10.0;
-                // A long balance shrinks a little more rather than leaving
-                // the card stuck on two rows when folded.
-                final foldedScale = ((avail - between - nameMin) / blockW)
-                    .clamp(minFoldedScale, baseFoldedScale);
-                final foldedW = blockW * foldedScale;
-                final rowMode = foldedW + between + nameMin <= avail;
-                // Two phases, so it never looks half-way between two
-                // layouts: first the detail line closes up, then the balance
-                // slides across onto the name's row.
-                final f1 = (fold / .5).clamp(0.0, 1.0);
-                final f2 = ((fold - .5) / .5).clamp(0.0, 1.0);
-                // Shrunk with the fold, and further only if it would not fit.
-                final scale = math.min(lerp(1, foldedScale), avail / blockW);
-                final amountW = blockW * scale, amountH = blockH * scale;
-                final foldedRowH = math.max(titleH, blockH * foldedScale);
-                final gapV = lerp(6, 2);
-                final stackedY = titleH + detailH * (1 - f1) + gapV;
-                final stackH = stackedY + amountH;
-                final textH = rowMode
-                    ? stackH + (foldedRowH - stackH) * f2
-                    : stackH;
-                final amountX = rowMode ? (avail - amountW) * f2 : 0.0;
-                final amountY = rowMode
-                    ? stackedY + ((foldedRowH - amountH) / 2 - stackedY) * f2
-                    : stackedY;
-                final titleW = rowMode
-                    ? avail - (foldedW + between) * f2
-                    : avail;
-                final titleY = rowMode ? (foldedRowH - titleH) / 2 * f2 : 0.0;
-                final height = math.max(iconSize, textH);
-                final top = (height - textH) / 2;
-                return Padding(
-                  padding: EdgeInsets.fromLTRB(padLeft, padV, 12, padV),
-                  child: SizedBox(
-                    height: height,
-                    child: Stack(
-                      clipBehavior: Clip.none,
-                      children: [
-                        Positioned(
-                          left: 0,
-                          top: (height - iconSize) / 2,
-                          child: account == null
-                              ? AllAccountsIcon(size: iconSize)
-                              : AppIcon(account.icon, size: iconSize),
-                        ),
-                        Positioned(
-                          left: textLeft,
-                          top: top + titleY,
-                          width: titleW,
-                          child: Text(
-                            title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: titleStyle,
-                          ),
-                        ),
-                        if (detail.isNotEmpty && f1 < 1)
-                          Positioned(
-                            left: textLeft,
-                            top: top + titleH,
-                            width: avail,
-                            child: Opacity(
-                              opacity: 1 - f1,
-                              child: Text(
-                                detail,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: detailStyle,
-                              ),
-                            ),
-                          ),
-                        Positioned(
-                          left: textLeft + amountX,
-                          top: top + amountY,
-                          width: amountW,
-                          height: amountH,
-                          // Laid out once at full size, then only scaled.
-                          child: FittedBox(
-                            alignment: Alignment.centerLeft,
-                            child: SizedBox(
-                              width: blockW,
-                              height: blockH,
-                              child: PrivateAmount(
-                                height: blockH,
-                                label: label,
-                                maskStyle: amountStyle,
-                                key: ValueKey((account?.id, currency)),
-                                child: AnimatedAmount(
-                                  // Rolls only when the eye reveals it.
-                                  value: balance,
-                                  format: (minor) => _money(minor, currency),
-                                  style: amountStyle,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                        Positioned(
-                          right: 0,
-                          top: (height - chevron) / 2,
-                          child: Icon(
-                            Icons.unfold_more_rounded,
-                            size: chevron,
-                            color: scheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                );
-              },
-            ),
-          ),
-        ),
+      padding: EdgeInsets.only(bottom: 4 * (1 - fold)),
+      child: AccountBalanceCard(
+        account: account,
+        title: title,
+        detail: detail,
+        balance: balance,
+        currency: currency,
+        balanceLabel: label,
+        format: (minor) => _money(minor, currency),
+        fold: fold,
+        onSelect: _selectAccount,
       ),
     );
   }
