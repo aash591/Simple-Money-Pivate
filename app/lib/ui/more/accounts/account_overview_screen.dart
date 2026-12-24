@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../../../data/repositories/home_repository.dart';
 import '../../../domain/account.dart';
 import '../../../domain/category.dart';
 import '../../../domain/transaction.dart';
@@ -10,6 +11,7 @@ import '../../../state/category_store.dart';
 import '../../../state/transaction_store.dart';
 import '../../components/account_tile.dart';
 import '../../components/animated_amount.dart';
+import '../../components/category_ranking_list.dart';
 import '../../components/charts/charts.dart';
 import '../../components/common.dart';
 import '../../components/feature_page.dart';
@@ -208,36 +210,21 @@ class _AccountOverviewScreenState extends State<AccountOverviewScreen> {
                 ),
               ),
             ),
-            // Stays at the bottom while the page scrolls; the page fades out
-            // under it rather than ending in a hard edge.
+            // Keep the wallpaper/theme visible behind the pinned action.
             Positioned(
               left: 0,
               right: 0,
               bottom: 0,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [
-                      Theme.of(context).scaffoldBackgroundColor
-                          .withValues(alpha: 0),
-                      Theme.of(context).scaffoldBackgroundColor,
-                    ],
-                    stops: const [0, .45],
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(18, 24, 18, 6),
+                child: FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size.fromHeight(50),
+                    shape: const StadiumBorder(),
                   ),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(18, 24, 18, 6),
-                  child: FilledButton.icon(
-                    style: FilledButton.styleFrom(
-                      minimumSize: const Size.fromHeight(50),
-                      shape: const StadiumBorder(),
-                    ),
-                    onPressed: () => _seeTransactions(account),
-                    icon: const Icon(Icons.receipt_long_outlined, size: 20),
-                    label: const Text('See all transactions'),
-                  ),
+                  onPressed: () => _seeTransactions(account),
+                  icon: const Icon(Icons.receipt_long_outlined, size: 20),
+                  label: const Text('See all transactions'),
                 ),
               ),
             ),
@@ -298,26 +285,30 @@ class _AccountOverviewScreenState extends State<AccountOverviewScreen> {
                   : 0,
             ),
             child: MoneyCard(
+              padding: EdgeInsets.zero,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  SegmentedPill<TransactionType>(
-                    segments: [
-                      PillSegment(
-                        TransactionType.expense,
-                        'Expense',
-                        icon: Icons.south_east_rounded,
-                        tone: palette.expense,
-                      ),
-                      PillSegment(
-                        TransactionType.income,
-                        'Income',
-                        icon: Icons.north_east_rounded,
-                        tone: palette.income,
-                      ),
-                    ],
-                    value: tab,
-                    onChanged: (value) => setState(() => tab = value),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
+                    child: SegmentedPill<TransactionType>(
+                      segments: [
+                        PillSegment(
+                          TransactionType.expense,
+                          'Expense',
+                          icon: Icons.south_east_rounded,
+                          tone: palette.expense,
+                        ),
+                        PillSegment(
+                          TransactionType.income,
+                          'Income',
+                          icon: Icons.north_east_rounded,
+                          tone: palette.income,
+                        ),
+                      ],
+                      value: tab,
+                      onChanged: (value) => setState(() => tab = value),
+                    ),
                   ),
                   const SizedBox(height: 16),
                   _Breakdown(
@@ -334,6 +325,7 @@ class _AccountOverviewScreenState extends State<AccountOverviewScreen> {
                         ? 'Nothing spent from this account $when.'
                         : 'Nothing received in this account $when.',
                   ),
+                  const SizedBox(height: 16),
                 ],
               ),
             ),
@@ -428,7 +420,7 @@ class _Breakdown extends StatelessWidget {
     final theme = Theme.of(context);
     if (slices.isEmpty || total <= 0) {
       return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 28),
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 28),
         child: Text(
           empty,
           textAlign: TextAlign.center,
@@ -441,28 +433,34 @@ class _Breakdown extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        CategoryDonut(
-          categories: [
-            for (final s in slices)
-              (name: s.name, icon: s.icon, amount: s.amount),
-          ],
-          total: total,
-          money: money,
-          caption: noun == 'spending' ? 'spent' : 'received',
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          child: CategoryDonut(
+            categories: [
+              for (final s in slices)
+                (name: s.name, icon: s.icon, amount: s.amount),
+            ],
+            total: total,
+            money: money,
+            caption: noun == 'spending' ? 'spent' : 'received',
+          ),
         ),
         const SizedBox(height: 8),
-        for (final (i, s) in slices.indexed)
-          CategoryBreakdownRow(
-            name: s.name,
-            icon: s.icon,
-            amount: s.amount,
-            total: total,
-            count: s.count,
-            index: i,
-            money: money,
-            noun: noun,
-            onTap: () => onCategoryTap(s.id),
-          ),
+        CategoryRankingList(
+          categories: <CategorySpend>[
+            for (final s in slices)
+              (
+                id: s.id,
+                name: s.name,
+                icon: s.icon,
+                amount: s.amount,
+                count: s.count,
+              ),
+          ],
+          total: total,
+          format: money,
+          onTap: (category) => onCategoryTap(category.id),
+        ),
       ],
     );
   }

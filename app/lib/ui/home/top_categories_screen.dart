@@ -15,7 +15,7 @@ import '../../state/recurring_payment_store.dart';
 import '../../state/transaction_store.dart';
 import '../budgets/budget_widgets.dart';
 import '../components/app_back_button.dart';
-import '../components/app_icon.dart';
+import '../components/category_ranking_list.dart';
 import '../components/choice_list_sheet.dart';
 import '../components/common.dart';
 import '../components/empty_state.dart';
@@ -364,20 +364,17 @@ class _TopCategoriesScreenState extends State<TopCategoriesScreen> {
     );
   }
 
-  Widget _categoriesCard(HomeSummary current) => _rowsCard([
-    for (final category
-        in widget.incoming ? current.incomeCategories : current.categories)
-      _CategoryRow(
-        category: category,
-        title: category.name,
-        share: (widget.incoming ? current.income : current.spent) == 0
-            ? 0
-            : category.amount /
-                  (widget.incoming ? current.income : current.spent),
-        amount: amount(category.amount),
-        onTap: () => _openCategory(category),
-      ),
-  ]);
+  Widget _categoriesCard(HomeSummary current) => MoneyCard(
+    padding: EdgeInsets.zero,
+    child: CategoryRankingList(
+      categories: widget.incoming
+          ? current.incomeCategories
+          : current.categories,
+      total: widget.incoming ? current.income : current.spent,
+      format: amount,
+      onTap: _openCategory,
+    ),
+  );
 
   /// Money lent and debts paid back: it left an account, but isn't spending.
   List<Widget> _debtsSection(BuildContext context) {
@@ -394,37 +391,18 @@ class _TopCategoriesScreenState extends State<TopCategoriesScreen> {
           ],
         ),
       ),
-      _rowsCard([
-        for (final debt in debts)
-          _CategoryRow(
-            category: debt,
-            title: debt.name == moneyLentCategory ? 'Lent' : 'Paid back',
-            amount: amount(debt.amount),
-            onTap: () => _openCategory(debt),
-          ),
-      ]),
+      MoneyCard(
+        padding: EdgeInsets.zero,
+        child: CategoryRankingList(
+          categories: debts,
+          title: (debt) =>
+              debt.name == moneyLentCategory ? 'Lent' : 'Paid back',
+          format: amount,
+          onTap: _openCategory,
+        ),
+      ),
     ];
   }
-
-  Widget _rowsCard(List<Widget> rows) => MoneyCard(
-    padding: const EdgeInsets.symmetric(vertical: 4),
-    child: Material(
-      type: MaterialType.transparency,
-      child: Column(
-        children: [
-          for (final (i, row) in rows.indexed) ...[
-            if (i > 0)
-              const Divider(
-                height: 1,
-                indent: BudgetRow.dividerIndent,
-                endIndent: 18,
-              ),
-            row,
-          ],
-        ],
-      ),
-    ),
-  );
 }
 
 /// The month's spending, large, over how it compares with the month before.
@@ -487,98 +465,6 @@ class _TotalCard extends StatelessWidget {
             ),
           ],
         ],
-      ),
-    );
-  }
-}
-
-/// A [BudgetRow] for money going out: the category and what it took, how
-/// many transactions that was, and for spending a bar of its share of the
-/// month.
-class _CategoryRow extends StatelessWidget {
-  const _CategoryRow({
-    required this.category,
-    required this.title,
-    this.share,
-    required this.amount,
-    required this.onTap,
-  });
-  final CategorySpend category;
-  final String title;
-
-  /// Null for debts, which are no part of the month's spending.
-  final double? share;
-  final String amount;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final text = Theme.of(context).textTheme;
-    final percent = ((share ?? 0) * 100).round();
-    return InkWell(
-      onTap: onTap,
-      child: Padding(
-        padding: BudgetRow.padding,
-        child: Row(
-          children: [
-            AppIcon(category.icon, size: BudgetRow.iconSize),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        amount,
-                        style: const TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ],
-                  ),
-                  if (share case final share?) ...[
-                    const SizedBox(height: 8),
-                    BudgetProgressBar(
-                      fraction: share,
-                      color: Theme.of(context).colorScheme.primary,
-                    ),
-                    const SizedBox(height: 6),
-                  ] else
-                    const SizedBox(height: 4),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          '${category.count} ${category.count == 1 ? 'transaction' : 'transactions'}',
-                          style: text.bodySmall,
-                        ),
-                      ),
-                      if (share != null)
-                        Text(
-                          percent == 0 ? '<1%' : '$percent%',
-                          style: text.bodySmall,
-                        ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }

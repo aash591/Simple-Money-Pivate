@@ -12,7 +12,8 @@ import 'package:simple_money/state/account_store.dart';
 import 'package:simple_money/state/category_store.dart';
 import 'package:simple_money/state/transaction_store.dart';
 import 'package:simple_money/ui/components/app_back_button.dart';
-import 'package:simple_money/ui/components/charts/category_donut.dart';
+import 'package:simple_money/ui/components/category_ranking_list.dart';
+import 'package:simple_money/ui/budgets/budget_widgets.dart';
 import 'package:simple_money/ui/transactions/transactions_screen.dart';
 import 'package:simple_money/ui/more/accounts/account_overview_screen.dart';
 import 'package:simple_money/ui/theme/app_theme.dart';
@@ -55,6 +56,26 @@ void main() {
           date: date,
         );
       }
+      await transactions.addExpenseOrIncome(
+        type: TransactionType.income,
+        amountMinor: 5000,
+        accountId: accounts.accounts.first.id,
+        categoryId: categories.categories
+            .firstWhere((c) => c.name == 'Salary')
+            .id,
+        title: 'Account salary',
+        date: now,
+      );
+      await transactions.addExpenseOrIncome(
+        type: TransactionType.expense,
+        amountMinor: 1,
+        accountId: accounts.accounts.first.id,
+        categoryId: categories.categories
+            .firstWhere((c) => c.name == 'Shopping')
+            .id,
+        title: 'Tiny expense',
+        date: now,
+      );
     });
     tester.view.physicalSize = const Size(360, 800);
     tester.view.devicePixelRatio = 1;
@@ -75,8 +96,8 @@ void main() {
     // Opens on the current month: only this month's expense counts, and
     // the older one is left out.
     expect(find.text('Account summary'), findsOneWidget);
-    expect(find.bySemanticsLabel(RegExp('Spent ₹100')), findsOneWidget);
-    expect(find.bySemanticsLabel(RegExp('Received ₹0')), findsOneWidget);
+    expect(find.bySemanticsLabel(RegExp(r'Spent.*100\.01')), findsOneWidget);
+    expect(find.bySemanticsLabel(RegExp(r'Received.*50')), findsOneWidget);
     expect(
       find.text(DateFormat('MMM yyyy').format(DateTime.now())),
       findsOneWidget,
@@ -113,6 +134,13 @@ void main() {
     );
     await tester.ensureVisible(find.text('See all transactions'));
     await tester.pumpAndSettle();
+    final footer = find
+        .ancestor(
+          of: find.text('See all transactions'),
+          matching: find.byType(Positioned),
+        )
+        .first;
+    expect(tester.widget<Positioned>(footer).child, isA<Padding>());
     await tester.tap(find.text('See all transactions'));
     await tester.pumpAndSettle();
     // The Transactions screen slides in over this page, on this account.
@@ -123,7 +151,19 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Transactions'), findsNothing);
     expect(find.text('See all transactions'), findsOneWidget);
-    final row = find.byType(CategoryBreakdownRow).first;
+    expect(find.byType(CategoryRankingList), findsOneWidget);
+    expect(find.byType(BudgetProgressBar), findsNWidgets(2));
+    expect(
+      find.descendant(
+        of: find.byType(CategoryRankingList),
+        matching: find.text('<1%'),
+      ),
+      findsOneWidget,
+    );
+    final row = find.descendant(
+      of: find.byType(CategoryRankingList),
+      matching: find.text('Food & Beverage'),
+    );
     await tester.ensureVisible(row);
     await tester.pumpAndSettle();
     await tester.tap(row);
@@ -132,13 +172,43 @@ void main() {
       find.byType(TransactionsScreen),
     );
     expect(list.initialAccountId, accounts.accounts.first.id);
-    expect(list.initialCategoryId, isNotNull);
+    expect(
+      list.initialCategoryId,
+      categories.categories.firstWhere((c) => c.name == 'Food & Beverage').id,
+    );
     expect(list.initialType, TransactionType.expense);
     expect(list.initialPeriod!.anchor.month, DateTime.now().month);
     expect(find.text('Viewing category'), findsOneWidget);
     await tester.tap(find.byType(AppBackButton).first);
     await tester.pumpAndSettle();
     expect(find.text('Account summary'), findsOneWidget);
+    await tester.ensureVisible(find.text('Income'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Income'));
+    await tester.pumpAndSettle();
+    final salary = find.descendant(
+      of: find.byType(CategoryRankingList),
+      matching: find.text('Salary'),
+    );
+    await tester.ensureVisible(salary);
+    await tester.pumpAndSettle();
+    await tester.tap(salary);
+    await tester.pumpAndSettle();
+    final incoming = tester.widget<TransactionsScreen>(
+      find.byType(TransactionsScreen),
+    );
+    expect(incoming.initialAccountId, accounts.accounts.first.id);
+    expect(
+      incoming.initialCategoryId,
+      categories.categories.firstWhere((c) => c.name == 'Salary').id,
+    );
+    expect(incoming.initialType, TransactionType.income);
+    expect(find.text('Account salary'), findsOneWidget);
+    expect(find.text('Tiny expense'), findsNothing);
+    await tester.tap(find.byType(AppBackButton).first);
+    await tester.pumpAndSettle();
+    expect(find.text('Account summary'), findsOneWidget);
+    expect(tester.takeException(), isNull);
     semantics.dispose();
     await tester.pumpWidget(const SizedBox.shrink());
   });
