@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../components/app_toggle.dart';
+
 import '../../components/glass_surface.dart';
 
 import '../../components/app_back_button.dart';
@@ -891,7 +893,7 @@ class _LoanFlowScreenState extends State<LoanFlowScreen> {
     String subtitle,
     bool value,
     ValueChanged<bool> changed,
-  ) => SwitchListTile.adaptive(
+  ) => AppToggleTile(
     title: Text(title),
     subtitle: Text(subtitle),
     value: value,

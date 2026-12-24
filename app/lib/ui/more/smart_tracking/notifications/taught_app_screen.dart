@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+
+import '../../../components/app_toggle.dart';
+
 import 'package:universal_bank_sms_parser/universal_bank_sms_parser.dart';
 
 import '../../../../data/bank_sms_parser.dart';
@@ -338,7 +341,7 @@ class _TaughtAppScreenState extends State<TaughtAppScreen> {
                         ? 'Reading its notifications'
                         : 'Paused · not reading',
                     onTap: () => _setEnabled(!_app.enabled),
-                    trailing: Switch.adaptive(
+                    trailing: AppToggle(
                       value: _app.enabled,
                       onChanged: _setEnabled,
                     ),
@@ -382,7 +385,10 @@ class _TaughtAppScreenState extends State<TaughtAppScreen> {
                                 color: theme.colorScheme.onSurfaceVariant,
                               ),
                               const SizedBox(width: 4),
-                              Text('Reads as', style: theme.textTheme.bodySmall),
+                              Text(
+                                'Reads as',
+                                style: theme.textTheme.bodySmall,
+                              ),
                             ],
                           ),
                         ),

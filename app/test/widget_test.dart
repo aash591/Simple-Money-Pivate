@@ -1,3 +1,4 @@
+import 'package:simple_money/ui/components/app_toggle.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -253,9 +254,7 @@ void main() {
     expect(find.text('App lock'), findsOneWidget);
     expect(
       tester
-          .widget<SwitchListTile>(
-            find.widgetWithText(SwitchListTile, 'App lock'),
-          )
+          .widget<AppToggleTile>(find.widgetWithText(AppToggleTile, 'App lock'))
           .value,
       isFalse,
     );

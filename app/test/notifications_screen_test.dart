@@ -1,3 +1,5 @@
+import 'package:simple_money/ui/components/app_toggle.dart';
+
 import 'dart:convert';
 
 import 'package:drift/native.dart';
@@ -136,7 +138,10 @@ void main() {
       find.descendant(of: row, matching: find.byType(Image)),
       findsOneWidget,
     );
-    expect(find.descendant(of: row, matching: find.byType(Switch)), findsNothing);
+    expect(
+      find.descendant(of: row, matching: find.byType(AppToggle)),
+      findsNothing,
+    );
     expect(
       find.descendant(
         of: row,
@@ -181,14 +186,20 @@ void main() {
     await tester.pumpAndSettle();
     // Chosen on, but Android has not allowed it: nothing is being read.
     expect(find.text('Waiting for notification access'), findsOneWidget);
-    expect(tester.widget<Switch>(find.byType(Switch).first).value, isFalse);
+    expect(
+      tester.widget<AppToggle>(find.byType(AppToggle).first).value,
+      isFalse,
+    );
 
     fake.granted = true;
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await tester.pumpAndSettle();
     expect(find.text('Reading the apps taught below'), findsOneWidget);
-    expect(tester.widget<Switch>(find.byType(Switch).first).value, isTrue);
+    expect(
+      tester.widget<AppToggle>(find.byType(AppToggle).first).value,
+      isTrue,
+    );
   });
 
   testWidgets('turning it on asks Android for access', (tester) async {

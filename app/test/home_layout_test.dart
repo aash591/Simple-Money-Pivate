@@ -1,3 +1,4 @@
+import 'package:simple_money/ui/components/app_toggle.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -191,7 +192,7 @@ void main() {
       );
       // The name above the real card, and the card's own title.
       expect(find.text('Upcoming EMIs'), findsWidgets);
-      await tester.tap(find.byType(Switch).first);
+      await tester.tap(find.byType(AppToggle).first);
       await tester.pump();
       expect(layout.isVisible(HomeCardId.values.first), isFalse);
       expect(

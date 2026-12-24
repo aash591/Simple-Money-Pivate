@@ -1,3 +1,5 @@
+import 'package:simple_money/ui/components/app_toggle.dart';
+
 import 'dart:convert';
 
 import 'package:drift/drift.dart' show Variable;
@@ -989,7 +991,7 @@ void main() {
       expect(find.text('Stays the same'), findsOneWidget);
       expect(find.textContaining('Only tracked here'), findsOneWidget);
 
-      await tester.tap(find.byType(Switch));
+      await tester.tap(find.byType(AppToggle));
       await settle(tester);
       expect(find.text('Stays the same'), findsNothing);
       expect(find.textContaining('→'), findsOneWidget);
@@ -1007,9 +1009,9 @@ void main() {
       tester,
     ) async {
       await show(tester);
-      await tester.tap(find.byType(Switch));
+      await tester.tap(find.byType(AppToggle));
       await settle(tester);
-      await tester.tap(find.byType(Switch));
+      await tester.tap(find.byType(AppToggle));
       await settle(tester);
       late int before;
       await tester.runAsync(() async {

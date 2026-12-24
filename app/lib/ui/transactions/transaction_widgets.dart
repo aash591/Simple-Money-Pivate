@@ -1,6 +1,9 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+
+import '../components/app_toggle.dart';
+
 import 'package:flutter/rendering.dart';
 
 import '../theme/app_typography.dart';
@@ -792,7 +795,7 @@ class TransactionSwitchRow extends StatelessWidget {
                   ],
                 ),
               ),
-              Switch(value: on, onChanged: onChanged),
+              AppToggle(value: on, onChanged: onChanged),
             ],
           ),
         ),

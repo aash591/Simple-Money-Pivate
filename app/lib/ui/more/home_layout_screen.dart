@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+
+import '../components/app_toggle.dart';
+
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 
@@ -210,10 +213,7 @@ class _Item extends StatelessWidget {
                   const SizedBox(width: 8),
                   Semantics(
                     label: 'Show ${id.label} on Home',
-                    child: Switch.adaptive(
-                      value: visible,
-                      onChanged: onVisible,
-                    ),
+                    child: AppToggle(value: visible, onChanged: onVisible),
                   ),
                 ],
               ),

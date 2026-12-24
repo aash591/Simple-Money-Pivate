@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../components/app_toggle.dart';
+
 import '../../../state/security_controller.dart';
 import '../../components/choice_list_sheet.dart';
 import '../../components/common.dart';
@@ -48,7 +50,7 @@ class SecurityScreen extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(18, 24, 18, 32),
         children: [
           _SettingCard(
-            child: SwitchListTile.adaptive(
+            child: AppToggleTile(
               secondary: GlassGlyph(Icons.visibility_off_outlined),
               title: const Text('Hide amounts'),
               subtitle: const Text(
@@ -62,7 +64,7 @@ class SecurityScreen extends StatelessWidget {
           ),
           const SizedBox(height: 14),
           _SettingCard(
-            child: SwitchListTile.adaptive(
+            child: AppToggleTile(
               secondary: GlassGlyph(Icons.fingerprint_rounded),
               title: const Text('Authenticate to show amounts'),
               subtitle: const Text(
@@ -77,7 +79,7 @@ class SecurityScreen extends StatelessWidget {
           ),
           const SizedBox(height: 14),
           _SettingCard(
-            child: SwitchListTile.adaptive(
+            child: AppToggleTile(
               secondary: GlassGlyph(Icons.lock_outline_rounded),
               title: const Text('App lock'),
               subtitle: const Text(
@@ -94,7 +96,7 @@ class SecurityScreen extends StatelessWidget {
             if (security.screenLockSupported) ...[
               const SizedBox(height: 14),
               _SettingCard(
-                child: SwitchListTile.adaptive(
+                child: AppToggleTile(
                   secondary: GlassGlyph(Icons.phonelink_lock_outlined),
                   title: const Text('Lock when the screen turns off'),
                   subtitle: const Text(
@@ -107,7 +109,7 @@ class SecurityScreen extends StatelessWidget {
             ],
             const SizedBox(height: 14),
             _SettingCard(
-              child: SwitchListTile.adaptive(
+              child: AppToggleTile(
                 secondary: GlassGlyph(Icons.layers_clear_outlined),
                 title: const Text('Lock when cleared from recents'),
                 subtitle: const Text(
@@ -156,7 +158,7 @@ class SecurityScreen extends StatelessWidget {
           ],
           const SizedBox(height: 18),
           _SettingCard(
-            child: SwitchListTile.adaptive(
+            child: AppToggleTile(
               secondary: GlassGlyph(Icons.visibility_off_outlined),
               title: const Text('Hide app preview'),
               subtitle: const Text(

@@ -1,3 +1,4 @@
+import 'package:simple_money/ui/components/app_toggle.dart';
 // Tapping a taught app opens its page: the notification(s) it was taught from,
 // each tappable to teach it again, and the way to pause or remove the app.
 import 'package:drift/native.dart';
@@ -171,7 +172,7 @@ void main() {
     await tester.tap(
       find.descendant(
         of: find.byKey(const Key('taught-app-switch')),
-        matching: find.byType(Switch),
+        matching: find.byType(AppToggle),
       ),
     );
     await tester.pumpAndSettle();

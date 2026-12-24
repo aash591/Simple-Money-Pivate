@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'app_toggle.dart';
+
 import 'common.dart';
 import '../theme/app_theme.dart' show usesAurora;
 import 'empty_art.dart';
@@ -235,7 +237,7 @@ class MenuSwitchRow extends StatelessWidget {
     title: title,
     subtitle: subtitle,
     onTap: onChanged == null ? null : () => onChanged!(!value),
-    trailing: Switch.adaptive(value: value, onChanged: onChanged),
+    trailing: AppToggle(value: value, onChanged: onChanged),
   );
 }
 

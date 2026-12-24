@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../../components/app_toggle.dart';
+
 import '../../../../state/sync_controller.dart';
 import '../../../components/common.dart';
 import '../../../theme/app_theme.dart';
@@ -113,10 +115,7 @@ class BackupEncryptionCard extends StatelessWidget {
                     ],
                   ),
                 ),
-                Switch.adaptive(
-                  value: enabled,
-                  onChanged: locked ? null : toggle,
-                ),
+                AppToggle(value: enabled, onChanged: locked ? null : toggle),
               ],
             ),
           ),

@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+
+import '../../components/app_toggle.dart';
+
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:universal_bank_sms_parser/universal_bank_sms_parser.dart'
@@ -479,7 +482,7 @@ class _FixCard extends StatelessWidget {
                   ],
                 ),
               ),
-              Switch(value: !fix.off, onChanged: busy ? null : onChanged),
+              AppToggle(value: !fix.off, onChanged: busy ? null : onChanged),
             ],
           ),
           Padding(

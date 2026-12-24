@@ -1,3 +1,5 @@
+import 'package:simple_money/ui/components/app_toggle.dart';
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -366,13 +368,13 @@ void main() {
         ),
       ),
     );
-    final appLock = find.widgetWithText(SwitchListTile, 'App lock');
+    final appLock = find.widgetWithText(AppToggleTile, 'App lock');
     await tester.tap(appLock);
     await tester.pumpAndSettle();
-    expect(tester.widget<SwitchListTile>(appLock).value, isTrue);
+    expect(tester.widget<AppToggleTile>(appLock).value, isTrue);
     await tester.tap(appLock);
     await tester.pumpAndSettle();
-    expect(tester.widget<SwitchListTile>(appLock).value, isFalse);
+    expect(tester.widget<AppToggleTile>(appLock).value, isFalse);
   });
 
   test('a dismissed prompt waits to be asked again', () async {
@@ -754,11 +756,11 @@ void main() {
         ),
       ),
     );
-    final toggle = find.widgetWithText(SwitchListTile, 'Hide app preview');
-    expect(tester.widget<SwitchListTile>(toggle).value, isFalse);
+    final toggle = find.widgetWithText(AppToggleTile, 'Hide app preview');
+    expect(tester.widget<AppToggleTile>(toggle).value, isFalse);
     await tester.tap(toggle);
     await tester.pumpAndSettle();
-    expect(tester.widget<SwitchListTile>(toggle).value, isTrue);
+    expect(tester.widget<AppToggleTile>(toggle).value, isTrue);
     final restored = SecurityController(
       authentication: auth,
       screenLock: screenLock,
@@ -804,10 +806,10 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('Lock after time away'), findsNothing);
-    await tester.tap(find.widgetWithText(SwitchListTile, 'App lock'));
+    await tester.tap(find.widgetWithText(AppToggleTile, 'App lock'));
     await tester.pumpAndSettle();
     final screenOff = find.widgetWithText(
-      SwitchListTile,
+      AppToggleTile,
       'Lock when the screen turns off',
     );
     expect(screenOff, findsOneWidget);

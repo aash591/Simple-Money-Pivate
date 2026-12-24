@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../components/app_toggle.dart';
+
 import 'dart:io';
 
 import '../../../data/aurora_wallpaper.dart';
@@ -744,7 +746,7 @@ class _AuroraBackground extends StatelessWidget {
                         ),
                       ],
                     ),
-                    Slider(
+                    AppDimSlider(
                       value: settings.wallpaperDim,
                       max: .85,
                       divisions: 17,

@@ -1,3 +1,4 @@
+import 'package:simple_money/ui/components/app_toggle.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -46,11 +47,11 @@ void main() {
     // Settings has more than one switch now: the one in the Vibrations row.
     final vibrations = find.descendant(
       of: find.widgetWithText(MenuSwitchRow, 'Vibrations'),
-      matching: find.byType(Switch),
+      matching: find.byType(AppToggle),
     );
     await tester.tap(vibrations);
     await tester.pumpAndSettle();
-    expect(find.text('Disabled'), findsOneWidget);
+    expect(tester.widget<AppToggle>(vibrations).value, isFalse);
     await VibrationSettings.instance.restore();
     expect(VibrationSettings.instance.enabled, isFalse);
     await VibrationSettings.selectionClick();

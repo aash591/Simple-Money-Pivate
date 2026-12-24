@@ -1,3 +1,5 @@
+import 'package:simple_money/ui/components/app_toggle.dart';
+
 import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -362,7 +364,7 @@ void main() {
               matching: find.byType(Row),
             )
             .first,
-        matching: find.byType(Switch),
+        matching: find.byType(AppToggle),
       ),
     );
     await tester.pumpAndSettle();
