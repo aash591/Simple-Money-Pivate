@@ -1,3 +1,4 @@
+import 'package:simple_money/ui/components/transactions/transaction_list_row.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -17,6 +18,7 @@ Future<Finder> mount(
   int count, {
   int balance = 1000000,
   double width = 390,
+  bool dense = false,
 }) async {
   tester.view.physicalSize = Size(width, 800);
   tester.view.devicePixelRatio = 1;
@@ -50,7 +52,13 @@ Future<Finder> mount(
         accountId: accounts.accounts.first.id,
         categoryId: cafe.id,
         title: 'Purchase $i',
-        date: DateTime(2026, 9, 1 + i % 28),
+        date: DateTime(
+          2026,
+          9,
+          dense ? (i == 0 ? 1 : 28) : 1 + i % 28,
+          10,
+          i % 60,
+        ),
       );
     }
   });
@@ -73,6 +81,36 @@ Future<Finder> mount(
 }
 
 void main() {
+  testWidgets('dense day mounts only visible rows and reaches older dates', (
+    tester,
+  ) async {
+    await mount(tester, 181, dense: true);
+    final rows = find.byType(TransactionListRow, skipOffstage: false);
+    expect(rows.evaluate().length, lessThan(30));
+    final target = rows.hitTestable().first;
+    final id = tester.widget<TransactionListRow>(target).transaction.id;
+    await tester.longPress(target);
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widgetList<TransactionListRow>(rows)
+          .any((row) => row.transaction.id == id && row.selected == true),
+      isTrue,
+    );
+
+    final list = find.byType(CustomScrollView).hitTestable().first;
+    for (
+      var i = 0;
+      i < 30 && find.text('Purchase 0').hitTestable().evaluate().isEmpty;
+      i++
+    ) {
+      await tester.drag(list, const Offset(0, -850));
+      await tester.pumpAndSettle();
+    }
+    expect(find.text('Purchase 0').hitTestable(), findsOneWidget);
+    expect(rows.evaluate().length, lessThan(30));
+    expect(tester.takeException(), isNull);
+  });
   testWidgets(
     'money out mirrors money in with a right-aligned label and amount',
     (tester) async {

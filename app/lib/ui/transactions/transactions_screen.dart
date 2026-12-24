@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import '../components/transactions/transaction_day_group.dart';
+import '../components/transactions/transaction_day_header.dart';
+import '../components/transactions/sliver_money_card.dart';
 import '../components/transactions/transaction_list_row.dart';
 
 import 'dart:convert';
@@ -1708,6 +1710,75 @@ class TransactionsScreenState extends State<TransactionsScreen>
       starts.add(running);
       running += group.transactions.length;
     }
+    _TransactionGroup groupAt(int index) {
+      return _TransactionGroup(
+        date: byDate[index].date,
+        transactions: byDate[index].transactions,
+        // A day whose only activity was in another currency — or
+        // a day of transfers alone — has nothing to total here,
+        // and a row of zeroes reads as a figure rather than as
+        // an absence.
+        income: _dayTotal(
+          byDate[index].totals?.$1 ??
+              _incomeFrom(byDate[index].transactions, currency),
+          currency,
+        ),
+        expenses: _dayTotal(
+          byDate[index].totals?.$2 ??
+              _expensesFrom(byDate[index].transactions, currency),
+          currency,
+        ),
+        accountById: _accountById,
+        categoryById: _categoryById,
+        formatAmount: _formatTransactionAmount,
+        onOpen: _openTransaction,
+        selection: _selection,
+        onToggle: widget.preview == null ? _toggleSelected : null,
+        entering: _isNew,
+        leaving: _leaving.keys.toSet(),
+      );
+    }
+
+    // Keep the existing day-list fast path until a large day needs individual
+    // row virtualization. Day headers, group totals and paging stay the same.
+    const largeDay = 24;
+    bool isLarge(int index) =>
+        paged && byDate[index].transactions.length >= largeDay;
+    void maybeLoad(int row) {
+      if (hasMore && row >= listed.length - _pageSize ~/ 2) {
+        _showMore(range, shown, nextLimit: listed.length + _pageSize);
+      }
+    }
+
+    Widget dayRun(int first, int end) => SliverList.builder(
+      itemCount: end - first,
+      itemBuilder: (context, local) {
+        final index = first + local;
+        maybeLoad(starts[index] + byDate[index].transactions.length - 1);
+        return groupAt(index);
+      },
+    );
+
+    Widget datedSliver() {
+      if (!byDate.indexed.any((entry) => isLarge(entry.$1))) {
+        return dayRun(0, byDate.length);
+      }
+      final slivers = <Widget>[];
+      var first = 0;
+      for (var index = 0; index < byDate.length; index++) {
+        if (!isLarge(index)) continue;
+        if (first < index) slivers.add(dayRun(first, index));
+        final start = starts[index];
+        slivers.add(
+          groupAt(index)
+              .lazySliver(onBuildRow: (row) => maybeLoad(start + row)),
+        );
+        first = index + 1;
+      }
+      if (first < byDate.length) slivers.add(dayRun(first, byDate.length));
+      return SliverMainAxisGroup(slivers: slivers);
+    }
+
     return RefreshIndicator(
       onRefresh: _refresh,
       child: SheetScrollIndicator(
@@ -1792,42 +1863,7 @@ class TransactionsScreenState extends State<TransactionsScreen>
                   bottom:
                       100 + _cardRoom + MediaQuery.paddingOf(context).bottom,
                 ),
-                sliver: SliverList.builder(
-                  itemCount: byDate.length,
-                  itemBuilder: (context, index) {
-                    // Past the middle of what is loaded, take the next page
-                    // before the end is reached.
-                    if (hasMore && starts[index] >= shown - _pageSize ~/ 2) {
-                      _showMore(range, shown);
-                    }
-                    return _TransactionGroup(
-                      date: byDate[index].date,
-                      transactions: byDate[index].transactions,
-                      // A day whose only activity was in another currency — or
-                      // a day of transfers alone — has nothing to total here,
-                      // and a row of zeroes reads as a figure rather than as
-                      // an absence.
-                      income: _dayTotal(
-                        byDate[index].totals?.$1 ??
-                            _incomeFrom(byDate[index].transactions, currency),
-                        currency,
-                      ),
-                      expenses: _dayTotal(
-                        byDate[index].totals?.$2 ??
-                            _expensesFrom(byDate[index].transactions, currency),
-                        currency,
-                      ),
-                      accountById: _accountById,
-                      categoryById: _categoryById,
-                      formatAmount: _formatTransactionAmount,
-                      onOpen: _openTransaction,
-                      selection: _selection,
-                      onToggle: widget.preview == null ? _toggleSelected : null,
-                      entering: _isNew,
-                      leaving: _leaving.keys.toSet(),
-                    );
-                  },
-                ),
+                sliver: datedSliver(),
               ),
           ],
         ),
@@ -2190,10 +2226,10 @@ class TransactionsScreenState extends State<TransactionsScreen>
   final _shownLimits = <DateTimeRange, int>{};
   Object? _shownSignature;
 
-  void _showMore(DateTimeRange range, int shown) {
+  void _showMore(DateTimeRange range, int shown, {int? nextLimit}) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || (_shownLimits[range] ?? _pageSize) != shown) return;
-      setState(() => _shownLimits[range] = shown + _pageSize);
+      setState(() => _shownLimits[range] = nextLimit ?? shown + _pageSize);
     });
   }
 

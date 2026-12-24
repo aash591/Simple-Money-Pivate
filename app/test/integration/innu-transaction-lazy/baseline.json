@@ -1,0 +1,122 @@
+{
+  "spread-simple-open": {
+    "frames": 4,
+    "display_hz": 60.000003814697266,
+    "build_p95_ms": 54.426,
+    "build_max_ms": 54.426,
+    "raster_p95_ms": 62.524,
+    "raster_max_ms": 62.524,
+    "over_budget": 2,
+    "mounted_rows": 12
+  },
+  "spread-simple-first": {
+    "frames": 380,
+    "display_hz": 60.000003814697266,
+    "build_p95_ms": 1.979,
+    "build_max_ms": 18.653,
+    "raster_p95_ms": 16.814,
+    "raster_max_ms": 18.128,
+    "over_budget": 23,
+    "mounted_rows": 18
+  },
+  "spread-simple-warm": {
+    "frames": 386,
+    "display_hz": 60.000003814697266,
+    "build_p95_ms": 1.401,
+    "build_max_ms": 6.827,
+    "raster_p95_ms": 16.233,
+    "raster_max_ms": 18.242,
+    "over_budget": 7,
+    "mounted_rows": 18
+  },
+  "spread-aurora-open": {
+    "frames": 108,
+    "display_hz": 60.000003814697266,
+    "build_p95_ms": 1.119,
+    "build_max_ms": 17.144,
+    "raster_p95_ms": 17.831,
+    "raster_max_ms": 67.67,
+    "over_budget": 17,
+    "mounted_rows": 12
+  },
+  "spread-aurora-first": {
+    "frames": 383,
+    "display_hz": 60.000003814697266,
+    "build_p95_ms": 1.606,
+    "build_max_ms": 15.273,
+    "raster_p95_ms": 16.494,
+    "raster_max_ms": 18.014,
+    "over_budget": 15,
+    "mounted_rows": 18
+  },
+  "spread-aurora-warm": {
+    "frames": 385,
+    "display_hz": 60.000003814697266,
+    "build_p95_ms": 1.533,
+    "build_max_ms": 7.386,
+    "raster_p95_ms": 5.531,
+    "raster_max_ms": 10.412,
+    "over_budget": 0,
+    "mounted_rows": 18
+  },
+  "dense-simple-open": {
+    "frames": 8,
+    "display_hz": 60.000003814697266,
+    "build_p95_ms": 186.795,
+    "build_max_ms": 186.795,
+    "raster_p95_ms": 9.424,
+    "raster_max_ms": 9.424,
+    "over_budget": 1,
+    "mounted_rows": 180
+  },
+  "dense-simple-first": {
+    "frames": 383,
+    "display_hz": 60.000003814697266,
+    "build_p95_ms": 1.654,
+    "build_max_ms": 4.096,
+    "raster_p95_ms": 5.867,
+    "raster_max_ms": 9.353,
+    "over_budget": 0,
+    "mounted_rows": 180
+  },
+  "dense-simple-warm": {
+    "frames": 387,
+    "display_hz": 60.000003814697266,
+    "build_p95_ms": 1.446,
+    "build_max_ms": 5.484,
+    "raster_p95_ms": 17.09,
+    "raster_max_ms": 18.286,
+    "over_budget": 38,
+    "mounted_rows": 180
+  },
+  "dense-aurora-open": {
+    "frames": 8,
+    "display_hz": 60.000003814697266,
+    "build_p95_ms": 189.91,
+    "build_max_ms": 189.91,
+    "raster_p95_ms": 31.627,
+    "raster_max_ms": 31.627,
+    "over_budget": 1,
+    "mounted_rows": 180
+  },
+  "dense-aurora-first": {
+    "frames": 382,
+    "display_hz": 60.000003814697266,
+    "build_p95_ms": 1.682,
+    "build_max_ms": 5.623,
+    "raster_p95_ms": 17.244,
+    "raster_max_ms": 18.471,
+    "over_budget": 54,
+    "mounted_rows": 180
+  },
+  "dense-aurora-warm": {
+    "frames": 386,
+    "display_hz": 60.000003814697266,
+    "build_p95_ms": 1.51,
+    "build_max_ms": 4.2,
+    "raster_p95_ms": 17.028,
+    "raster_max_ms": 19.261,
+    "over_budget": 29,
+    "mounted_rows": 180
+  }
+}

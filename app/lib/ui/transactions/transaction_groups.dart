@@ -395,36 +395,81 @@ class _TransactionGroup extends StatelessWidget {
   final Set<int>? selection;
   final ValueChanged<MoneyTransaction>? onToggle;
 
+  Widget _row(MoneyTransaction transaction) => RowTransition(
+    key: ValueKey(transaction.id),
+    entering: entering?.call(transaction.id) ?? false,
+    leaving: leaving.contains(transaction.id),
+    child: TransactionListRow(
+      transaction: transaction,
+      account: accountById(transaction.accountId),
+      toAccount: accountById(transaction.toAccountId),
+      category: categoryById(transaction.categoryId),
+      parentCategory: categoryById(
+        categoryById(transaction.categoryId)?.parentId,
+      ),
+      formattedAmount: formatAmount(transaction),
+      onTap: () => onOpen(transaction),
+      selected: selection?.contains(transaction.id),
+      onSelected: selection == null ? null : (_) => onToggle?.call(transaction),
+      onLongPress: onToggle == null ? null : () => onToggle!(transaction),
+    ),
+  );
+
   @override
   Widget build(BuildContext context) => TransactionDayGroup(
     date: date,
     income: income,
     expenses: expenses,
-    rows: [
-      for (final transaction in transactions)
-        RowTransition(
-          key: ValueKey(transaction.id),
-          entering: entering?.call(transaction.id) ?? false,
-          leaving: leaving.contains(transaction.id),
-          child: TransactionListRow(
-            transaction: transaction,
-            account: accountById(transaction.accountId),
-            toAccount: accountById(transaction.toAccountId),
-            category: categoryById(transaction.categoryId),
-            parentCategory: categoryById(
-              categoryById(transaction.categoryId)?.parentId,
-            ),
-            formattedAmount: formatAmount(transaction),
-            onTap: () => onOpen(transaction),
-            selected: selection?.contains(transaction.id),
-            onSelected: selection == null
-                ? null
-                : (_) => onToggle?.call(transaction),
-            onLongPress: onToggle == null ? null : () => onToggle!(transaction),
-          ),
-        ),
-    ],
+    rows: [for (final transaction in transactions) _row(transaction)],
   );
+
+  /// Large days preserve their one continuous glass card, but individual
+  /// transaction rows are now lazy. Small day cards retain the existing
+  /// implementation so normal ledgers don't gain extra sliver overhead.
+  Widget lazySliver({required ValueChanged<int> onBuildRow}) {
+    final indices = {
+      for (final (index, transaction) in transactions.indexed)
+        ValueKey(transaction.id): index,
+    };
+    return SliverPadding(
+      padding: const EdgeInsets.fromLTRB(18, 0, 18, 22),
+      sliver: SliverMainAxisGroup(
+        slivers: [
+          SliverToBoxAdapter(
+            child: TransactionDayHeader(
+              date: date,
+              income: income,
+              expenses: expenses,
+            ),
+          ),
+          SliverMoneyCard(
+            sliver: SliverList.builder(
+              itemCount: transactions.length,
+              findChildIndexCallback: (key) => indices[key],
+              itemBuilder: (context, index) {
+                onBuildRow(index);
+                final transaction = transactions[index];
+                return KeyedSubtree(
+                  key: ValueKey(transaction.id),
+                  child: Material(
+                    type: MaterialType.transparency,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        _row(transaction),
+                        if (index < transactions.length - 1)
+                          const Divider(height: 1),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _EmptyState extends StatelessWidget {
