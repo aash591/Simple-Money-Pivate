@@ -10,7 +10,6 @@ import '../../../state/category_store.dart';
 import '../../../state/transaction_store.dart';
 import '../../components/account_tile.dart';
 import '../../components/animated_amount.dart';
-import '../../components/app_icon.dart';
 import '../../components/charts/charts.dart';
 import '../../components/common.dart';
 import '../../components/feature_page.dart';
@@ -72,7 +71,11 @@ class _AccountOverviewScreenState extends State<AccountOverviewScreen> {
 
   /// Slides to this account's transactions over the period on screen. Back
   /// returns here, as the page is pushed on top of this one.
-  void _seeTransactions(Account account) => Navigator.of(context).push(
+  void _seeTransactions(
+    Account account, {
+    int? categoryId,
+    TransactionType? type,
+  }) => Navigator.of(context).push(
     FeatureRoute<void>(
       // GlassPage paints the theme's background (Aurora, glass or plain);
       // a bare Scaffold would leave it black.
@@ -81,6 +84,8 @@ class _AccountOverviewScreenState extends State<AccountOverviewScreen> {
           body: TransactionsScreen(
             initialAccountId: account.id,
             initialPeriod: _period,
+            initialCategoryId: categoryId,
+            initialType: type,
             accountStore: widget.accountStore,
             categoryStore: widget.categoryStore,
             transactionStore: widget.transactionStore,
@@ -129,7 +134,9 @@ class _AccountOverviewScreenState extends State<AccountOverviewScreen> {
         category?.id ?? 0,
         () => _Slice(
           category?.id ?? 0,
-          category?.name ?? 'Uncategorized',
+          category?.isDebtLoan == true && category?.name == 'Repayment'
+              ? 'Paid back'
+              : category?.name ?? 'Uncategorized',
           category?.icon,
         ),
       );
@@ -316,6 +323,8 @@ class _AccountOverviewScreenState extends State<AccountOverviewScreen> {
                   _Breakdown(
                     key: ValueKey((tab, range)),
                     slices: shown,
+                    onCategoryTap: (id) =>
+                        _seeTransactions(account, categoryId: id, type: tab),
                     total: total(shown),
                     money: money,
                     noun: tab == TransactionType.expense
@@ -406,14 +415,13 @@ class _Breakdown extends StatelessWidget {
     required this.money,
     required this.noun,
     required this.empty,
+    required this.onCategoryTap,
   });
   final List<_Slice> slices;
   final int total;
   final String Function(int) money;
   final String noun, empty;
-
-  /// The biggest few keep their own hue; the tail folds into one grey slice.
-  static const _named = 5;
+  final ValueChanged<int> onCategoryTap;
 
   @override
   Widget build(BuildContext context) {
@@ -430,98 +438,30 @@ class _Breakdown extends StatelessWidget {
         ),
       );
     }
-    final palette = ChartPalette.of(context);
-    final rest = slices.skip(_named);
-    final entries = [
-      for (final (i, s) in slices.take(_named).indexed)
-        ChartEntry(
-          label: s.name,
-          value: s.amount + .0,
-          color: palette.series(i),
-        ),
-      if (rest.isNotEmpty)
-        ChartEntry(
-          label: 'Others',
-          value: rest.fold(0.0, (sum, s) => sum + s.amount),
-          color: palette.other,
-        ),
-    ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        CalloutDonutChart(
-          slices: entries,
-          centerLabel: money(total),
-          centerCaption: noun == 'spending' ? 'spent' : 'received',
-          formatValue: (v) => money(v.round()),
-          badgeBuilder: (context, i) => i < _named
-              ? AppIcon(slices[i].icon)
-              : Icon(
-                  Icons.more_horiz_rounded,
-                  size: 18,
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
+        CategoryDonut(
+          categories: [
+            for (final s in slices)
+              (name: s.name, icon: s.icon, amount: s.amount),
+          ],
+          total: total,
+          money: money,
+          caption: noun == 'spending' ? 'spent' : 'received',
         ),
         const SizedBox(height: 8),
         for (final (i, s) in slices.indexed)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            child: Row(
-              children: [
-                Container(
-                  width: 40,
-                  height: 40,
-                  padding: const EdgeInsets.all(7),
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: palette.series(i).withValues(alpha: .14),
-                  ),
-                  child: s.icon == null
-                      ? Icon(
-                          Icons.label_outline_rounded,
-                          size: 20,
-                          color: palette.series(i),
-                        )
-                      : AppIcon(s.icon),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        s.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      Text(
-                        '${(s.amount * 100 / total).round()}% of $noun',
-                        style: theme.textTheme.bodySmall,
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Text(
-                      money(s.amount),
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    Text(
-                      '${s.count} ${s.count == 1 ? 'transaction' : 'transactions'}',
-                      style: theme.textTheme.bodySmall,
-                    ),
-                  ],
-                ),
-              ],
-            ),
+          CategoryBreakdownRow(
+            name: s.name,
+            icon: s.icon,
+            amount: s.amount,
+            total: total,
+            count: s.count,
+            index: i,
+            money: money,
+            noun: noun,
+            onTap: () => onCategoryTap(s.id),
           ),
       ],
     );

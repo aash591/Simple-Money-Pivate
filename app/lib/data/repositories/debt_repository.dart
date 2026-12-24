@@ -2,6 +2,7 @@ import 'package:drift/drift.dart';
 
 import '../../domain/category.dart';
 import '../../domain/debt.dart';
+import '../../domain/account.dart';
 import '../../domain/transaction.dart';
 import '../db/app_database.dart';
 import 'transaction_repository.dart';
@@ -117,9 +118,6 @@ class DebtRepository {
         (currency == null || digits == null)) {
       throw ArgumentError('Choose an account or a currency.');
     }
-    final due = kind.opensDebt && dueDate != null
-        ? DateTime(dueDate.year, dueDate.month, dueDate.day)
-        : null;
     return database.transaction(() async {
       final id =
           personId ??
@@ -140,22 +138,16 @@ class DebtRepository {
       if (person == null) throw StateError('This person no longer exists.');
       var entryCurrency = currency;
       var entryDigits = digits;
-      int? transactionId;
-      var addedCategory = false;
       var entryAccount = accountId;
-      AdoptedTransaction? adopted;
       if (adoptTransactionId != null) {
-        final category = await _categoryFor(kind);
-        addedCategory = category.added;
-        adopted = await TransactionRepository(database).adopt(
-          adoptTransactionId,
-          type: kind.paysOut ? TransactionType.expense : TransactionType.income,
-          amountMinor: amountMinor,
-          categoryId: category.id,
-          title: _title(kind, person.read<String>('name')),
-        );
-        entryAccount = adopted.accountId;
-        transactionId = adopted.id;
+        final row = await database
+            .customSelect(
+              'SELECT account_id FROM transactions WHERE id = ?',
+              variables: [Variable(adoptTransactionId)],
+            )
+            .getSingleOrNull();
+        if (row == null) throw StateError('Transaction no longer exists.');
+        entryAccount = row.read<int>('account_id');
       }
       if (entryAccount != null) {
         final account = await database
@@ -168,42 +160,114 @@ class DebtRepository {
         entryCurrency = account.read<String>('currency');
         entryDigits = account.read<int>('digits');
       }
-      if (entryAccount != null && adopted == null) {
-        final category = await _categoryFor(kind);
-        addedCategory = category.added;
-        transactionId = await TransactionRepository(database)
-            .addExpenseOrIncome(
-              type: kind.paysOut
+      if (entryCurrency == null || entryDigits == null) {
+        throw StateError('Choose an account or currency.');
+      }
+      final current = await database
+          .customSelect(
+            """SELECT COALESCE(SUM(CASE WHEN kind IN ('lend','repay')
+          THEN amount_minor ELSE -amount_minor END),0) AS net
+          FROM debt_entries WHERE person_id=? AND currency=? AND digits=?""",
+            variables: [
+              Variable(id),
+              Variable(entryCurrency),
+              Variable(entryDigits),
+            ],
+          )
+          .getSingle();
+      final net = current.read<int>('net');
+      final parts = <(DebtKind, int)>[];
+      // Opening or settling a debt must first settle money already owed in
+      // the opposite direction, without combining different currencies.
+      final settleKind = kind.paysOut ? DebtKind.repay : DebtKind.collect;
+      final openKind = kind.paysOut ? DebtKind.lend : DebtKind.borrow;
+      final outstanding = kind.paysOut
+          ? (net < 0 ? -net : 0)
+          : (net > 0 ? net : 0);
+      if (!kind.opensDebt && outstanding == 0) {
+        throw StateError('Nothing is owed in this currency.');
+      }
+      final settled = amountMinor < outstanding ? amountMinor : outstanding;
+      if (settled > 0) parts.add((settleKind, settled));
+      if (amountMinor > settled) parts.add((openKind, amountMinor - settled));
+      // The existing transaction adoption API owns one indivisible transfer
+      // with undo provenance. Do not silently divide or duplicate that row.
+      if (adoptTransactionId != null && parts.length > 1) {
+        throw StateError(
+          'Split the existing transaction into repayment and new debt before linking it.',
+        );
+      }
+      String money(int value) => formatAccountMoney(
+        value,
+        digits: entryDigits!,
+        currency: entryCurrency!,
+      );
+      final detail = parts.length == 2
+          ? 'Split automatically: ${money(parts.first.$2)} ${settleKind == DebtKind.repay ? 'repayment' : 'collection'} of existing debt; ${money(parts.last.$2)} ${openKind == DebtKind.lend ? 'newly lent' : 'newly borrowed'}.'
+          : parts.first.$1 != kind
+          ? 'Recorded as ${settleKind == DebtKind.repay ? 'repayment' : 'collection'} of existing debt.'
+          : null;
+      final entryNote = [
+        if (_optional(note) != null) _optional(note)!,
+        if (detail != null) detail,
+      ].join('\n');
+      var addedCategory = false;
+      for (final (partKind, partAmount) in parts) {
+        int? transactionId;
+        AdoptedTransaction? adopted;
+        if (entryAccount != null) {
+          final category = await _categoryFor(partKind);
+          addedCategory = addedCategory || category.added;
+          if (adoptTransactionId != null) {
+            adopted = await TransactionRepository(database).adopt(
+              adoptTransactionId,
+              type: partKind.paysOut
                   ? TransactionType.expense
                   : TransactionType.income,
-              amountMinor: amountMinor,
-              accountId: entryAccount,
+              amountMinor: partAmount,
               categoryId: category.id,
-              title: _title(kind, person.read<String>('name')),
-              note: _optional(note),
-              date: date,
+              title: _title(partKind, person.read<String>('name')),
             );
+            transactionId = adopted.id;
+          } else {
+            transactionId = await TransactionRepository(database)
+                .addExpenseOrIncome(
+                  type: partKind.paysOut
+                      ? TransactionType.expense
+                      : TransactionType.income,
+                  amountMinor: partAmount,
+                  accountId: entryAccount,
+                  categoryId: category.id,
+                  title: _title(partKind, person.read<String>('name')),
+                  note: _optional(entryNote),
+                  date: date,
+                );
+          }
+        }
+        final due = partKind.opensDebt && dueDate != null
+            ? DateTime(dueDate.year, dueDate.month, dueDate.day)
+            : null;
+        final entryId = await database.customInsert(
+          """INSERT INTO debt_entries
+          (id, person_id, kind, amount_minor, currency, digits, account_id,
+           transaction_id, note, date, due_date, created_at)
+          VALUES (${newRowId('debt_entries')}, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+          variables: [
+            Variable(id),
+            Variable(partKind.storageValue),
+            Variable(partAmount),
+            Variable(entryCurrency),
+            Variable(entryDigits),
+            Variable(entryAccount),
+            Variable(transactionId),
+            Variable(_optional(entryNote)),
+            Variable(date.millisecondsSinceEpoch),
+            Variable(due?.millisecondsSinceEpoch),
+            Variable(DateTime.now().millisecondsSinceEpoch),
+          ],
+        );
+        onSaved?.call(entryId, adopted);
       }
-      final entryId = await database.customInsert(
-        '''INSERT INTO debt_entries
-        (id, person_id, kind, amount_minor, currency, digits, account_id,
-         transaction_id, note, date, due_date, created_at)
-        VALUES (${newRowId('debt_entries')}, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)''',
-        variables: [
-          Variable(id),
-          Variable(kind.storageValue),
-          Variable(amountMinor),
-          Variable(entryCurrency),
-          Variable(entryDigits),
-          Variable(entryAccount),
-          Variable(transactionId),
-          Variable(_optional(note)),
-          Variable(date.millisecondsSinceEpoch),
-          Variable(due?.millisecondsSinceEpoch),
-          Variable(DateTime.now().millisecondsSinceEpoch),
-        ],
-      );
-      onSaved?.call(entryId, adopted);
       return (personId: id, addedCategory: addedCategory);
     });
   }

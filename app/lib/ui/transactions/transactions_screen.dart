@@ -22,6 +22,7 @@ import '../more/debts/debt_widgets.dart';
 import '../../domain/transaction.dart';
 import '../../domain/transaction_preview.dart';
 import '../../state/account_store.dart';
+import '../../state/balance_adjustment_settings.dart';
 import '../../state/category_store.dart';
 import '../../state/debt_store.dart';
 import '../../state/loan_store.dart';
@@ -124,6 +125,7 @@ class TransactionsScreen extends StatefulWidget {
     this.initialPeriod,
     this.initialCategoryId,
     this.initialCurrency,
+    this.initialType,
     this.parentHandlesBack = false,
     this.preview,
     this.onSync,
@@ -157,9 +159,9 @@ class TransactionsScreen extends StatefulWidget {
   /// All time when null.
   final PeriodController? initialPeriod;
 
-  /// With [initialMonth], opens on that month's expenses in this category,
-  /// as Top expense categories does; 0 is uncategorized spending.
+  /// Category or its children; zero is uncategorized. Null means all.
   final int? initialCategoryId;
+  final TransactionType? initialType;
 
   /// The currency the totals open on, with [initialCategoryId].
   final TransactionCurrency? initialCurrency;
@@ -390,6 +392,7 @@ class TransactionsScreenState extends State<TransactionsScreen>
     _loadDraftCategories();
     _period.addListener(_onPeriodChanged);
     widget.accountStore.addListener(_onStoreChanged);
+    BalanceAdjustmentSettings.instance.addListener(_onStoreChanged);
     widget.categoryStore.addListener(_onStoreChanged);
     widget.transactionStore.addListener(_onTransactionStoreChanged);
     if (widget.preview != null) {
@@ -398,6 +401,13 @@ class TransactionsScreenState extends State<TransactionsScreen>
       if (widget.preview!.load != null) _readyToSaveOnly = false;
     } else if (widget.initialAccountId != null) {
       _accountId = widget.initialAccountId;
+      _categoryId = widget.initialCategoryId;
+      _filter = switch (widget.initialType) {
+        TransactionType.expense => _TransactionFilter.expense,
+        TransactionType.income => _TransactionFilter.income,
+        TransactionType.transfer => _TransactionFilter.transfer,
+        null => _TransactionFilter.all,
+      };
       final from = widget.initialPeriod;
       if (from == null) {
         _period.select(PeriodKind.all);
@@ -410,14 +420,16 @@ class TransactionsScreenState extends State<TransactionsScreen>
       }
     } else if (widget.initialMonth != null) {
       _period.select(PeriodKind.month, anchor: widget.initialMonth);
-      if (widget.initialCategoryId case final id?) _showExpensesIn(id);
+      if (widget.initialCategoryId case final id?) _showCategoryIn(id);
     } else {
       _restoreSavedRange();
     }
   }
 
-  void _showExpensesIn(int categoryId) {
-    _filter = _TransactionFilter.expense;
+  void _showCategoryIn(int categoryId) {
+    _filter = widget.initialType == TransactionType.income
+        ? _TransactionFilter.income
+        : _TransactionFilter.expense;
     _chosenCurrency = widget.initialCurrency;
     if (categoryId != 0) {
       _categoryId = categoryId;
@@ -540,6 +552,7 @@ class TransactionsScreenState extends State<TransactionsScreen>
   @override
   void dispose() {
     widget.accountStore.removeListener(_onStoreChanged);
+    BalanceAdjustmentSettings.instance.removeListener(_onStoreChanged);
     widget.categoryStore.removeListener(_onStoreChanged);
     widget.transactionStore.removeListener(_onTransactionStoreChanged);
     _settle.dispose();
@@ -565,7 +578,9 @@ class TransactionsScreenState extends State<TransactionsScreen>
     // The checks below read the stores, so drop last frame's indexes first.
     _accountIndex = null;
     _categoryIndex = null;
-    if (_categoryId != null && _categoryById(_categoryId) == null) {
+    if (_categoryId != null &&
+        _categoryId != 0 &&
+        _categoryById(_categoryId) == null) {
       _categoryId = null;
     }
     if (_accountId != null &&
@@ -693,6 +708,8 @@ class TransactionsScreenState extends State<TransactionsScreen>
   List<MoneyTransaction> _visibleFrom(List<MoneyTransaction> period) => period
       .where(
         (transaction) =>
+            (!BalanceAdjustmentSettings.instance.historyOnly ||
+                !transaction.isBalanceAdjustment) &&
             (!_needsAttentionOnly ||
                 (widget.preview?.needsAttentionIds.contains(transaction.id) ??
                     false)) &&
@@ -703,9 +720,11 @@ class TransactionsScreenState extends State<TransactionsScreen>
             _matchesFilter(transaction) &&
             (_linked == null || _linked!.ids.contains(transaction.id)) &&
             (_categoryId == null ||
-                transaction.categoryId == _categoryId ||
-                _categoryById(transaction.categoryId)?.parentId ==
-                    _categoryId) &&
+                (_categoryId == 0
+                    ? _categoryById(transaction.categoryId) == null
+                    : transaction.categoryId == _categoryId ||
+                          _categoryById(transaction.categoryId)?.parentId ==
+                              _categoryId)) &&
             _matchesQuery(transaction),
       )
       .toList();
@@ -1634,6 +1653,7 @@ class TransactionsScreenState extends State<TransactionsScreen>
       _grouping,
       _needsAttentionOnly,
       _readyToSaveOnly,
+      BalanceAdjustmentSettings.instance.historyOnly,
     );
     if (signature != _shownSignature) {
       _shownSignature = signature;
@@ -2487,7 +2507,7 @@ class TransactionsScreenState extends State<TransactionsScreen>
   }) {
     final scheme = Theme.of(context).colorScheme;
     final category = _categoryById(_categoryId);
-    if (category == null) return const SizedBox.shrink();
+    if (category == null && _categoryId != 0) return const SizedBox.shrink();
     final totals =
         data?.categoryTotals[currency] ?? _categoryTotals(visible, currency);
     final count = data?.count ?? visible.length;
@@ -2541,7 +2561,7 @@ class TransactionsScreenState extends State<TransactionsScreen>
                     color: scheme.primary.withValues(alpha: .07),
                     borderRadius: BorderRadius.circular(12),
                   ),
-                  child: Center(child: AppIcon(category.icon, size: 28)),
+                  child: Center(child: AppIcon(category?.icon, size: 28)),
                 ),
                 const SizedBox(width: 10),
                 Expanded(
@@ -2549,7 +2569,10 @@ class TransactionsScreenState extends State<TransactionsScreen>
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        category.name,
+                        category?.isDebtLoan == true &&
+                                category?.name == 'Repayment'
+                            ? 'Paid back'
+                            : category?.name ?? 'Uncategorized',
                         style: TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.w700,

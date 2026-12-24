@@ -1,6 +1,7 @@
 import 'package:drift/drift.dart';
 
 import '../../domain/category.dart';
+import '../../state/balance_adjustment_settings.dart';
 import '../../domain/transaction.dart';
 import '../../domain/currency_scope.dart';
 import '../db/app_database.dart';
@@ -22,18 +23,20 @@ class HomeSummary {
     required this.income,
     required this.spent,
     required this.previousSpent,
+    this.previousIncome = 0,
     required this.dailyIncome,
     required this.dailyExpenses,
     required this.categories,
+    this.incomeCategories = const [],
     required this.recent,
     this.missingCurrencies = const {},
   });
-  final int income, spent, previousSpent;
+  final int income, spent, previousSpent, previousIncome;
   final Set<String> missingCurrencies;
   final List<int> dailyIncome, dailyExpenses;
 
   /// Spending per top-level category, biggest first, with the parent's icon.
-  final List<CategorySpend> categories;
+  final List<CategorySpend> categories, incomeCategories;
   final List<MoneyTransaction> recent;
 }
 
@@ -83,40 +86,62 @@ class HomeRepository {
         final categories = await database.customSelect(
           '''
       SELECT COALESCE(p.id, c.id, 0) AS id, COALESCE(p.name, c.name, 'Uncategorized') AS name,
-        COALESCE(p.icon, c.icon) AS icon, a.currency, a.digits, SUM(t.amount_minor) AS amount,
+        COALESCE(p.icon, c.icon) AS icon, t.type AS transaction_type, a.currency, a.digits, SUM(t.amount_minor) AS amount,
         COUNT(*) AS count
       $source LEFT JOIN categories c ON c.id = t.category_id
       LEFT JOIN categories p ON p.id = c.parent_id
-      WHERE $filter AND t.type = 'expense'
-      GROUP BY COALESCE(p.id, c.id), a.currency, a.digits''',
+      WHERE $filter AND t.type IN ('expense', 'income')
+      GROUP BY COALESCE(p.id, c.id), t.type, a.currency, a.digits''',
           variables: args(start, end),
         ).get();
         final before = await database.customSelect(
           '''
-      SELECT a.currency, a.digits, SUM(t.amount_minor) AS amount $source
-      WHERE $filter AND t.type = 'expense' GROUP BY a.currency, a.digits''',
+      SELECT t.type, a.currency, a.digits, SUM(t.amount_minor) AS amount $source
+      WHERE $filter AND t.type IN ('expense','income') GROUP BY t.type,a.currency,a.digits''',
           variables: args(previous, start),
         ).get();
         var previousSpent = 0;
+        var previousIncome = 0;
         for (final row in before) {
           final converted = amount(row);
-          if (converted != null) previousSpent += converted;
+          if (converted != null) {
+            if (row.read<String>('type') == 'income') {
+              previousIncome += converted;
+            } else {
+              previousSpent += converted;
+            }
+          }
         }
-        final categoryTotals = _byCategory(categories, conversion);
+        final categoryTotals = _byCategory(
+          categories
+              .where((r) => r.read<String>('transaction_type') == 'expense')
+              .toList(),
+          conversion,
+        );
+        final incomeCategoryTotals = _byCategory(
+          categories
+              .where((r) => r.read<String>('transaction_type') == 'income')
+              .toList(),
+          conversion,
+        );
         return HomeSummary(
           income: income.fold(0, (a, b) => a + b),
           spent: expenses.fold(0, (a, b) => a + b),
           previousSpent: previousSpent,
+          previousIncome: previousIncome,
           missingCurrencies: Set.unmodifiable(conversion.missing),
           dailyIncome: income,
           dailyExpenses: expenses,
           categories: categoryTotals,
+          incomeCategories: incomeCategoryTotals,
           recent: await TransactionRepository(database).load(
             start: start,
             end: end,
             currency: scope is SingleCurrency ? scope.code : null,
             digits: scope is SingleCurrency ? scope.digits : null,
             limit: 5,
+            includeBalanceAdjustments:
+                !BalanceAdjustmentSettings.instance.historyOnly,
           ),
         );
       });

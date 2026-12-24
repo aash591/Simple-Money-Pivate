@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import '../../state/balance_adjustment_settings.dart';
+
 import '../../data/repositories/sms_import_repository.dart';
 import '../../data/spend_widgets.dart';
 import '../../state/sms_import_store.dart';
@@ -84,6 +86,7 @@ class _HomeDashboardState extends State<HomeDashboard> {
   bool _pickingMonth = false;
   late final Listenable stores = Listenable.merge([
     widget.accountStore,
+    BalanceAdjustmentSettings.instance,
     widget.categoryStore,
     widget.transactionStore,
     widget.budgetStore,
@@ -280,7 +283,7 @@ class _HomeDashboardState extends State<HomeDashboard> {
   }
 
   void _transactions() => widget.onOpenTransactions(month);
-  void _topCategories() => Navigator.of(context).push(
+  void _topCategories([bool incoming = false]) => Navigator.of(context).push(
     FeatureRoute<void>(
       TopCategoriesScreen(
         accountStore: widget.accountStore,
@@ -288,6 +291,7 @@ class _HomeDashboardState extends State<HomeDashboard> {
         transactionStore: widget.transactionStore,
         initialMonth: month,
         initialScope: currency,
+        incoming: incoming,
         loanStore: widget.loanStore,
         debtStore: widget.debtStore,
         recurringPaymentStore: widget.recurringPaymentStore,
@@ -338,6 +342,7 @@ class _HomeDashboardState extends State<HomeDashboard> {
             widgetFigures: SpendWidgets.latest,
             onOpenTransactions: _transactions,
             onOpenTopCategories: _topCategories,
+            onOpenTopIncome: () => _topCategories(true),
             onOpenBudgets: () =>
                 widget.onOpenBudgets(month, (currency.code, currency.digits)),
           ),

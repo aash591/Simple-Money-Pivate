@@ -12,6 +12,8 @@ import 'package:simple_money/state/account_store.dart';
 import 'package:simple_money/state/category_store.dart';
 import 'package:simple_money/state/transaction_store.dart';
 import 'package:simple_money/ui/components/app_back_button.dart';
+import 'package:simple_money/ui/components/charts/category_donut.dart';
+import 'package:simple_money/ui/transactions/transactions_screen.dart';
 import 'package:simple_money/ui/more/accounts/account_overview_screen.dart';
 import 'package:simple_money/ui/theme/app_theme.dart';
 
@@ -121,6 +123,22 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Transactions'), findsNothing);
     expect(find.text('See all transactions'), findsOneWidget);
+    final row = find.byType(CategoryBreakdownRow).first;
+    await tester.ensureVisible(row);
+    await tester.pumpAndSettle();
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    final list = tester.widget<TransactionsScreen>(
+      find.byType(TransactionsScreen),
+    );
+    expect(list.initialAccountId, accounts.accounts.first.id);
+    expect(list.initialCategoryId, isNotNull);
+    expect(list.initialType, TransactionType.expense);
+    expect(list.initialPeriod!.anchor.month, DateTime.now().month);
+    expect(find.text('Viewing category'), findsOneWidget);
+    await tester.tap(find.byType(AppBackButton).first);
+    await tester.pumpAndSettle();
+    expect(find.text('Account summary'), findsOneWidget);
     semantics.dispose();
     await tester.pumpWidget(const SizedBox.shrink());
   });

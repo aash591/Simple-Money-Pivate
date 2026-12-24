@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import '../../data/repositories/home_repository.dart';
 import '../../domain/account.dart';
 import '../../domain/category.dart';
+import '../../domain/transaction.dart';
 import '../../domain/currency_scope.dart';
 import '../../state/account_store.dart';
 import '../../state/category_store.dart';
@@ -37,6 +38,7 @@ class TopCategoriesScreen extends StatefulWidget {
     required this.transactionStore,
     required this.initialMonth,
     required this.initialScope,
+    this.incoming = false,
     this.loanStore,
     this.debtStore,
     this.recurringPaymentStore,
@@ -51,6 +53,7 @@ class TopCategoriesScreen extends StatefulWidget {
   /// The month and currency Home was showing.
   final DateTime initialMonth;
   final CurrencyScope initialScope;
+  final bool incoming;
 
   @override
   State<TopCategoriesScreen> createState() => _TopCategoriesScreenState();
@@ -108,7 +111,9 @@ class _TopCategoriesScreenState extends State<TopCategoriesScreen> {
       );
       final shown = scope;
       final result = await repository.loadScope(month, shown);
-      final paid = await repository.debtPayments(month, shown);
+      final paid = widget.incoming
+          ? <CategorySpend>[]
+          : await repository.debtPayments(month, shown);
       if (!mounted || request != generation) return;
       setState(() {
         summary = result;
@@ -136,7 +141,7 @@ class _TopCategoriesScreenState extends State<TopCategoriesScreen> {
         (widget.initialScope is CombinedCurrency ? widget.initialScope : null);
     final picked = await showChoiceListSheet<CurrencyScope>(
       context,
-      title: 'Spending currency',
+      title: widget.incoming ? 'Income currency' : 'Spending currency',
       selected: scope,
       items: [
         for (final option in <CurrencyScope>[?combined, ...currencies])
@@ -185,6 +190,9 @@ class _TopCategoriesScreenState extends State<TopCategoriesScreen> {
             body: TransactionsScreen(
               initialMonth: month,
               initialCategoryId: category.id,
+              initialType: widget.incoming
+                  ? TransactionType.income
+                  : TransactionType.expense,
               initialCurrency: shown is SingleCurrency
                   ? (shown.code, shown.digits)
                   : null,
@@ -214,15 +222,16 @@ class _TopCategoriesScreenState extends State<TopCategoriesScreen> {
     final empty =
         error == null &&
         current != null &&
-        current.categories.isEmpty &&
+        (widget.incoming ? current.incomeCategories : current.categories)
+            .isEmpty &&
         debts.isEmpty;
     return FeaturePage(
-      title: 'Top expenses',
+      title: widget.incoming ? 'Top income' : 'Top expenses',
       // Stays put while the page scrolls under it.
       header: Padding(
         padding: const EdgeInsets.symmetric(horizontal: TabHeader.sideMargin),
         child: TabHeader(
-          title: 'Top expenses',
+          title: widget.incoming ? 'Top income' : 'Top expenses',
           leading: const AppBackButton(),
           trailing: GlassPillButton(
             key: _monthAnchor,
@@ -313,8 +322,15 @@ class _TopCategoriesScreenState extends State<TopCategoriesScreen> {
                   else if (current == null)
                     const SkeletonCards(cards: 2, rows: 2)
                   else if (!empty) ...[
-                    _TotalCard(summary: current, format: amount),
-                    if (current.categories.isNotEmpty) ...[
+                    _TotalCard(
+                      summary: current,
+                      format: amount,
+                      incoming: widget.incoming,
+                    ),
+                    if ((widget.incoming
+                            ? current.incomeCategories
+                            : current.categories)
+                        .isNotEmpty) ...[
                       const SizedBox(height: appCardGap),
                       _categoriesCard(current),
                     ],
@@ -333,9 +349,11 @@ class _TopCategoriesScreenState extends State<TopCategoriesScreen> {
                             .clamp(0.0, double.infinity),
                     child: EmptyState(
                       icon: Icons.donut_large_rounded,
-                      title: 'No expenses added',
+                      title: widget.incoming
+                          ? 'No income added'
+                          : 'No expenses added',
                       message:
-                          'Expenses you add for ${DateFormat.MMMM().format(month)} will show up here, by category.',
+                          '${widget.incoming ? 'Income' : 'Expenses'} you add for ${DateFormat.MMMM().format(month)} will show up here, by category.',
                     ),
                   ),
                 ),
@@ -347,11 +365,15 @@ class _TopCategoriesScreenState extends State<TopCategoriesScreen> {
   }
 
   Widget _categoriesCard(HomeSummary current) => _rowsCard([
-    for (final category in current.categories)
+    for (final category
+        in widget.incoming ? current.incomeCategories : current.categories)
       _CategoryRow(
         category: category,
         title: category.name,
-        share: current.spent == 0 ? 0 : category.amount / current.spent,
+        share: (widget.incoming ? current.income : current.spent) == 0
+            ? 0
+            : category.amount /
+                  (widget.incoming ? current.income : current.spent),
         amount: amount(category.amount),
         onTap: () => _openCategory(category),
       ),
@@ -407,14 +429,21 @@ class _TopCategoriesScreenState extends State<TopCategoriesScreen> {
 
 /// The month's spending, large, over how it compares with the month before.
 class _TotalCard extends StatelessWidget {
-  const _TotalCard({required this.summary, required this.format});
+  const _TotalCard({
+    required this.summary,
+    required this.format,
+    required this.incoming,
+  });
+  final bool incoming;
   final HomeSummary summary;
   final String Function(int) format;
 
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
-    final change = summary.spent - summary.previousSpent;
+    final total = incoming ? summary.income : summary.spent;
+    final previous = incoming ? summary.previousIncome : summary.previousSpent;
+    final change = total - previous;
     return MoneyCard(
       padding: const EdgeInsets.all(18),
       child: Column(
@@ -429,7 +458,7 @@ class _TotalCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
                     Text(
-                      'Total spent',
+                      incoming ? 'Total received' : 'Total spent',
                       style: text.bodySmall?.copyWith(
                         fontSize: 13,
                         fontWeight: FontWeight.w600,
@@ -439,7 +468,7 @@ class _TotalCard extends StatelessWidget {
                     FittedBox(
                       fit: BoxFit.scaleDown,
                       child: MoneyText(
-                        format(summary.spent),
+                        format(total),
                         color: Theme.of(context).colorScheme.primary,
                       ),
                     ),
@@ -448,7 +477,7 @@ class _TotalCard extends StatelessWidget {
               ),
             ],
           ),
-          if (summary.previousSpent > 0) ...[
+          if (previous > 0) ...[
             const SizedBox(height: 14),
             Text(
               change == 0

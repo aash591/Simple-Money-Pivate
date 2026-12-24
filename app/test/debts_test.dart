@@ -13,6 +13,7 @@ import 'package:simple_money/data/repositories/debt_repository.dart';
 import 'package:simple_money/data/repositories/home_repository.dart';
 import 'package:simple_money/data/repositories/transaction_repository.dart';
 import 'package:simple_money/domain/debt.dart';
+import 'package:simple_money/domain/account.dart';
 import 'package:simple_money/state/account_store.dart';
 import 'package:simple_money/state/category_store.dart';
 import 'package:simple_money/state/transaction_store.dart';
@@ -78,6 +79,96 @@ void main() {
       expect(await cashBalance(), 100000);
       expect((await debts.load()).single.settled, isTrue);
     });
+
+    test(
+      'Lending to a person already owed records repayment, splitting excess',
+      () async {
+        final now = DateTime.now();
+        final result = await debts.addEntry(
+          newPersonName: 'Test person',
+          kind: DebtKind.borrow,
+          amountMinor: 10000,
+          accountId: cash,
+          date: now,
+        );
+        await debts.addEntry(
+          personId: result.personId,
+          kind: DebtKind.lend,
+          amountMinor: 4000,
+          accountId: cash,
+          date: now.add(const Duration(seconds: 1)),
+        );
+        expect((await debts.load()).single.entries.first.kind, DebtKind.repay);
+        expect((await debts.load()).single.balances.single.amountMinor, -6000);
+        final saved = <int>[];
+        await debts.addEntry(
+          personId: result.personId,
+          kind: DebtKind.lend,
+          amountMinor: 8000,
+          accountId: cash,
+          date: now.add(const Duration(seconds: 2)),
+          note: 'Synthetic note',
+          onSaved: (id, _) => saved.add(id),
+        );
+        final person = (await debts.load()).single;
+        expect(person.balances.single.amountMinor, 2000);
+        expect(saved, hasLength(2));
+        final split = person.entries
+            .where((e) => saved.contains(e.id))
+            .toList();
+        expect(
+          split.map((e) => (e.kind, e.amountMinor)),
+          unorderedEquals([(DebtKind.repay, 6000), (DebtKind.lend, 2000)]),
+        );
+        expect(
+          split.every(
+            (e) =>
+                e.note!.contains('Split automatically') &&
+                e.note!.contains('Synthetic note'),
+          ),
+          isTrue,
+        );
+        final rows = await TransactionRepository(db).load();
+        expect(
+          rows
+              .where((t) => t.title == 'Paid back Test person')
+              .map((t) => t.amountMinor),
+          unorderedEquals([4000, 6000]),
+        );
+        expect(
+          rows.singleWhere((t) => t.title == 'Lent to Test person').amountMinor,
+          2000,
+        );
+        expect(await cashBalance(), 98000);
+        final summary = await HomeRepository(db).load(now, 'INR', 2);
+        expect(summary.spent, 0);
+        expect(summary.income, 0);
+        for (final id in saved.reversed) {
+          await debts.deleteEntry(id);
+        }
+        expect(await cashBalance(), 106000);
+        expect((await debts.load()).single.balances.single.amountMinor, -6000);
+      },
+    );
+
+    test(
+      'Balance adjustment visibility leaves the account balance unchanged',
+      () async {
+        final repository = TransactionRepository(db);
+        await repository.adjustBalance(
+          accountId: cash,
+          mode: BalanceAdjustmentMode.add,
+          amountMinor: 1300,
+        );
+        expect(await cashBalance(), 101300);
+        expect((await repository.load()).single.isBalanceAdjustment, isTrue);
+        expect(
+          await repository.load(includeBalanceAdjustments: false),
+          isEmpty,
+        );
+        expect(await cashBalance(), 101300);
+      },
+    );
 
     test('A record without an account leaves balances alone', () async {
       await debts.addEntry(

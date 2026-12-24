@@ -10,6 +10,7 @@ enum HomeCardId {
   upcomingDebts,
   spendingPace,
   spending,
+  incomeCategories,
   cashFlow,
   smsHistory,
   accounts,
@@ -31,6 +32,7 @@ extension HomeCardInfo on HomeCardId {
     HomeCardId.spendingPace => 'Spending pace',
     HomeCardId.committed => 'Coming up',
     HomeCardId.spending => 'Top expense categories',
+    HomeCardId.incomeCategories => 'Top income categories',
     HomeCardId.cashFlow => 'Money in vs money out',
     HomeCardId.accounts => 'Accounts',
     HomeCardId.netWorth => 'Net worth',
@@ -50,6 +52,7 @@ extension HomeCardInfo on HomeCardId {
     HomeCardId.spendingPace => 'This month against last, day by day',
     HomeCardId.committed => 'Payments to make and money to get, next 30 days',
     HomeCardId.spending => 'Where the month’s money went',
+    HomeCardId.incomeCategories => 'Where the month’s money came from',
     HomeCardId.cashFlow => 'Six months of money in and out',
     HomeCardId.accounts => 'Your first few balances',
     HomeCardId.netWorth => 'What you own minus what you owe',
@@ -68,6 +71,7 @@ extension HomeCardInfo on HomeCardId {
     HomeCardId.spendingPace => Icons.show_chart_rounded,
     HomeCardId.committed => Icons.lock_clock_outlined,
     HomeCardId.spending => Icons.donut_large_rounded,
+    HomeCardId.incomeCategories => Icons.donut_large_rounded,
     HomeCardId.cashFlow => Icons.bar_chart_rounded,
     HomeCardId.accounts => Icons.account_balance_wallet_outlined,
     HomeCardId.netWorth => Icons.trending_up_rounded,
@@ -81,6 +85,7 @@ extension HomeCardInfo on HomeCardId {
     HomeCardId.spendingPace ||
     HomeCardId.committed ||
     HomeCardId.spending ||
+    HomeCardId.incomeCategories ||
     HomeCardId.cashFlow ||
     HomeCardId.netWorth ||
     HomeCardId.debts ||

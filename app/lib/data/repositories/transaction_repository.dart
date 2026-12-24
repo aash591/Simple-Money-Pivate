@@ -22,6 +22,7 @@ class TransactionRepository {
     String? currency,
     int? digits,
     int? limit,
+    bool includeBalanceAdjustments = true,
   }) async {
     // Every instalment of one loan carries the same payload; parse each
     // distinct one once rather than per row.
@@ -46,6 +47,7 @@ class TransactionRepository {
                    AND c.name = '$balanceAdjustmentCategory') AS is_adjustment
                 FROM transactions t JOIN accounts a ON a.id = t.account_id
                 WHERE 1 = 1
+                ${includeBalanceAdjustments ? '' : "AND NOT EXISTS(SELECT 1 FROM categories c WHERE c.id = t.category_id AND c.type = 'debt_loan' AND c.name = '$balanceAdjustmentCategory')"}
                 ${id != null ? 'AND t.id = ?' : ''}
                 ${start != null ? 'AND t.date >= ?' : ''}
                 ${end != null ? 'AND t.date < ?' : ''}

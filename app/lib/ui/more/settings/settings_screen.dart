@@ -11,6 +11,7 @@ import '../../../state/home_layout.dart';
 import '../../../state/sync_controller.dart';
 import '../../../state/upi_settings.dart';
 import '../../../state/vibration_settings.dart';
+import '../../../state/balance_adjustment_settings.dart';
 import '../../components/app_toast.dart';
 import '../../components/menu_list.dart';
 import '../../components/feature_page.dart';
@@ -79,6 +80,29 @@ class SettingsScreen extends StatelessWidget {
                     ),
                   ),
                 ),
+              ListenableBuilder(
+                listenable: BalanceAdjustmentSettings.instance,
+                builder: (context, _) => MenuSwitchRow(
+                  icon: Icons.history_rounded,
+                  title: 'Balance adjustments only in history',
+                  subtitle: 'Account balances are unchanged',
+                  value: BalanceAdjustmentSettings.instance.historyOnly,
+                  onChanged: BalanceAdjustmentSettings.instance.saving
+                      ? null
+                      : (value) async {
+                          try {
+                            await BalanceAdjustmentSettings.instance
+                                .setHistoryOnly(value);
+                          } catch (_) {
+                            if (context.mounted)
+                              showAppToast(
+                                context,
+                                'Could not save this setting. Try again.',
+                              );
+                          }
+                        },
+                ),
+              ),
               MenuRow(
                 icon: Icons.palette_rounded,
                 title: 'Theme',

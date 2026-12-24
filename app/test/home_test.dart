@@ -77,6 +77,32 @@ void main() {
     date: date,
   );
 
+  test(
+    'Home income category aggregation stays separate from spending',
+    () async {
+      final now = DateTime.now();
+      final date = DateTime(now.year, now.month, 1);
+      final salary = categories.categories.firstWhere(
+        (c) => c.name == 'Salary',
+      );
+      await transactions.addExpenseOrIncome(
+        type: TransactionType.income,
+        amountMinor: 25000,
+        accountId: accounts.accounts.first.id,
+        categoryId: salary.id,
+        date: date,
+      );
+      await expense(10000, date);
+      final summary = await HomeRepository(db).load(date, 'INR', 2);
+      expect(summary.income, 25000);
+      expect(summary.spent, 10000);
+      expect(
+        summary.incomeCategories.fold<int>(0, (n, c) => n + c.amount),
+        25000,
+      );
+      expect(summary.categories.fold<int>(0, (n, c) => n + c.amount), 10000);
+    },
+  );
   testWidgets('Navigation slides in tab order, including non-adjacent tabs', (
     tester,
   ) async {
@@ -645,6 +671,55 @@ void main() {
   });
 
   testWidgets(
+    'Top income opens matching ranked category transactions and returns',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 1800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.runAsync(() async {
+        final salary = categories.categories.firstWhere(
+          (c) => c.name == 'Salary',
+        );
+        await transactions.addExpenseOrIncome(
+          type: TransactionType.income,
+          amountMinor: 25000,
+          accountId: accounts.accounts.first.id,
+          categoryId: salary.id,
+          title: 'Synthetic salary',
+          date: DateTime.now(),
+        );
+        await expense(1456, DateTime.now(), title: 'Synthetic expense');
+        await transactions.load();
+      });
+      await tester.pumpWidget(
+        SimpleMoneyApp(
+          accountStore: accounts,
+          categoryStore: categories,
+          transactionStore: transactions,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Top income categories'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Top income categories'));
+      await tester.pumpAndSettle();
+      expect(find.text('Top income'), findsOneWidget);
+      expect(find.text('Total received'), findsOneWidget);
+      expect(find.text('Not counted in total spent'), findsNothing);
+      await tester.tap(find.text('Salary'));
+      await tester.pumpAndSettle();
+      expect(find.text('Synthetic salary'), findsOneWidget);
+      expect(find.text('Synthetic expense'), findsNothing);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.text('Top income'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
     'Home refreshes and opens the chosen month and transaction details',
     (tester) async {
       tester.view.physicalSize = const Size(430, 1800);
@@ -665,7 +740,7 @@ void main() {
         await Future<void>.delayed(const Duration(milliseconds: 150));
       });
       await tester.pumpAndSettle();
-      expect(find.byType(CalloutDonutChart), findsOneWidget);
+      expect(find.byType(CalloutDonutChart), findsNWidgets(2));
       await tester.scrollUntilVisible(
         find.text('Lunch today'),
         300,

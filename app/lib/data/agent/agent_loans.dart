@@ -1270,7 +1270,7 @@ class AgentLoans {
             ?.person
             .id;
     final due = p['dueDate'] as String?;
-    var undo = <String, Object?>{};
+    final entries = <Map<String, Object?>>[];
     await DebtRepository(database).addEntry(
       personId: person,
       newPersonName: person == null ? name : null,
@@ -1284,12 +1284,20 @@ class AgentLoans {
       dueDate: due == null ? null : DateTime.parse(due),
       adoptTransactionId: p['transactionId'] as int?,
       onSaved: (entryId, adopted) =>
-          undo = {'entryId': entryId, 'adopted': adopted?.toJson()},
+          entries.add({'entryId': entryId, 'adopted': adopted?.toJson()}),
     );
-    return undo;
+    return entries.length == 1 ? entries.single : {'entries': entries};
   }
 
   Future<void> undoDebtEntry(Map<String, Object?> before) async {
+    if (before['entries'] case final List entries) {
+      await database.transaction(() async {
+        for (final entry in entries.reversed) {
+          await undoDebtEntry(Map<String, Object?>.from(entry as Map));
+        }
+      });
+      return;
+    }
     final id = before['entryId'] as int;
     final repository = DebtRepository(database);
     if (before['adopted'] case final Map adopted) {
