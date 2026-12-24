@@ -1,6 +1,10 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
+
+import 'glass_control_thumb.dart';
 
 /// The app's wide capsule toggle. Independently implemented in Flutter,
 /// inspired by the proportions of Convx's Cupertino controls. The thumb
@@ -15,14 +19,20 @@ class AppToggle extends StatefulWidget {
   State<AppToggle> createState() => _AppToggleState();
 }
 
-class _AppToggleState extends State<AppToggle>
-    with SingleTickerProviderStateMixin {
+class _AppToggleState extends State<AppToggle> with TickerProviderStateMixin {
   static const _travel = 20.0;
   late final _position = AnimationController(
     vsync: this,
     value: widget.value ? 1 : 0,
     duration: const Duration(milliseconds: 220),
   );
+  late final _pressMotion = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 180),
+    reverseDuration: const Duration(milliseconds: 220),
+  );
+  late final _motion = Listenable.merge([_position, _pressMotion]);
+
   bool _pressed = false;
   bool _dragging = false;
   bool _focused = false;
@@ -33,12 +43,20 @@ class _AppToggleState extends State<AppToggle>
     if (MediaQuery.disableAnimationsOf(context)) {
       _position.value = end;
     } else {
-      _position.animateTo(end, curve: Curves.easeInOutCubic);
+      _position.animateTo(end, curve: const Cubic(.25, .76, .26, 1));
     }
   }
 
   void _press(bool value) {
-    if (_pressed != value) setState(() => _pressed = value);
+    if (_pressed == value) return;
+    _pressed = value;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _pressMotion.value = value ? 1 : 0;
+    } else if (value) {
+      _pressMotion.forward();
+    } else {
+      _pressMotion.reverse();
+    }
   }
 
   void _change(bool next) {
@@ -60,7 +78,7 @@ class _AppToggleState extends State<AppToggle>
     super.didUpdateWidget(oldWidget);
     if (!_enabled && _dragging) {
       _dragging = false;
-      _pressed = false;
+      _press(false);
     }
     if (!_dragging &&
         (oldWidget.value != widget.value ||
@@ -71,6 +89,7 @@ class _AppToggleState extends State<AppToggle>
 
   @override
   void dispose() {
+    _pressMotion.dispose();
     _position.dispose();
     super.dispose();
   }
@@ -80,10 +99,7 @@ class _AppToggleState extends State<AppToggle>
     final scheme = Theme.of(context).colorScheme;
     final dark = scheme.brightness == Brightness.dark;
     final rtl = Directionality.of(context) == TextDirection.rtl;
-    final duration = MediaQuery.disableAnimationsOf(context)
-        ? Duration.zero
-        : const Duration(milliseconds: 140);
-    final onColor = dark ? const Color(0xff30d158) : const Color(0xff34c759);
+    final onColor = scheme.primary;
     final offColor = scheme.onSurface.withValues(alpha: dark ? .19 : .18);
     return Semantics(
       toggled: widget.value,
@@ -155,7 +171,7 @@ class _AppToggleState extends State<AppToggle>
               height: 48,
               child: Center(
                 child: AnimatedBuilder(
-                  animation: _position,
+                  animation: _motion,
                   builder: (context, _) {
                     final fraction = rtl
                         ? 1 - _position.value
@@ -165,6 +181,15 @@ class _AppToggleState extends State<AppToggle>
                       onColor,
                       _position.value,
                     )!;
+                    final stretch = math.sin(math.pi * _position.value).abs();
+                    final activation = math.max(
+                      _pressMotion.value,
+                      _position.isAnimating ? stretch * .86 : 0.0,
+                    );
+                    final thumbSize = GlassControlThumb.dimensions(
+                      activation,
+                      stretch,
+                    );
                     return Opacity(
                       opacity: _enabled ? 1 : .45,
                       child: Container(
@@ -183,27 +208,22 @@ class _AppToggleState extends State<AppToggle>
                             Positioned(
                               left: 2 + _travel * fraction,
                               top: 2,
-                              child: AnimatedScale(
-                                scale: _pressed ? 1.035 : 1,
-                                duration: duration,
-                                curve: Curves.easeOutCubic,
-                                child: AnimatedContainer(
-                                  duration: duration,
-                                  curve: Curves.easeOutCubic,
-                                  width: 40,
-                                  height: 24,
-                                  decoration: BoxDecoration(
-                                    borderRadius: BorderRadius.circular(12),
-                                    color: Colors.white.withValues(
-                                      alpha: _pressed ? .88 : 1,
-                                    ),
-                                    border: _pressed
-                                        ? Border.all(
-                                            color: Colors.white.withValues(
-                                              alpha: .85,
-                                            ),
-                                          )
-                                        : null,
+                              child: SizedBox(
+                                width: 40,
+                                height: 24,
+                                child: OverflowBox(
+                                  minWidth: thumbSize.width,
+                                  maxWidth: thumbSize.width,
+                                  minHeight: thumbSize.height,
+                                  maxHeight: thumbSize.height,
+                                  child: GlassControlThumb(
+                                    activation: activation,
+                                    stretch: stretch,
+                                    repaint: _motion,
+                                    leading: track,
+                                    trailing: track,
+                                    trackHeight: 28,
+                                    enabled: _enabled,
                                   ),
                                 ),
                               ),
@@ -251,11 +271,9 @@ class AppToggleTile extends StatelessWidget {
   );
 }
 
-/// A 40-by-24 capsule and narrow track with below-track tick marks. Built on
-/// Flutter Slider so normal dragging, stepping, keyboard and accessibility
-/// still work. The pressed thumb becomes a larger translucent capsule rather
-/// than animating a live blur of the wallpaper on every slider movement.
-class AppDimSlider extends StatelessWidget {
+/// Native Slider input and accessibility, with an independently painted rail
+/// and a shared optical lens that moves and stretches smoothly as values snap.
+class AppDimSlider extends StatefulWidget {
   const AppDimSlider({
     super.key,
     required this.value,
@@ -271,44 +289,185 @@ class AppDimSlider extends StatelessWidget {
   final ValueChanged<double>? onChanged;
 
   @override
+  State<AppDimSlider> createState() => _AppDimSliderState();
+}
+
+class _AppDimSliderState extends State<AppDimSlider>
+    with TickerProviderStateMixin {
+  static const _inset = 24.0;
+  late double _target = widget.value / widget.max;
+  late final _position = AnimationController(
+    vsync: this,
+    value: _target,
+    duration: const Duration(milliseconds: 130),
+  );
+  late final _pressMotion = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 180),
+    reverseDuration: const Duration(milliseconds: 230),
+  );
+  late final _motion = Listenable.merge([_position, _pressMotion]);
+  bool _dragging = false;
+
+  void _move(double value) {
+    final target = (value / widget.max).clamp(0.0, 1.0);
+    if (target == _target && _position.isAnimating) return;
+    _target = target;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _position.value = target;
+    } else {
+      _position.animateTo(
+        target,
+        duration: _dragging
+            ? const Duration(milliseconds: 90)
+            : const Duration(milliseconds: 200),
+        curve: _dragging ? Curves.easeOutCubic : const Cubic(.23, .7, .25, 1),
+      );
+    }
+  }
+
+  void _press(bool active) {
+    _dragging = active;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _pressMotion.value = active ? 1 : 0;
+    } else if (active) {
+      _pressMotion.forward();
+    } else {
+      _pressMotion.reverse();
+    }
+  }
+
+  @override
+  void didUpdateWidget(AppDimSlider oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.value != widget.value || oldWidget.max != widget.max) {
+      _move(widget.value);
+    }
+    if (widget.onChanged == null && _dragging) _press(false);
+  }
+
+  @override
+  void dispose() {
+    _position.dispose();
+    _pressMotion.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final track = scheme.onSurface.withValues(alpha: .18);
+    final inactive = scheme.onSurface.withValues(alpha: .19);
+    final active = widget.onChanged == null ? inactive : scheme.primary;
     final dot = scheme.onSurface.withValues(alpha: .32);
-    return SliderTheme(
-      data: SliderTheme.of(context).copyWith(
-        trackShape: const _EvenTrack(),
-        trackHeight: 6,
-        activeTrackColor: scheme.primary,
-        inactiveTrackColor: track,
-        disabledActiveTrackColor: track,
-        disabledInactiveTrackColor: track,
-        thumbColor: Colors.white,
-        disabledThumbColor: Colors.white.withValues(alpha: .5),
-        thumbShape: const _CapsuleThumb(),
-        tickMarkShape: const _BelowTrackTicks(),
-        activeTickMarkColor: dot,
-        inactiveTickMarkColor: dot,
-        disabledActiveTickMarkColor: dot,
-        disabledInactiveTickMarkColor: dot,
-        overlayColor: scheme.primary.withValues(alpha: .08),
-        overlayShape: const RoundSliderOverlayShape(overlayRadius: 24),
-        showValueIndicator: ShowValueIndicator.never,
-      ),
-      child: Slider(
-        value: value,
-        max: max,
-        divisions: divisions,
-        label: label ?? '${(value * 100).round()}%',
-        semanticFormatterCallback: (v) => '${(v * 100).round()} percent',
-        onChanged: onChanged,
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    return SizedBox(
+      height: 48,
+      child: LayoutBuilder(
+        builder: (context, constraints) => Stack(
+          fit: StackFit.expand,
+          clipBehavior: Clip.none,
+          children: [
+            AnimatedBuilder(
+              animation: _position,
+              builder: (context, _) => CustomPaint(
+                painter: _DimRail(
+                  fraction: _position.value,
+                  active: active,
+                  inactive: inactive,
+                  dot: dot,
+                  rtl: rtl,
+                  divisions: widget.divisions,
+                ),
+              ),
+            ),
+            SliderTheme(
+              data: SliderTheme.of(context).copyWith(
+                trackShape: const _DimGeometry(),
+                trackHeight: 6,
+                padding: EdgeInsets.zero,
+                activeTrackColor: Colors.transparent,
+                inactiveTrackColor: Colors.transparent,
+                thumbShape: const _InvisibleThumb(),
+                tickMarkShape: const RoundSliderTickMarkShape(
+                  tickMarkRadius: 0,
+                ),
+                overlayColor: scheme.primary.withValues(alpha: .06),
+                overlayShape: const RoundSliderOverlayShape(overlayRadius: 24),
+                showValueIndicator: ShowValueIndicator.never,
+              ),
+              child: Slider(
+                value: widget.value,
+                max: widget.max,
+                divisions: widget.divisions,
+                label: widget.label ?? '${(widget.value * 100).round()}%',
+                semanticFormatterCallback: (v) =>
+                    '${(v * 100).round()} percent',
+                onChangeStart: widget.onChanged == null
+                    ? null
+                    : (_) => _press(true),
+                onChangeEnd: widget.onChanged == null
+                    ? null
+                    : (_) => _press(false),
+                onChanged: widget.onChanged == null
+                    ? null
+                    : (next) {
+                        _move(next);
+                        widget.onChanged!(next);
+                      },
+              ),
+            ),
+            AnimatedBuilder(
+              animation: _motion,
+              builder: (context, _) {
+                final distance = (_target - _position.value).abs();
+                final stretch = (distance * 5).clamp(0.0, 1.0);
+                final p = math.max(_pressMotion.value, stretch * .72);
+                final thumb = GlassControlThumb.dimensions(p, stretch);
+                final physical = rtl ? 1 - _position.value : _position.value;
+                final x =
+                    _inset +
+                    math.max(0, constraints.maxWidth - 2 * _inset) * physical;
+                return Positioned(
+                  left: x - thumb.width / 2,
+                  top: (48 - thumb.height) / 2,
+                  child: IgnorePointer(
+                    child: GlassControlThumb(
+                      activation: p,
+                      stretch: stretch,
+                      repaint: _motion,
+                      leading: rtl ? inactive : active,
+                      trailing: rtl ? active : inactive,
+                      trackHeight: 6,
+                      enabled: widget.onChanged != null,
+                    ),
+                  ),
+                );
+              },
+            ),
+          ],
+        ),
       ),
     );
   }
 }
 
-class _EvenTrack extends RoundedRectSliderTrackShape {
-  const _EvenTrack();
+/// Coordinate system shared by the visible rail and native input widget.
+class _DimGeometry extends SliderTrackShape {
+  const _DimGeometry();
+
+  @override
+  Rect getPreferredRect({
+    required RenderBox parentBox,
+    Offset offset = Offset.zero,
+    required SliderThemeData sliderTheme,
+    bool isEnabled = false,
+    bool isDiscrete = false,
+  }) => Rect.fromCenter(
+    center:
+        offset + Offset(parentBox.size.width / 2, parentBox.size.height / 2),
+    width: math.max(0, parentBox.size.width - 48),
+    height: 6,
+  );
 
   @override
   void paint(
@@ -322,30 +481,13 @@ class _EvenTrack extends RoundedRectSliderTrackShape {
     Offset? secondaryOffset,
     bool isDiscrete = false,
     bool isEnabled = false,
-    double additionalActiveTrackHeight = 0,
-  }) {
-    super.paint(
-      context,
-      offset,
-      parentBox: parentBox,
-      sliderTheme: sliderTheme,
-      enableAnimation: enableAnimation,
-      textDirection: textDirection,
-      thumbCenter: thumbCenter,
-      secondaryOffset: secondaryOffset,
-      isDiscrete: isDiscrete,
-      isEnabled: isEnabled,
-      additionalActiveTrackHeight: 0,
-    );
-  }
+  }) {}
 }
 
-class _CapsuleThumb extends SliderComponentShape {
-  const _CapsuleThumb();
-
+class _InvisibleThumb extends SliderComponentShape {
+  const _InvisibleThumb();
   @override
   Size getPreferredSize(bool isEnabled, bool isDiscrete) => const Size(40, 24);
-
   @override
   void paint(
     PaintingContext context,
@@ -360,77 +502,60 @@ class _CapsuleThumb extends SliderComponentShape {
     required double value,
     required double textScaleFactor,
     required Size sizeWithOverflow,
-  }) {
-    final press = Curves.easeOutCubic.transform(
-      activationAnimation.value.clamp(0.0, 1.0),
-    );
-    final size = Size(40 + 7 * press, 24 + 7 * press);
-    final rect = Rect.fromCenter(
-      center: center,
-      width: size.width,
-      height: size.height,
-    );
-    final shape = RRect.fromRectAndRadius(
-      rect,
-      Radius.circular(size.height / 2),
-    );
-    final white = Color.lerp(
-      sliderTheme.disabledThumbColor ?? Colors.white,
-      sliderTheme.thumbColor ?? Colors.white,
-      enableAnimation.value,
-    )!;
-    final canvas = context.canvas;
-    canvas.drawRRect(
-      shape.shift(const Offset(0, 1.3)),
-      Paint()..color = Colors.black.withValues(alpha: .08),
-    );
-    canvas.drawRRect(
-      shape,
-      Paint()
-        ..shader = LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [
-            white.withValues(alpha: white.a * (1 - .18 * press)),
-            white.withValues(alpha: white.a * (1 - .53 * press)),
-          ],
-        ).createShader(rect),
-    );
-    if (press > 0) {
-      canvas.drawRRect(
-        shape.deflate(.6),
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.15
-          ..color = Colors.white.withValues(alpha: .82 * press),
-      );
-    }
-  }
+  }) {}
 }
 
-class _BelowTrackTicks extends RoundSliderTickMarkShape {
-  const _BelowTrackTicks() : super(tickMarkRadius: 1.5);
+class _DimRail extends CustomPainter {
+  const _DimRail({
+    required this.fraction,
+    required this.active,
+    required this.inactive,
+    required this.dot,
+    required this.rtl,
+    required this.divisions,
+  });
+  final double fraction;
+  final Color active, inactive, dot;
+  final bool rtl;
+  final int? divisions;
 
   @override
-  void paint(
-    PaintingContext context,
-    Offset center, {
-    required RenderBox parentBox,
-    required SliderThemeData sliderTheme,
-    required Animation<double> enableAnimation,
-    required TextDirection textDirection,
-    required Offset thumbCenter,
-    required bool isEnabled,
-  }) {
-    super.paint(
-      context,
-      center + const Offset(0, 7),
-      parentBox: parentBox,
-      sliderTheme: sliderTheme,
-      enableAnimation: enableAnimation,
-      textDirection: textDirection,
-      thumbCenter: thumbCenter,
-      isEnabled: isEnabled,
+  void paint(Canvas canvas, Size size) {
+    final width = math.max(0.0, size.width - 48);
+    final rect = Rect.fromLTWH(24, size.height / 2 - 3, width, 6);
+    final shape = RRect.fromRectAndRadius(rect, const Radius.circular(3));
+    canvas.drawRRect(shape, Paint()..color = inactive);
+    canvas.save();
+    canvas.clipRRect(shape);
+    final filled = width * fraction;
+    canvas.drawRect(
+      Rect.fromLTWH(
+        rtl ? rect.right - filled : rect.left,
+        rect.top,
+        filled,
+        rect.height,
+      ),
+      Paint()..color = active,
     );
+    canvas.restore();
+    final n = divisions;
+    if (n != null && n > 0) {
+      for (var i = 0; i <= n; i++) {
+        canvas.drawCircle(
+          Offset(rect.left + width * i / n, rect.center.dy + 8),
+          1.4,
+          Paint()..color = dot,
+        );
+      }
+    }
   }
+
+  @override
+  bool shouldRepaint(_DimRail old) =>
+      fraction != old.fraction ||
+      active != old.active ||
+      inactive != old.inactive ||
+      dot != old.dot ||
+      rtl != old.rtl ||
+      divisions != old.divisions;
 }

@@ -419,7 +419,7 @@ class _LiquidGlassNavBarState extends State<LiquidGlassNavBar>
                     // The lens softens what it bends itself: a blur filter under
                     // it was a second save and reload of the whole screen on
                     // every frame, which a tiled phone GPU pays for dearly.
-                    : _GlassBackdrop(
+                    : LiquidGlassBackdrop(
                         shader: barShader,
                         pixelRatio: pixelRatio,
                         repaint: routeMotion,
@@ -610,7 +610,7 @@ class _LiquidGlassNavBarState extends State<LiquidGlassNavBar>
                       )
                     else if (pillShader != null && lensPress > 0)
                       pill(
-                        _GlassBackdrop(
+                        LiquidGlassBackdrop(
                           shader: pillShader,
                           pixelRatio: pixelRatio,
                           repaint: routeMotion,
@@ -926,8 +926,8 @@ class _CapsuleShadowPainter extends CustomPainter {
 
 /// Runs the liquid glass shader over whatever is already painted behind this
 /// box. The shape is always a capsule; the caller clips to it.
-class _GlassBackdrop extends LeafRenderObjectWidget {
-  const _GlassBackdrop({
+class LiquidGlassBackdrop extends LeafRenderObjectWidget {
+  const LiquidGlassBackdrop({
     required this.shader,
     required this.pixelRatio,
     required this.repaint,
@@ -973,8 +973,8 @@ class _GlassBackdrop extends LeafRenderObjectWidget {
 class _RenderGlassBackdrop extends RenderBox {
   _RenderGlassBackdrop(this._glass);
 
-  _GlassBackdrop _glass;
-  set glass(_GlassBackdrop value) {
+  LiquidGlassBackdrop _glass;
+  set glass(LiquidGlassBackdrop value) {
     if (attached && !identical(value.repaint, _glass.repaint)) {
       _glass.repaint.removeListener(markNeedsPaint);
       value.repaint.addListener(markNeedsPaint);
