@@ -233,7 +233,7 @@ class _CalloutDonutChartState extends State<CalloutDonutChart>
                               lines: labels,
                               alphas: alphas,
                               explode: explode,
-                              track: palette.track,
+                              track: palette.ringTrack,
                             ),
                           ),
                         ),

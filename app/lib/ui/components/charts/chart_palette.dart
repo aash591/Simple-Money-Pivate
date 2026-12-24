@@ -21,6 +21,7 @@ class ChartPalette {
     required this.expense,
     required this.grid,
     required this.track,
+    required this.ringTrack,
     required this.surface,
     required this.label,
   });
@@ -35,6 +36,11 @@ class ChartPalette {
       expense: coral,
       grid: scheme.onSurface.withValues(alpha: .045),
       track: scheme.surfaceContainerHighest,
+      // A neutral, translucent ring lets the wallpaper/surface show through.
+      // Unlike the tinted surface-container color, it never reads as a data slice.
+      ringTrack: dark
+          ? Colors.white.withValues(alpha: .13)
+          : Colors.black.withValues(alpha: .09),
       // What the 2px gaps between touching marks are painted in, so it has to
       // match whatever the chart is sitting on — a card by default.
       surface: surface ?? scheme.surface,
@@ -73,7 +79,7 @@ class ChartPalette {
   /// Money's two directions. Reserved — never reused as "series 3".
   final Color income, expense;
 
-  final Color grid, track, surface, label;
+  final Color grid, track, ringTrack, surface, label;
 
   /// The categorical hue for slot [index]. Hues are assigned in order and
   /// never cycled: past the eighth, callers fold into "Other" (see [rank])

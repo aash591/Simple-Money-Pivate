@@ -93,7 +93,7 @@ class PieChart extends StatelessWidget {
                 slices: slices,
                 thickness: thickness,
                 selected: selectedIndex,
-                track: palette.track,
+                track: palette.ringTrack,
               ),
               child: Center(
                 child: Padding(
