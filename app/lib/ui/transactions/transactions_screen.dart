@@ -2148,6 +2148,7 @@ class TransactionsScreenState extends State<TransactionsScreen>
                   value: _money(expenses, currency),
                   icon: Icons.arrow_upward_rounded,
                   color: coral,
+                  alignEnd: true,
                 ),
               ),
             ],

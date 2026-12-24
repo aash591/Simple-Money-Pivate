@@ -73,6 +73,37 @@ Future<Finder> mount(
 }
 
 void main() {
+  testWidgets(
+    'money out mirrors money in with a right-aligned label and amount',
+    (tester) async {
+      await mount(tester, 2);
+      for (final (label, icon, alignEnd) in [
+        ('Money in', Icons.arrow_downward_rounded, false),
+        ('Money out', Icons.arrow_upward_rounded, true),
+      ]) {
+        final labelFinder = find.text(label);
+        final column = find
+            .ancestor(of: labelFinder, matching: find.byType(Column))
+            .first;
+        final value = find
+            .descendant(of: column, matching: find.byType(Text))
+            .at(1);
+        final row = find.ancestor(of: column, matching: find.byType(Row)).first;
+        final arrow = find.descendant(of: row, matching: find.byIcon(icon));
+        final labelRect = tester.getRect(labelFinder);
+        final valueRect = tester.getRect(value);
+        final arrowRect = tester.getRect(arrow);
+        if (alignEnd) {
+          expect(labelRect.right, closeTo(valueRect.right, .01));
+          expect(arrowRect.left, greaterThan(labelRect.right));
+        } else {
+          expect(labelRect.left, closeTo(valueRect.left, .01));
+          expect(arrowRect.right, lessThan(labelRect.left));
+        }
+      }
+      expect(tester.takeException(), isNull);
+    },
+  );
   testWidgets('the balance card folds in step with a long list scrolling', (
     tester,
   ) async {

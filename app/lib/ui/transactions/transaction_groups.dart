@@ -35,11 +35,13 @@ class _FlowMetric extends StatelessWidget {
     required this.value,
     required this.icon,
     required this.color,
+    this.alignEnd = false,
   });
   final String label;
   final String value;
   final IconData icon;
   final Color color;
+  final bool alignEnd;
 
   @override
   Widget build(BuildContext context) => Container(
@@ -50,19 +52,25 @@ class _FlowMetric extends StatelessWidget {
     ),
     child: Row(
       children: [
-        Icon(icon, size: 14, color: color),
-        const SizedBox(width: 6),
+        if (!alignEnd) ...[
+          Icon(icon, size: 14, color: color),
+          const SizedBox(width: 6),
+        ],
         Expanded(
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: alignEnd
+                ? CrossAxisAlignment.end
+                : CrossAxisAlignment.start,
             children: [
               Text(
                 label,
+                textAlign: alignEnd ? TextAlign.end : TextAlign.start,
                 style: Theme.of(context).textTheme.bodySmall
                     ?.copyWith(fontSize: 10, height: 1),
               ),
               Text(
                 value,
+                textAlign: alignEnd ? TextAlign.end : TextAlign.start,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
@@ -74,6 +82,10 @@ class _FlowMetric extends StatelessWidget {
             ],
           ),
         ),
+        if (alignEnd) ...[
+          const SizedBox(width: 6),
+          Icon(icon, size: 14, color: color),
+        ],
       ],
     ),
   );
