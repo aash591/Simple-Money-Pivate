@@ -51,19 +51,13 @@ class SettingsScreen extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(18, 24, 18, 32),
         children: [
           MenuGroup(
-            label: 'Preferences',
+            label: 'Appearance',
             children: [
-              if (MainCurrencyScope.maybeOf(context) case final currency?)
-                MenuRow(
-                  icon: Icons.currency_exchange_rounded,
-                  title: 'Main currency',
-                  subtitle: currency.code,
-                  onTap: () => Navigator.of(context).push(
-                    FeatureRoute<void>(
-                      MainCurrencyScreen(controller: currency),
-                    ),
-                  ),
-                ),
+              MenuRow(
+                icon: Icons.palette_rounded,
+                title: 'Theme',
+                onTap: () => _openTheme(context),
+              ),
               if (currentHomeLayout != null)
                 ListenableBuilder(
                   listenable: currentHomeLayout,
@@ -77,6 +71,23 @@ class SettingsScreen extends StatelessWidget {
                       FeatureRoute<void>(
                         HomeLayoutScreen(layout: currentHomeLayout),
                       ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 20),
+          MenuGroup(
+            label: 'Money & transactions',
+            children: [
+              if (MainCurrencyScope.maybeOf(context) case final currency?)
+                MenuRow(
+                  icon: Icons.currency_exchange_rounded,
+                  title: 'Main currency',
+                  subtitle: currency.code,
+                  onTap: () => Navigator.of(context).push(
+                    FeatureRoute<void>(
+                      MainCurrencyScreen(controller: currency),
                     ),
                   ),
                 ),
@@ -103,16 +114,36 @@ class SettingsScreen extends StatelessWidget {
                         },
                 ),
               ),
-              MenuRow(
-                icon: Icons.palette_rounded,
-                title: 'Theme',
-                onTap: () => _openTheme(context),
-              ),
+              if (currentUpiSettings != null)
+                ListenableBuilder(
+                  listenable: currentUpiSettings,
+                  builder: (context, _) => MenuSwitchRow(
+                    icon: Icons.qr_code_scanner_rounded,
+                    title: 'Google Pay option',
+                    subtitle: 'Scan a QR and pay with a UPI app',
+                    value: currentUpiSettings.enabled,
+                    onChanged:
+                        currentUpiSettings.loading || currentUpiSettings.saving
+                        ? null
+                        : (value) async {
+                            try {
+                              await currentUpiSettings.setEnabled(value);
+                            } catch (_) {
+                              if (context.mounted) {
+                                showAppToast(
+                                  context,
+                                  'Could not save this setting. Try again.',
+                                );
+                              }
+                            }
+                          },
+                  ),
+                ),
             ],
           ),
-          const SizedBox(height: 24),
+          const SizedBox(height: 20),
           MenuGroup(
-            label: 'Alerts & shortcuts',
+            label: 'Reminders & feedback',
             children: [
               ListenableBuilder(
                 listenable: DailyReminders.instance,
@@ -161,34 +192,9 @@ class SettingsScreen extends StatelessWidget {
                         },
                 ),
               ),
-              if (currentUpiSettings != null)
-                ListenableBuilder(
-                  listenable: currentUpiSettings,
-                  builder: (context, _) => MenuSwitchRow(
-                    icon: Icons.qr_code_scanner_rounded,
-                    title: 'Google Pay option',
-                    subtitle: 'Scan a QR and pay with a UPI app',
-                    value: currentUpiSettings.enabled,
-                    onChanged:
-                        currentUpiSettings.loading || currentUpiSettings.saving
-                        ? null
-                        : (value) async {
-                            try {
-                              await currentUpiSettings.setEnabled(value);
-                            } catch (_) {
-                              if (context.mounted) {
-                                showAppToast(
-                                  context,
-                                  'Could not save this setting. Try again.',
-                                );
-                              }
-                            }
-                          },
-                  ),
-                ),
             ],
           ),
-          const SizedBox(height: 24),
+          const SizedBox(height: 20),
           MenuGroup(
             label: 'Data & security',
             children: [
@@ -217,7 +223,7 @@ class SettingsScreen extends StatelessWidget {
           ),
           // Early features; only shown when this phone has any to try.
           if (ExperimentalScreen.offered()) ...[
-            const SizedBox(height: 24),
+            const SizedBox(height: 20),
             MenuGroup(
               label: 'Experimental',
               children: [
