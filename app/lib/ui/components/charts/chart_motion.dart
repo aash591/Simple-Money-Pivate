@@ -2,8 +2,6 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
-import '../../theme/app_motion.dart';
-
 /// How every chart and progress bar in the app moves: the same length and
 /// the same easing everywhere, so they read as one system.
 abstract final class ChartMotion {
@@ -13,8 +11,8 @@ abstract final class ChartMotion {
   /// Easing to new values once shown.
   static const change = Duration(milliseconds: 450);
 
-  /// The app's shared settle, as the rolling amounts use.
-  static const curve = AppMotion.enter;
+  /// An eased beginning and ending: chart motion starts gently after a scroll.
+  static const Curve curve = Cubic(.33, 0, .22, 1);
 
   /// A crosshair and its readout catching up with a finger. Short, and easing
   /// out only, so a drag that keeps retargeting it never feels held back.
@@ -26,51 +24,95 @@ abstract final class ChartMotion {
   static const visibleShare = .6;
 }
 
-/// Calls [onInView] once, the first time at least
-/// [ChartMotion.visibleShare] of this widget is on screen, its page has
-/// finished opening, and its tab is the one showing.
-///
-/// Nothing animates off screen, so opening the app or scrolling never pays
-/// for charts no one can see yet: each one draws in as it arrives. Until it
-/// fires, the cost is one rectangle check per scrolled frame; after, none.
+/// Starts chart motion once most of the chart is visible, its route is open,
+/// its tab is active, and its vertical scroll position is at rest.
+/// If scrolling begins during a reveal or a data animation, keep its current
+/// value and resume only after the drag, fling and bounce settle. Interactive
+/// tooltip/selection motion is deliberately not routed through this gate.
 mixin InViewTrigger<T extends StatefulWidget> on State<T> {
   bool _inView = false, _queued = false, _ticking = true;
+  bool _pending = false, _listeningOffset = false;
   ScrollPosition? _position;
   Animation<double>? _route;
+  AnimationController? _chart;
   Size _screen = Size.zero;
 
-  /// Whether [onInView] has run.
   bool get hasBeenInView => _inView;
 
   /// Starts the animation; called once.
   void onInView();
 
+  bool get _scrolling => _position?.isScrollingNotifier.value ?? false;
+  bool get _canPlay =>
+      _ticking && !_scrolling && (_route == null || _route!.isCompleted);
+
+  /// Use for a reveal or non-interactive value change, not a tooltip or other
+  /// animation that must directly follow the user's touch.
+  void playChart(AnimationController controller, {double? from}) {
+    _chart = controller;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      controller.value = 1;
+      _pending = false;
+      _syncOffsetListener();
+      return;
+    }
+    if (from != null) controller.value = from;
+    _pending = true;
+    _syncOffsetListener();
+    _queueCheck();
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (_inView) return;
     _ticking = TickerMode.valuesOf(context).enabled;
     _screen = MediaQuery.sizeOf(context);
     final position = Scrollable.maybeOf(context, axis: Axis.vertical)?.position;
     if (!identical(position, _position)) {
-      _position?.removeListener(_queueCheck);
-      _position = position?..addListener(_queueCheck);
+      _detachPosition();
+      _position = position;
+      _position?.isScrollingNotifier.addListener(_activityChanged);
     }
     final route = ModalRoute.of(context)?.animation;
     if (!identical(route, _route)) {
       _route?.removeStatusListener(_routeChanged);
       _route = route?..addStatusListener(_routeChanged);
     }
+    _syncOffsetListener();
+    _activityChanged();
+  }
+
+  void _routeChanged(AnimationStatus _) => _activityChanged();
+
+  void _activityChanged() {
+    if (!_canPlay) {
+      final chart = _chart;
+      if (chart != null && chart.isAnimating) {
+        chart.stop(canceled: false);
+        _pending = true;
+        _syncOffsetListener();
+      }
+      return;
+    }
     _queueCheck();
   }
 
-  void _routeChanged(AnimationStatus status) {
-    if (status.isCompleted) _queueCheck();
+  // During a drag/fling, the activity notifier alone tells us when to check
+  // again. After the first reveal, an idle chart needs no scroll-frame work.
+  void _syncOffsetListener() {
+    final shouldListen = _position != null && (!_inView || _pending);
+    if (shouldListen == _listeningOffset) return;
+    _listeningOffset = shouldListen;
+    if (shouldListen) {
+      _position!.addListener(_queueCheck);
+    } else {
+      _position?.removeListener(_queueCheck);
+    }
   }
 
   /// Positions settle in layout, so measure after the frame.
   void _queueCheck() {
-    if (_inView || _queued) return;
+    if ((_inView && !_pending) || _queued || !_canPlay) return;
     _queued = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _queued = false;
@@ -80,8 +122,7 @@ mixin InViewTrigger<T extends StatefulWidget> on State<T> {
   }
 
   void _check() {
-    if (_inView || !_ticking) return;
-    if (_route != null && !_route!.isCompleted) return;
+    if (!_canPlay || (_inView && !_pending)) return;
     final box = context.findRenderObject();
     if (box is! RenderBox || !box.attached || !box.hasSize) return;
     final size = box.size;
@@ -89,27 +130,35 @@ mixin InViewTrigger<T extends StatefulWidget> on State<T> {
     final rect = box.localToGlobal(Offset.zero) & size;
     final seen = rect.intersect(Offset.zero & _screen);
     if (seen.width <= 0 || seen.height <= 0) return;
-    // Against what could show at most, so one taller or wider than the
-    // screen still counts once it fills enough of it.
     final share =
         (seen.width / math.min(size.width, _screen.width)) *
         (seen.height / math.min(size.height, _screen.height));
-    if (share < ChartMotion.visibleShare) return;
-    _inView = true;
-    _detach();
-    onInView();
+    // An entrance needs 60% visibility; an animation that was interrupted
+    // can finish when any of it remains visible, rather than freeze midway.
+    if (!_inView && share < ChartMotion.visibleShare) return;
+    if (!_inView) {
+      _inView = true;
+      onInView();
+    }
+    if (_pending) {
+      _pending = false;
+      _chart?.forward();
+    }
+    _syncOffsetListener();
   }
 
-  void _detach() {
-    _position?.removeListener(_queueCheck);
-    _route?.removeStatusListener(_routeChanged);
+  void _detachPosition() {
+    if (_listeningOffset) _position?.removeListener(_queueCheck);
+    _listeningOffset = false;
+    _position?.isScrollingNotifier.removeListener(_activityChanged);
     _position = null;
-    _route = null;
   }
 
   @override
   void dispose() {
-    _detach();
+    _detachPosition();
+    _route?.removeStatusListener(_routeChanged);
+    _route = null;
     super.dispose();
   }
 }
@@ -147,7 +196,7 @@ class _RevealOnViewState extends State<RevealOnView>
 
   @override
   void onInView() {
-    if (_controller.isDismissed) _controller.forward();
+    if (_controller.isDismissed) playChart(_controller);
   }
 
   @override

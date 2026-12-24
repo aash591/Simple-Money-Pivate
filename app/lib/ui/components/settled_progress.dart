@@ -32,7 +32,7 @@ class _SettledProgressState extends State<SettledProgress>
   @override
   void onInView() {
     _controller.duration = ChartMotion.reveal;
-    _controller.forward(from: 0);
+    playChart(_controller, from: 0);
   }
 
   @override
@@ -46,7 +46,7 @@ class _SettledProgressState extends State<SettledProgress>
     _from = _value;
     _to = widget.value;
     _controller.duration = ChartMotion.change;
-    _controller.forward(from: 0);
+    playChart(_controller, from: 0);
   }
 
   @override

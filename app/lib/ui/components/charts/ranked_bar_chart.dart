@@ -75,7 +75,7 @@ class _RankedBarChartState extends State<RankedBarChart>
   void onInView() {
     _from = const [];
     _controller.duration = ChartMotion.reveal;
-    _controller.forward(from: 0);
+    playChart(_controller, from: 0);
   }
 
   @override
@@ -90,7 +90,7 @@ class _RankedBarChartState extends State<RankedBarChart>
     _from = [for (var i = 0; i < _to.length; i++) _fill(i)];
     _to = next;
     _controller.duration = ChartMotion.change;
-    _controller.forward(from: 0);
+    playChart(_controller, from: 0);
   }
 
   @override

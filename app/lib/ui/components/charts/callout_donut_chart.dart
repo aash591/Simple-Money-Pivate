@@ -87,7 +87,7 @@ class _CalloutDonutChartState extends State<CalloutDonutChart>
 
   @override
   void onInView() {
-    if (_reveal.isDismissed) _reveal.forward();
+    if (_reveal.isDismissed) playChart(_reveal);
   }
 
   @override
