@@ -1,3 +1,10 @@
+import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:simple_money/ui/budgets/budget_summary_screen.dart';
+import 'package:simple_money/ui/theme/app_theme.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -593,12 +600,14 @@ void main() {
     expect(find.text('Category budget'), findsOneWidget);
     expect(find.text('Left to spend'), findsOneWidget);
     expect(find.text('₹1,500'), findsWidgets);
-    expect(find.text('of ₹3,000'), findsOneWidget);
+    expect(find.text('₹1,500 of ₹3,000 spent'), findsOneWidget);
     expect(find.text('50%'), findsOneWidget);
     expect(find.text('Edit'), findsNothing);
     expect(find.text('Spending pace'), findsOneWidget);
-    expect(find.text('Spent so far'), findsOneWidget);
-    expect(find.text('Even pace by today'), findsOneWidget);
+    expect(find.text('Safe to spend'), findsOneWidget);
+    expect(find.text('By month end'), findsOneWidget);
+    expect(find.text('Even pace by today'), findsNothing);
+    expect(find.text('Spent so far'), findsNothing);
     expect(find.text('By subcategory'), findsOneWidget);
     expect(find.text('Last 6 months'), findsOneWidget);
     expect(find.text('Transactions'), findsOneWidget);
@@ -624,6 +633,81 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Spending pace'), findsNothing);
     expect(find.text('Set your first budget'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('compact budget shows useful summary and breakdown on a phone', (
+    tester,
+  ) async {
+    tester.view
+      ..physicalSize = const Size(360, 800)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final now = DateTime.now();
+    final month = DateTime(now.year, now.month);
+    final id = (await tester.runAsync(() async {
+      await setBudget(['Shopping'], month, 500000);
+      await spend(230000, month, 'Shopping');
+      await spend(107000, month, 'Electronics');
+      await spend(98000, month, 'Clothing');
+      await spend(11700, month, 'Beauty & Personal Care');
+      return (await load(month)).budgets.single.id;
+    }))!;
+    const previewPath = String.fromEnvironment('BUDGET_PREVIEW_PATH');
+    if (previewPath.isNotEmpty) {
+      await tester.runAsync(() async {
+        for (final family in ['Manrope', 'Inter']) {
+          final loader = FontLoader(family)
+            ..addFont(rootBundle.load('assets/fonts/$family.ttf'));
+          await loader.load();
+        }
+      });
+    }
+    final preview = GlobalKey();
+    await tester.pumpWidget(
+      RepaintBoundary(
+        key: preview,
+        child: MaterialApp(
+          debugShowCheckedModeBanner: false,
+          theme: appTheme(Brightness.dark, style: AppStyle.aurora),
+          home: BudgetSummaryScreen(
+            accountStore: accounts,
+            categoryStore: categories,
+            transactionStore: transactions,
+            budgetStore: budgets,
+            month: month,
+            currency: 'INR',
+            digits: 2,
+            budgetId: id,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('₹533'), findsOneWidget);
+    expect(find.text('₹4,467 of ₹5,000 spent'), findsOneWidget);
+    expect(find.text('89%'), findsOneWidget);
+    expect(find.text('Safe to spend').hitTestable(), findsOneWidget);
+    expect(find.text('By month end').hitTestable(), findsOneWidget);
+    expect(find.text('Beauty & Personal Care').hitTestable(), findsOneWidget);
+    expect(find.text('Spent so far'), findsNothing);
+    expect(tester.takeException(), isNull);
+    const path = String.fromEnvironment('BUDGET_PREVIEW_PATH');
+    if (path.isNotEmpty) {
+      await tester.runAsync(() async {
+        final boundary =
+            preview.currentContext!.findRenderObject()!
+                as RenderRepaintBoundary;
+        final image = await boundary.toImage(pixelRatio: 2);
+        final data = (await image.toByteData(format: ui.ImageByteFormat.png))!;
+        await File(path).writeAsBytes(data.buffer.asUint8List());
+        image.dispose();
+      });
+    }
+    tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
   });

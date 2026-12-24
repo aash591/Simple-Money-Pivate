@@ -19,6 +19,7 @@ class RankedBarChart extends StatefulWidget {
     required this.entries,
     this.formatValue,
     this.showShare = false,
+    this.compact = false,
     this.barHeight = 8,
     this.maxValue,
     this.onTap,
@@ -29,6 +30,7 @@ class RankedBarChart extends StatefulWidget {
 
   /// Shows each entry's percentage of the total next to its value.
   final bool showShare;
+  final bool compact;
   final double barHeight;
 
   /// What a full-width bar means. Defaults to the largest entry, so the top
@@ -118,49 +120,84 @@ class _RankedBarChartState extends State<RankedBarChart>
             onTap: onTap == null ? null : () => onTap(i),
             borderRadius: BorderRadius.circular(10),
             child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 8),
+              padding: EdgeInsets.symmetric(vertical: widget.compact ? 5 : 8),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        flex: 3,
-                        child: Text(
-                          entries[i].label,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 13),
-                        ),
-                      ),
-                      if (showShare && total > 0) ...[
-                        const SizedBox(width: 8),
-                        Text(
-                          '${(entries[i].value.abs() / total * 100).round()}%',
-                          style: Theme.of(context).textTheme.bodySmall,
-                        ),
-                      ],
-                      if (format != null) ...[
-                        const SizedBox(width: 10),
-                        Flexible(
-                          flex: 2,
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            alignment: Alignment.centerRight,
+                  if (widget.compact)
+                    LayoutBuilder(
+                      builder: (context, constraints) => Row(
+                        children: [
+                          Expanded(
                             child: Text(
-                              format(entries[i].value),
-                              maxLines: 1,
-                              style: const TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
+                              entries[i].label,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.bodyMedium,
+                            ),
+                          ),
+                          if (format != null) ...[
+                            const SizedBox(width: 10),
+                            ConstrainedBox(
+                              constraints: BoxConstraints(
+                                maxWidth: constraints.maxWidth * .45,
+                              ),
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                alignment: Alignment.centerRight,
+                                child: Text(
+                                  format(entries[i].value),
+                                  style: const TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    )
+                  else
+                    Row(
+                      children: [
+                        Expanded(
+                          flex: 3,
+                          child: Text(
+                            entries[i].label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 13),
+                          ),
+                        ),
+                        if (showShare && total > 0) ...[
+                          const SizedBox(width: 8),
+                          Text(
+                            '${(entries[i].value.abs() / total * 100).round()}%',
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                        ],
+                        if (format != null) ...[
+                          const SizedBox(width: 10),
+                          Flexible(
+                            flex: 2,
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerRight,
+                              child: Text(
+                                format(entries[i].value),
+                                maxLines: 1,
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                ),
                               ),
                             ),
                           ),
-                        ),
+                        ],
                       ],
-                    ],
-                  ),
-                  const SizedBox(height: 7),
+                    ),
+                  SizedBox(height: widget.compact ? 4 : 7),
                   ClipRRect(
                     borderRadius: BorderRadius.circular(barHeight),
                     child: Stack(

@@ -363,11 +363,10 @@ class _BudgetSummaryScreenState extends State<BudgetSummaryScreen> {
     );
   }
 
-  /// The budget's name over a ring filled to how much is used, with what's
-  /// left in the middle, then spent, budget and share used side by side.
+  /// The budget name, prominent remaining amount, compact usage ring, and
+  /// one spending-versus-limit line. No repeated summary figures.
   Widget _buildHero(BuildContext context, BudgetLine line) {
     final text = Theme.of(context).textTheme;
-    final scheme = Theme.of(context).colorScheme;
     final leftColor = budgetLeftColor(line);
     final categories = _categoriesOf(line);
     final (label, title, icon) = _budgetId == null
@@ -440,59 +439,57 @@ class _BudgetSummaryScreenState extends State<BudgetSummaryScreen> {
               ),
             ),
           ),
-          const SizedBox(height: 14),
-          Center(
-            child: _BudgetRing(
-              fraction: line.fraction,
-              color: leftColor,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    line.isOver ? 'Over budget by' : 'Left to spend',
-                    style: text.bodySmall?.copyWith(
-                      fontWeight: FontWeight.w600,
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 14, 18, 18),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        line.isOver ? 'Over budget by' : 'Left to spend',
+                        style: text.bodySmall,
+                      ),
+                      const SizedBox(height: 3),
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: MoneyText(
+                          _money(line.left.abs()),
+                          color: leftColor,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        '${_money(line.spent)} of ${_money(line.limit)} spent',
+                        style: text.bodySmall,
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 14),
+                _BudgetRing(
+                  fraction: line.fraction,
+                  color: leftColor,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          '${line.percentUsed}%',
+                          style: text.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w700,
+                            color: leftColor,
+                          ),
+                        ),
+                        Text('used', style: text.labelSmall),
+                      ],
                     ),
                   ),
-                  const SizedBox(height: 2),
-                  FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: MoneyText(_money(line.left.abs()), color: leftColor),
-                  ),
-                  const SizedBox(height: 2),
-                  FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(
-                      'of ${_money(line.limit)}',
-                      style: text.bodySmall,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 16),
-          Container(
-            margin: const EdgeInsets.fromLTRB(14, 0, 14, 14),
-            padding: const EdgeInsets.symmetric(vertical: 12),
-            decoration: BoxDecoration(
-              color: scheme.onSurface.withValues(alpha: .04),
-              borderRadius: BorderRadius.circular(18),
-            ),
-            child: IntrinsicHeight(
-              child: Row(
-                children: [
-                  _HeroStat(label: 'Spent', value: _money(line.spent)),
-                  const VerticalDivider(width: 1, indent: 4, endIndent: 4),
-                  _HeroStat(label: 'Budget', value: _money(line.limit)),
-                  const VerticalDivider(width: 1, indent: 4, endIndent: 4),
-                  _HeroStat(
-                    label: 'Used',
-                    value: '${line.percentUsed}%',
-                    color: leftColor,
-                  ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
           if (_derived) ...[
@@ -633,8 +630,7 @@ class _BudgetSummaryScreenState extends State<BudgetSummaryScreen> {
         : null;
   }
 
-  /// This month: what's safe to spend each day, where it's heading, and
-  /// what's spent so far beside what an even pace would have spent by today.
+  /// This month: safe daily spending, projected outcome and a brief pace note.
   /// A past month: how it ended, week by week.
   Widget _buildPace(
     BuildContext context,
@@ -675,7 +671,7 @@ class _BudgetSummaryScreenState extends State<BudgetSummaryScreen> {
               : '${_money(line.limit - projected)} under',
         ),
       ];
-      visual = _PaceComparison(
+      visual = _PaceNote(
         line: line,
         expected: (line.limit * today / days).round(),
         format: _money,
@@ -722,7 +718,7 @@ class _BudgetSummaryScreenState extends State<BudgetSummaryScreen> {
               Expanded(child: stats[1]),
             ],
           ),
-          const SizedBox(height: 18),
+          const SizedBox(height: 12),
           visual,
         ],
       ),
@@ -835,7 +831,9 @@ class _BudgetSummaryScreenState extends State<BudgetSummaryScreen> {
             ),
         ],
         formatValue: _chartMoney,
-        showShare: true,
+        compact: true,
+        barHeight: 4,
+        maxValue: shares.fold<double>(0, (sum, share) => sum + share.amount),
         onTap: _derived
             ? (i) => switch (shares[i].budgetId) {
                 final id? => _openBudget(id),
@@ -1035,91 +1033,39 @@ class _CategoriesPill extends StatelessWidget {
   }
 }
 
-/// What's been spent so far against what an even pace would have spent by
-/// today, as two bars on the same scale — the budget — and a line saying
-/// which is ahead.
-class _PaceComparison extends StatelessWidget {
-  const _PaceComparison({
+/// Keep the useful comparison to today's even pace without showing two
+/// more bars that repeat the spending and budget figures in the hero.
+class _PaceNote extends StatelessWidget {
+  const _PaceNote({
     required this.line,
     required this.expected,
     required this.format,
   });
   final BudgetLine line;
-
-  /// What an even pace would have spent by the end of today.
   final int expected;
   final String Function(int) format;
 
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
-    final scheme = Theme.of(context).colorScheme;
     final ahead = line.spent > expected;
     final gap = (line.spent - expected).abs();
-    final noteColor = ahead ? (line.isOver ? coral : budgetAmber) : green;
-    Widget bar(String label, int amount, Color color) => Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    final color = ahead ? (line.isOver ? coral : budgetAmber) : green;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            Expanded(child: Text(label, style: text.bodySmall)),
-            const SizedBox(width: 8),
-            Text(
-              format(amount),
-              style: const TextStyle(
-                fontSize: 13.5,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 6),
-        BudgetProgressBar(
-          fraction: line.limit <= 0 ? 0 : amount / line.limit,
+        Icon(
+          ahead ? Icons.speed_rounded : Icons.check_circle_outline_rounded,
+          size: 16,
           color: color,
-          height: 10,
         ),
-      ],
-    );
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        bar('Spent so far', line.spent, budgetColor(context, line)),
-        const SizedBox(height: 14),
-        bar(
-          'Even pace by today',
-          expected,
-          scheme.onSurfaceVariant.withValues(alpha: .4),
-        ),
-        const SizedBox(height: 14),
-        Container(
-          padding: const EdgeInsets.fromLTRB(10, 9, 12, 9),
-          decoration: BoxDecoration(
-            color: noteColor.withValues(alpha: .1),
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: Row(
-            children: [
-              Icon(
-                ahead ? Icons.speed_rounded : Icons.thumb_up_alt_outlined,
-                size: 18,
-                color: noteColor,
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  gap == 0
-                      ? 'Right on an even pace.'
-                      : ahead
-                      ? '${format(gap)} over an even pace. Slow down to stay on budget.'
-                      : '${format(gap)} under an even pace — you have room.',
-                  style: text.bodySmall?.copyWith(
-                    color: scheme.onSurface,
-                    height: 1.35,
-                  ),
-                ),
-              ),
-            ],
+        const SizedBox(width: 7),
+        Expanded(
+          child: Text(
+            gap == 0
+                ? 'Right on an even pace'
+                : '${format(gap)} ${ahead ? 'ahead of' : 'below'} today\'s pace',
+            style: text.bodySmall?.copyWith(color: color),
           ),
         ),
       ],
@@ -1136,7 +1082,7 @@ class _BudgetRing extends StatelessWidget {
     required this.color,
     required this.child,
   });
-  static const _size = 196.0, _stroke = 14.0;
+  static const _size = 88.0, _stroke = 7.0;
   final double fraction;
   final Color color;
   final Widget child;
@@ -1162,7 +1108,7 @@ class _BudgetRing extends StatelessWidget {
           ),
         ),
         Padding(
-          padding: const EdgeInsets.all(_stroke + 18),
+          padding: const EdgeInsets.all(_stroke + 5),
           child: Center(child: child),
         ),
       ],
@@ -1201,38 +1147,6 @@ class _RingPainter extends CustomPainter {
   @override
   bool shouldRepaint(_RingPainter old) =>
       old.value != value || old.color != color || old.track != track;
-}
-
-/// One of the figures under the ring.
-class _HeroStat extends StatelessWidget {
-  const _HeroStat({required this.label, required this.value, this.color});
-  final String label, value;
-  final Color? color;
-
-  @override
-  Widget build(BuildContext context) => Expanded(
-    child: Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 8),
-      child: Column(
-        children: [
-          Text(label, style: Theme.of(context).textTheme.bodySmall),
-          const SizedBox(height: 3),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Text(
-              value,
-              maxLines: 1,
-              style: TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w700,
-                color: color,
-              ),
-            ),
-          ),
-        ],
-      ),
-    ),
-  );
 }
 
 class _Share {
