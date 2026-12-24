@@ -40,47 +40,56 @@ class DebtsCard extends StatelessWidget {
         }
       }
       if (toYouCount + youOweCount == 0) return const SizedBox.shrink();
+      void openDebts() => Navigator.push(
+        context,
+        FeatureRoute<void>(DebtsScreen(store: store)),
+      );
       return Padding(
         padding: const EdgeInsets.only(top: homeCardGap),
         child: HomeCard(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              SectionTitle(
-                'Debts',
-                compact: true,
-                action: 'See all',
-                onTap: () => Navigator.push(
-                  context,
-                  FeatureRoute<void>(DebtsScreen(store: store)),
-                ),
-              ),
-              const SizedBox(height: 16),
-              Row(
+          padding: EdgeInsets.zero,
+          child: InkWell(
+            onTap: openDebts,
+            borderRadius: BorderRadius.circular(appCardRadius),
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Expanded(
-                    child: _Side(
-                      label: 'Owed to you',
-                      amount: owedToYou.total,
-                      people: toYouCount,
-                      currency: currency,
-                      color: owedColor(context, toYou: true),
-                    ),
+                  SectionTitle(
+                    'Debts',
+                    compact: true,
+                    action: 'See all',
+                    onTap: openDebts,
                   ),
-                  const SizedBox(width: 16),
-                  Expanded(
-                    child: _Side(
-                      label: 'You owe',
-                      amount: youOwe.total,
-                      people: youOweCount,
-                      currency: currency,
-                      color: owedColor(context, toYou: false),
-                      alignEnd: true,
-                    ),
+                  const SizedBox(height: 16),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _Side(
+                          label: 'Owed to you',
+                          amount: owedToYou.total,
+                          people: toYouCount,
+                          currency: currency,
+                          color: owedColor(context, toYou: true),
+                        ),
+                      ),
+                      const SizedBox(width: 16),
+                      Expanded(
+                        child: _Side(
+                          label: 'You owe',
+                          amount: youOwe.total,
+                          people: youOweCount,
+                          currency: currency,
+                          color: owedColor(context, toYou: false),
+                          alignEnd: true,
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
-            ],
+            ),
           ),
         ),
       );

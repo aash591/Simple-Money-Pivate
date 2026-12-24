@@ -17,6 +17,8 @@ import 'package:simple_money/data/repositories/home_repository.dart';
 import 'package:simple_money/data/repositories/transaction_repository.dart';
 import 'package:simple_money/domain/transaction.dart';
 import 'package:simple_money/state/account_store.dart';
+import 'package:simple_money/state/debt_store.dart';
+import 'package:simple_money/ui/theme/app_theme.dart';
 import 'package:simple_money/state/category_store.dart';
 import 'package:simple_money/state/transaction_store.dart';
 import 'package:simple_money/ui/components/charts/charts.dart';
@@ -31,6 +33,8 @@ import 'package:simple_money/ui/components/currency_notice.dart';
 import 'package:simple_money/ui/home/cards/currency_scope_bar.dart';
 import 'package:simple_money/ui/home/cards/spending_pace_card.dart';
 import 'package:simple_money/ui/home/cards/cash_flow_card.dart';
+import 'package:simple_money/ui/home/cards/debts_card.dart';
+import 'package:simple_money/ui/more/debts/debts_screen.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
@@ -103,6 +107,73 @@ void main() {
       expect(summary.categories.fold<int>(0, (n, c) => n + c.amount), 10000);
     },
   );
+  testWidgets('the Home Debts card opens from both amounts and padding', (
+    tester,
+  ) async {
+    final debtStore = DebtStore(
+      DebtRepository(db),
+      accountStore: accounts,
+      categoryStore: categories,
+      transactionStore: transactions,
+    );
+    addTearDown(debtStore.dispose);
+    tester.view.physicalSize = const Size(390, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.runAsync(() async {
+      final repository = DebtRepository(db);
+      await repository.addEntry(
+        newPersonName: 'Lent person',
+        kind: DebtKind.lend,
+        amountMinor: 23400,
+        accountId: accounts.accounts.first.id,
+        date: DateTime.now(),
+      );
+      await repository.addEntry(
+        newPersonName: 'Borrowed person',
+        kind: DebtKind.borrow,
+        amountMinor: 56700,
+        accountId: accounts.accounts.first.id,
+        date: DateTime.now(),
+      );
+      await transactions.load();
+      await debtStore.load();
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: appTheme(Brightness.light),
+        home: Scaffold(
+          body: DebtsCard(
+            store: debtStore,
+            currency: const SingleCurrency('INR', 2),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final card = find.byType(DebtsCard);
+    expect(card, findsOneWidget);
+    Finder within(Finder target) => find.descendant(of: card, matching: target);
+    for (final label in ['Owed to you', 'You owe']) {
+      final target = within(find.text(label));
+      await tester.ensureVisible(target);
+      await tester.pumpAndSettle();
+      await tester.tap(target);
+      await tester.pumpAndSettle();
+      expect(find.byType(DebtsScreen), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+    }
+    final tapSurface = within(find.byType(InkWell)).first;
+    await tester.ensureVisible(tapSurface);
+    await tester.pumpAndSettle();
+    final rect = tester.getRect(tapSurface);
+    await tester.tapAt(rect.bottomCenter - const Offset(0, 8));
+    await tester.pumpAndSettle();
+    expect(find.byType(DebtsScreen), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
   testWidgets('Navigation slides in tab order, including non-adjacent tabs', (
     tester,
   ) async {
