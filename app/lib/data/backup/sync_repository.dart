@@ -451,18 +451,28 @@ class SyncRepository {
     }
     // Messages the backup already saved or dismissed stay that way, so the
     // next scan of this inbox skips them instead of saving them again.
-    await db.customStatement(
-      '''INSERT INTO sms_imports (fingerprint, sender, body, received_at,
-          candidate, rule_id, pack_version, status, transaction_id)
-        SELECT fingerprint, sender, NULL, received_at,
-          json_object('notificationKey', notification_key,
-            'isCreditCard', credit_card),
-          rule_id, pack_version, status, transaction_id
-        FROM sms_history WHERE true
-        ON CONFLICT(fingerprint) DO UPDATE SET status = excluded.status,
-          transaction_id = excluded.transaction_id, body = NULL,
-          candidate = excluded.candidate''',
-    );
+    // SQLite applies the UPSERT update's ABORT policy inside triggers. Our
+    // sms_imports history trigger uses INSERT OR IGNORE on sms_history; when
+    // an existing SMS is restored that policy is overridden, causing a
+    // duplicate fingerprint error and rolling back the entire restore.
+    // Update existing imports normally, then insert only missing ones.
+    await db.customStatement('''UPDATE sms_imports
+        SET (status, transaction_id, body, candidate) = (
+          SELECT status, transaction_id, NULL,
+            json_object('notificationKey', notification_key,
+              'isCreditCard', credit_card)
+          FROM sms_history WHERE fingerprint = sms_imports.fingerprint)
+        WHERE EXISTS (SELECT 1 FROM sms_history
+          WHERE fingerprint = sms_imports.fingerprint)''');
+    await db.customStatement('''INSERT INTO sms_imports (fingerprint, sender,
+          body, received_at, candidate, rule_id, pack_version, status,
+          transaction_id)
+        SELECT h.fingerprint, h.sender, NULL, h.received_at,
+          json_object('notificationKey', h.notification_key,
+            'isCreditCard', h.credit_card),
+          h.rule_id, h.pack_version, h.status, h.transaction_id
+        FROM sms_history h WHERE NOT EXISTS (SELECT 1 FROM sms_imports i
+          WHERE i.fingerprint = h.fingerprint)''');
     if (backup.encryption != null) {
       await db.customStatement(
         'UPDATE sync_state SET encryption_config = ? WHERE id = 1',
@@ -1299,17 +1309,29 @@ class SyncRepository {
     // this phone's own scan doesn't save them again.
     for (var i = 0; i < smsSettled.length; i += 500) {
       final chunk = smsSettled.skip(i).take(500).toList();
+      // A DO UPDATE in an UPSERT overrides the history trigger's IGNORE
+      // policy. Use normal UPDATE for existing imports, then insert missing
+      // fingerprints only, as in full-ledger restore above.
+      final placeholders = List.filled(chunk.length, '?').join(', ');
+      await db.customStatement(
+        '''UPDATE sms_imports SET (status, transaction_id) = (
+            SELECT status, transaction_id FROM sms_history
+            WHERE fingerprint = sms_imports.fingerprint)
+          WHERE fingerprint IN ($placeholders)
+            AND EXISTS (SELECT 1 FROM sms_history
+              WHERE fingerprint = sms_imports.fingerprint)''',
+        chunk,
+      );
       await db.customStatement(
         '''INSERT INTO sms_imports (fingerprint, sender, body, received_at,
             candidate, rule_id, pack_version, status, transaction_id)
-          SELECT fingerprint, sender, NULL, received_at,
-            json_object('notificationKey', notification_key,
-              'isCreditCard', credit_card),
-            rule_id, pack_version, status, transaction_id
-          FROM sms_history
-          WHERE fingerprint IN (${List.filled(chunk.length, '?').join(', ')})
-          ON CONFLICT(fingerprint) DO UPDATE SET status = excluded.status,
-            transaction_id = excluded.transaction_id''',
+          SELECT h.fingerprint, h.sender, NULL, h.received_at,
+            json_object('notificationKey', h.notification_key,
+              'isCreditCard', h.credit_card),
+            h.rule_id, h.pack_version, h.status, h.transaction_id
+          FROM sms_history h WHERE h.fingerprint IN ($placeholders)
+            AND NOT EXISTS (SELECT 1 FROM sms_imports i
+              WHERE i.fingerprint = h.fingerprint)''',
         chunk,
       );
     }
