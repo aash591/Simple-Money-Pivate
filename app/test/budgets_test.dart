@@ -1,3 +1,5 @@
+import 'package:simple_money/ui/components/charts/ranked_bar_chart.dart';
+
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -690,7 +692,15 @@ void main() {
     expect(find.text('89%'), findsOneWidget);
     expect(find.text('Safe to spend').hitTestable(), findsOneWidget);
     expect(find.text('By month end').hitTestable(), findsOneWidget);
-    expect(find.text('Beauty & Personal Care').hitTestable(), findsOneWidget);
+    expect(
+      find
+          .descendant(
+            of: find.byType(RankedBarChart),
+            matching: find.text('Beauty & Personal Care'),
+          )
+          .hitTestable(),
+      findsOneWidget,
+    );
     expect(find.text('Spent so far'), findsNothing);
     expect(tester.takeException(), isNull);
     const path = String.fromEnvironment('BUDGET_PREVIEW_PATH');
