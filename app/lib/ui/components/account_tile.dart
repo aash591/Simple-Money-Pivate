@@ -95,117 +95,124 @@ class AccountTile extends StatelessWidget {
     );
     return SizedBox(
       width: width,
-      child: Ink(
-        decoration: BoxDecoration(
-          borderRadius: radius,
-          border: Border.all(color: scheme.onSurface.withValues(alpha: .06)),
-          color: accountCardColor(scheme),
-        ),
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: radius,
-          child: Padding(
-            padding: dense
-                ? const EdgeInsets.fromLTRB(14, 12, 12, 12)
-                : const EdgeInsets.fromLTRB(16, 16, 12, 16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    AccountLogo(account.icon),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          // The icon shares the name's line, so the two sit
-                          // level rather than the icon floating between rows.
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  account.name,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: theme.textTheme.titleSmall?.copyWith(
-                                    fontWeight: FontWeight.w600,
+      // Own the ink layer inside the scrolling tile. Painting its decoration
+      // on the enclosing Scaffold's Material can escape a viewport's clip.
+      child: Material(
+        type: MaterialType.transparency,
+        borderRadius: radius,
+        clipBehavior: Clip.antiAlias,
+        child: Ink(
+          decoration: BoxDecoration(
+            borderRadius: radius,
+            border: Border.all(color: scheme.onSurface.withValues(alpha: .06)),
+            color: accountCardColor(scheme),
+          ),
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: radius,
+            child: Padding(
+              padding: dense
+                  ? const EdgeInsets.fromLTRB(14, 12, 12, 12)
+                  : const EdgeInsets.fromLTRB(16, 16, 12, 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      AccountLogo(account.icon),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            // The icon shares the name's line, so the two sit
+                            // level rather than the icon floating between rows.
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    account.name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.textTheme.titleSmall?.copyWith(
+                                      fontWeight: FontWeight.w600,
+                                    ),
                                   ),
                                 ),
-                              ),
-                              const SizedBox(width: 6),
-                              // Tappable cards point onward; a plain one (an
-                              // account's own page) shows its kind instead.
-                              if (onTap != null)
-                                Icon(
-                                  Icons.chevron_right_rounded,
-                                  size: 22,
-                                  color: scheme.onSurfaceVariant,
-                                )
-                              else ...[
-                                if (account.hasDebitCard) ...[
+                                const SizedBox(width: 6),
+                                // Tappable cards point onward; a plain one (an
+                                // account's own page) shows its kind instead.
+                                if (onTap != null)
                                   Icon(
-                                    debitCardIcon,
+                                    Icons.chevron_right_rounded,
+                                    size: 22,
+                                    color: scheme.onSurfaceVariant,
+                                  )
+                                else ...[
+                                  if (account.hasDebitCard) ...[
+                                    Icon(
+                                      debitCardIcon,
+                                      size: 20,
+                                      color: scheme.onSurfaceVariant,
+                                      semanticLabel: 'Debit card',
+                                    ),
+                                    const SizedBox(width: 6),
+                                  ],
+                                  Icon(
+                                    accountTypeIcon(account.type),
                                     size: 20,
                                     color: scheme.onSurfaceVariant,
-                                    semanticLabel: 'Debit card',
+                                    semanticLabel: account.type.label,
                                   ),
-                                  const SizedBox(width: 6),
                                 ],
-                                Icon(
-                                  accountTypeIcon(account.type),
-                                  size: 20,
-                                  color: scheme.onSurfaceVariant,
-                                  semanticLabel: account.type.label,
-                                ),
                               ],
-                            ],
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            accountDetailLine(account),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              letterSpacing: .4,
                             ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-                SizedBox(height: dense ? 10 : 22),
-                Text(
-                  owes ? 'You owe' : 'Balance',
-                  style: theme.textTheme.bodySmall,
-                ),
-                const SizedBox(height: 2),
-                PrivateAmount(
-                  height: 34,
-                  label: '${account.name} balance',
-                  maskStyle: amountStyle,
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: Alignment.centerLeft,
-                    child: Semantics(
-                      label: owes
-                          ? '${account.name} owes ${amount.substring(1)}'
-                          : amount,
-                      excludeSemantics: true,
-                      child: AnimatedAmount(
-                        value: account.balanceMinor,
-                        format: (minor) => formatAccountMoney(
-                          minor,
-                          digits: account.digits,
-                          currency: account.currency,
+                            const SizedBox(height: 2),
+                            Text(
+                              accountDetailLine(account),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                letterSpacing: .4,
+                              ),
+                            ),
+                          ],
                         ),
-                        style: amountStyle,
+                      ),
+                    ],
+                  ),
+                  SizedBox(height: dense ? 10 : 22),
+                  Text(
+                    owes ? 'You owe' : 'Balance',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                  const SizedBox(height: 2),
+                  PrivateAmount(
+                    height: 34,
+                    label: '${account.name} balance',
+                    maskStyle: amountStyle,
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Semantics(
+                        label: owes
+                            ? '${account.name} owes ${amount.substring(1)}'
+                            : amount,
+                        excludeSemantics: true,
+                        child: AnimatedAmount(
+                          value: account.balanceMinor,
+                          format: (minor) => formatAccountMoney(
+                            minor,
+                            digits: account.digits,
+                            currency: account.currency,
+                          ),
+                          style: amountStyle,
+                        ),
                       ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),

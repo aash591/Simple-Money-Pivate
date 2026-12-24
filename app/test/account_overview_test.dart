@@ -1,5 +1,9 @@
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:intl/intl.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -81,14 +85,18 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final semantics = tester.ensureSemantics();
+    final capture = GlobalKey();
     await tester.pumpWidget(
-      MaterialApp(
-        theme: appTheme(Brightness.light),
-        home: AccountOverviewScreen(
-          accountId: accounts.accounts.first.id,
-          accountStore: accounts,
-          categoryStore: categories,
-          transactionStore: transactions,
+      RepaintBoundary(
+        key: capture,
+        child: MaterialApp(
+          theme: appTheme(Brightness.light),
+          home: AccountOverviewScreen(
+            accountId: accounts.accounts.first.id,
+            accountStore: accounts,
+            categoryStore: categories,
+            transactionStore: transactions,
+          ),
         ),
       ),
     );
@@ -112,6 +120,41 @@ void main() {
     final ribbon = find.text(DateFormat('MMM yyyy').format(DateTime.now()));
     final cardTop = tester.getTopLeft(find.text('SBI')).dy;
     final ribbonTop = tester.getTopLeft(ribbon).dy;
+    // The pinned header must not be painted by a scrolling card's decoration.
+    // Compare its actual rendered pixels at each intermediate drag frame.
+    Future<Uint8List> headPixels() async {
+      return (await tester.runAsync(() async {
+        final render =
+            capture.currentContext!.findRenderObject()!
+                as RenderRepaintBoundary;
+        final image = await render.toImage(pixelRatio: 1);
+        final bytes = (await image.toByteData(
+          format: ui.ImageByteFormat.rawRgba,
+        ))!.buffer.asUint8List();
+        final header = Uint8List.fromList(bytes.sublist(0, 45 * 360 * 4));
+        image.dispose();
+        return header;
+      }))!;
+    }
+
+    final pinnedHeader = await headPixels();
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.text('Spent')),
+    );
+    for (var step = 0; step < 10; step++) {
+      await gesture.moveBy(const Offset(0, -12));
+      await tester.pump(const Duration(milliseconds: 16));
+      final header = await headPixels();
+      expect(
+        header,
+        orderedEquals(pinnedHeader),
+        reason: 'Header pixels changed at scroll frame $step',
+      );
+    }
+    await gesture.up();
+    await tester.pumpAndSettle();
+    await tester.drag(find.byType(NestedScrollView), const Offset(0, 600));
+    await tester.pumpAndSettle();
     await tester.drag(find.text('Spent'), const Offset(0, -400));
     await tester.pumpAndSettle();
     final pinned = tester.getTopLeft(ribbon).dy;
