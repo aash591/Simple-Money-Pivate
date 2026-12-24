@@ -1,4 +1,4 @@
-import 'brand_icons.dart';
+import 'merchant_lookup.dart';
 import 'category.dart';
 import 'service_icon.dart';
 import 'transaction.dart';
@@ -7,7 +7,7 @@ import 'transaction.dart';
 String? transactionIcon(MoneyTransaction transaction, Category? category) {
   if (transaction.icon != null) return transaction.icon;
   final title = (transaction.title ?? '').toLowerCase();
-  final normalized = title.replaceAll(RegExp(r'[^a-z0-9]'), '');
+  final normalized = normalizedMerchant(title);
   final categoryName = category?.name.toLowerCase().trim();
 
   // These aliases distinguish services whose SMS names differ from the catalog.
@@ -23,14 +23,10 @@ String? transactionIcon(MoneyTransaction transaction, Category? category) {
       return 'brand:ksrtc';
     }
   }
-  for (final brand in brandIcons) {
-    final name = brand.title.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
-    // Exact matching avoids mistaking a person's name or payment intermediary
-    // for the merchant. The account's bank is deliberately not consulted.
-    if (normalized.isNotEmpty &&
-        (normalized == name || normalized == brand.key)) {
-      return 'brand:${brand.key}';
-    }
+  // Exact matching avoids mistaking a person or intermediary for a merchant.
+  if (normalized.isNotEmpty) {
+    final brand = exactMerchantIcon(normalized);
+    if (brand != null) return brand;
   }
   if (categoryName == 'fuel' &&
       (category?.icon == null || category?.icon == 'car_battery')) {

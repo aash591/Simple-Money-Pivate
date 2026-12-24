@@ -1,8 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 
 import '../../state/balance_adjustment_settings.dart';
 
+import '../../data/platform_info.dart';
 import '../../data/repositories/sms_import_repository.dart';
 import '../../data/spend_widgets.dart';
 import '../../state/sms_import_store.dart';
@@ -10,6 +14,8 @@ import '../../data/repositories/home_repository.dart';
 import '../../data/repositories/insights_repository.dart';
 import '../../domain/budget.dart';
 import '../../domain/currency_scope.dart';
+import '../../domain/transaction.dart';
+import '../../domain/transaction_icon.dart';
 import '../../state/account_store.dart';
 import '../../state/budget_store.dart';
 import '../../state/category_store.dart';
@@ -20,6 +26,8 @@ import '../../state/main_currency_controller.dart';
 import '../../state/recurring_payment_store.dart';
 import '../../state/transaction_store.dart';
 import '../components/currency_notice.dart';
+import '../components/app_icon.dart';
+import '../components/charts/category_donut.dart';
 import '../components/feature_page.dart';
 import '../more/home_layout_screen.dart';
 import '../theme/surface_style.dart';
@@ -360,10 +368,90 @@ class _HomeDashboardState extends State<HomeDashboard> {
     );
   }
 
+  List<ImageProvider> _warmIcons = const [];
+  int _warmGeneration = 0;
+
+  /// Prime only the artwork used by visible Home cards, one image at a time
+  /// while the scheduler is idle. A first scroll no longer has to start all
+  /// chart badge decodes at once. The real widgets use the same providers.
+  void _scheduleIconWarmup(HomeSummary data, HomeLayout layout) {
+    // Widget tests use fake time; real idle image decoding is covered by
+    // the profile integration benchmark.
+    if (isFlutterTest) return;
+    if (!TickerMode.of(context)) {
+      _warmIcons = const [];
+      _warmGeneration++;
+      return;
+    }
+    final brightness = Theme.of(context).brightness;
+    final keys = <String?>{};
+    for (final id in layout.visible) {
+      switch (id) {
+        case HomeCardId.spending:
+          keys.addAll(
+            data.categories.take(CategoryDonut.named).map((c) => c.icon),
+          );
+        case HomeCardId.incomeCategories:
+          keys.addAll(
+            data.incomeCategories.take(CategoryDonut.named).map((c) => c.icon),
+          );
+        case HomeCardId.accounts:
+          keys.addAll(widget.accountStore.accounts.take(6).map((a) => a.icon));
+        case HomeCardId.recentTransactions:
+          final categories = {
+            for (final category in widget.categoryStore.categories)
+              category.id: category,
+          };
+          for (final transaction in data.recent.take(5)) {
+            if (transaction.type == TransactionType.transfer) continue;
+            keys.add(
+              transaction.isBalanceAdjustment
+                  ? balanceAdjustmentIcon
+                  : transactionIcon(
+                      transaction,
+                      categories[transaction.categoryId],
+                    ),
+            );
+            if (transaction.badgeIcon != null) keys.add(transaction.badgeIcon);
+          }
+        default:
+          break;
+      }
+    }
+    final icons = {
+      for (final key in keys.take(24))
+        if (appIconImage(key, brightness) case final provider?) provider,
+    }.toList();
+    if (listEquals(icons, _warmIcons)) return;
+    _warmIcons = icons;
+    final generation = ++_warmGeneration;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && generation == _warmGeneration) {
+        unawaited(_warmArtwork(icons, generation));
+      }
+    });
+  }
+
+  Future<void> _warmArtwork(List<ImageProvider> icons, int generation) async {
+    for (final image in icons) {
+      if (!mounted || generation != _warmGeneration) return;
+      final decode = await SchedulerBinding.instance.scheduleTask<Future<void>>(
+        () {
+          if (!mounted || generation != _warmGeneration)
+            return Future<void>.value();
+          return precacheImage(image, context, onError: (_, _) {});
+        },
+        Priority.idle,
+      );
+      await decode;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final layout = HomeLayoutScope.maybeOf(context) ?? _defaultLayout;
     final data = error == null ? summary : null;
+    if (data != null) _scheduleIconWarmup(data, layout);
     // Both walk every account; read them once for the whole frame.
     final singles = currencies;
     final scope = currency;

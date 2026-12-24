@@ -1,0 +1,79 @@
+{
+  "device_low_end": false,
+  "shader_supported": true,
+  "fixture_transactions": 362,
+  "simple-prewarm": {
+    "ready": 5,
+    "total": 5
+  },
+  "simple-first": {
+    "frames": 504,
+    "display_hz": 60.000003814697266,
+    "build_p95_ms": 1.775,
+    "build_max_ms": 6.823,
+    "raster_p95_ms": 16.815,
+    "raster_max_ms": 29.235,
+    "over_budget": 32,
+    "scroll_extent": 2336.729079801559,
+    "end_offset": 0.0
+  },
+  "simple-warm": {
+    "frames": 500,
+    "display_hz": 60.000003814697266,
+    "build_p95_ms": 1.409,
+    "build_max_ms": 3.931,
+    "raster_p95_ms": 6.042,
+    "raster_max_ms": 18.254,
+    "over_budget": 1,
+    "scroll_extent": 2336.729079801559,
+    "end_offset": 0.0
+  },
+  "aurora-prewarm": {
+    "ready": 5,
+    "total": 5
+  },
+  "aurora-first": {
+    "frames": 504,
+    "display_hz": 60.000003814697266,
+    "build_p95_ms": 2.232,
+    "build_max_ms": 7.339,
+    "raster_p95_ms": 16.746,
+    "raster_max_ms": 33.096,
+    "over_budget": 30,
+    "scroll_extent": 2336.729079801559,
+    "end_offset": 0.0
+  },
+  "aurora-warm": {
+    "frames": 502,
+    "display_hz": 60.000003814697266,
+    "build_p95_ms": 1.732,
+    "build_max_ms": 3.411,
+    "raster_p95_ms": 15.891,
+    "raster_max_ms": 32.639,
+    "over_budget": 13,
+    "scroll_extent": 2336.729079801559,
+    "end_offset": 0.0
+  },
+  "aurora-warm-no-navbar": {
+    "frames": 505,
+    "display_hz": 60.000003814697266,
+    "build_p95_ms": 1.581,
+    "build_max_ms": 2.841,
+    "raster_p95_ms": 5.368,
+    "raster_max_ms": 19.371,
+    "over_budget": 3,
+    "scroll_extent": 2336.729079801559,
+    "end_offset": 0.0
+  },
+  "aurora-warm-navbar-repeat": {
+    "frames": 497,
+    "display_hz": 60.000003814697266,
+    "build_p95_ms": 1.706,
+    "build_max_ms": 5.165,
+    "raster_p95_ms": 7.322,
+    "raster_max_ms": 32.644,
+    "over_budget": 7,
+    "scroll_extent": 2336.729079801559,
+    "end_offset": 0.0
+  }
+}

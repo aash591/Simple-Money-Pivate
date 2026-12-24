@@ -23,6 +23,9 @@ import 'package:simple_money/ui/theme/app_theme.dart';
 import 'package:simple_money/ui/transactions/transactions_screen.dart';
 
 import 'package:simple_money/data/device_performance.dart';
+import 'package:simple_money/data/repositories/home_repository.dart';
+import 'package:simple_money/domain/currency_scope.dart';
+import 'package:simple_money/ui/components/app_icon.dart';
 import 'package:simple_money/data/repositories/budget_repository.dart';
 import 'package:simple_money/data/repositories/debt_repository.dart';
 import 'package:simple_money/domain/category.dart';
@@ -237,6 +240,32 @@ void main() {
       await Future<void>.delayed(const Duration(seconds: 3));
       await tester.pumpAndSettle();
       expect(find.text('Top expense categories'), findsOneWidget);
+      // The actual badge asset providers should already be decoded, including
+      // income icons below the fold, before measuring the first scroll.
+      final summary = await HomeRepository(db)
+          .loadScope(now, const SingleCurrency('INR', 2));
+      final icons = {
+        for (final c in [
+          ...summary.categories.take(5),
+          ...summary.incomeCategories.take(5),
+        ])
+          if (appIconImage(c.icon, Brightness.dark) case final image?) image,
+      };
+      final configuration = createLocalImageConfiguration(
+        tester.element(find.byType(HomeDashboard)),
+      );
+      var ready = 0;
+      for (final image in icons) {
+        final status = await image.obtainCacheStatus(
+          configuration: configuration,
+        );
+        if (status != null &&
+            !status.pending &&
+            (status.keepAlive || status.live))
+          ready++;
+      }
+      report['${style.name}-prewarm'] = {'ready': ready, 'total': icons.length};
+      debugPrint('HOME PERF ${style.name} prewarm $ready/${icons.length}');
       final list = find.byType(ListView).hitTestable().first;
       final state = tester.state<ScrollableState>(
         find.descendant(of: list, matching: find.byType(Scrollable)).first,
