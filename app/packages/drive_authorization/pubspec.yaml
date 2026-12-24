@@ -5,6 +5,7 @@ publish_to: 'none'
 environment:
   sdk: ^3.13.2
 dependencies:
+  flutter_secure_storage: ^11.2.0
   flutter:
     sdk: flutter
 flutter:

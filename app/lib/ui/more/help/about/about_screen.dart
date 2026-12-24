@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
@@ -17,6 +18,7 @@ class AboutScreen extends StatefulWidget {
 }
 
 class _AboutScreenState extends State<AboutScreen> {
+  static const _isWasm = bool.fromEnvironment('dart.tool.dart2wasm');
   String _version = '';
   String _build = '';
 
@@ -36,6 +38,9 @@ class _AboutScreenState extends State<AboutScreen> {
   Widget build(BuildContext context) {
     final appVersion = _version.isEmpty ? '' : '$_version ($_build)';
     final text = Theme.of(context).textTheme;
+    final appInfoStyle = text.bodySmall?.copyWith(
+      color: Theme.of(context).colorScheme.onSurfaceVariant,
+    );
     return FeaturePage(
       title: 'About',
       child: ListView(
@@ -68,10 +73,17 @@ class _AboutScreenState extends State<AboutScreen> {
                 const SizedBox(height: 6),
                 Text(
                   appVersion.isEmpty ? '' : 'Version $appVersion',
-                  style: text.bodySmall?.copyWith(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
+                  style: appInfoStyle,
                 ),
+                if (kIsWeb) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    _isWasm
+                        ? 'Running in WebAssembly (Wasm)'
+                        : 'Running in JavaScript',
+                    style: appInfoStyle,
+                  ),
+                ],
               ],
             ),
           ),

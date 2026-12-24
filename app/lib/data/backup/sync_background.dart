@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:drive_authorization/drive_authorization.dart';
 import 'package:workmanager/workmanager.dart';
 
+import '../platform_info.dart';
 import '../db/app_database.dart';
 import 'sync_engine.dart';
 import 'sync_notifications.dart';
@@ -48,6 +49,7 @@ class SyncBackground {
       _initialization ??= Workmanager().initialize(driveSyncDispatcher);
 
   Future<void> enable() async {
+    if (!isAndroidPlatform) return;
     await initialize();
     await Workmanager().registerPeriodicTask(
       '$_task-periodic',
@@ -69,6 +71,7 @@ class SyncBackground {
   /// work needs a foreground notification the plugin doesn't give, so it is
   /// a normal job there.
   Future<void> enqueue() async {
+    if (!isAndroidPlatform) return;
     await initialize();
     final sdk = await (_sdk ??= DriveAuthorization().sdkInt().catchError(
       (Object _) => 0,
@@ -86,6 +89,7 @@ class SyncBackground {
   }
 
   Future<void> disable() async {
+    if (!isAndroidPlatform) return;
     await initialize();
     await Workmanager().cancelByUniqueName('$_task-periodic');
     await Workmanager().cancelByUniqueName('$_task-pending');

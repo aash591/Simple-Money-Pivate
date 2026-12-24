@@ -956,17 +956,19 @@ class _PersonPageState extends State<_PersonPage> {
           SheetCard(
             child: Column(
               children: [
-                _ActionRow(
-                  icon: Icons.contacts_rounded,
-                  label: 'Choose from contacts',
-                  onTap: widget.onPickContact,
-                ),
-                Divider(
-                  height: 1,
-                  thickness: 1,
-                  indent: 66,
-                  color: colors.divider,
-                ),
+                if (const PeoplePlatform().canPickContact) ...[
+                  _ActionRow(
+                    icon: Icons.contacts_rounded,
+                    label: 'Choose from contacts',
+                    onTap: widget.onPickContact,
+                  ),
+                  Divider(
+                    height: 1,
+                    thickness: 1,
+                    indent: 66,
+                    color: colors.divider,
+                  ),
+                ],
                 _ActionRow(
                   icon: Icons.person_add_alt_1_rounded,
                   label: 'New person',
@@ -1197,11 +1199,12 @@ class _EditPersonSheetState extends State<_EditPersonSheet> {
                   enabled: !_saving,
                   onChanged: (_) => setState(() {}),
                 ),
-                _ActionRow(
-                  icon: Icons.contacts_rounded,
-                  label: 'Choose from contacts',
-                  onTap: _saving ? null : _pickContact,
-                ),
+                if (const PeoplePlatform().canPickContact)
+                  _ActionRow(
+                    icon: Icons.contacts_rounded,
+                    label: 'Choose from contacts',
+                    onTap: _saving ? null : _pickContact,
+                  ),
               ],
             ),
             if (_error != null) ...[

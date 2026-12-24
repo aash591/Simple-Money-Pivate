@@ -8,6 +8,34 @@ import 'package:simple_money/data/backup/drive_client.dart';
 import 'package:simple_money/data/backup/sync_engine.dart';
 
 void main() {
+  test('overlapping sync requests share one token renewal', () async {
+    final renewed = Completer<String>();
+    final bothRejected = Completer<void>();
+    var rejected = 0;
+    var renewals = 0;
+    final client = DriveClient(
+      'old',
+      refreshToken: () {
+        renewals++;
+        return renewed.future;
+      },
+      client: MockClient((request) async {
+        if (request.headers['Authorization'] == 'Bearer old') {
+          if (++rejected == 2) bothRejected.complete();
+          return http.Response('{}', 401);
+        }
+        return http.Response('{"startPageToken":"42"}', 200);
+      }),
+    );
+    addTearDown(client.close);
+    final checks = Future.wait([client.startToken(), client.startToken()]);
+    await bothRejected.future;
+    await Future<void>.delayed(Duration.zero);
+    renewed.complete('new');
+    expect(await checks, ['42', '42']);
+    expect(renewals, 1);
+  });
+
   test('an expired token is renewed once and the request sent again', () async {
     final seen = <String?>[];
     var refreshes = 0;

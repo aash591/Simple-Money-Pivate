@@ -1,5 +1,6 @@
 import 'data/community/community_fixes.dart';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
@@ -80,7 +81,7 @@ class _SimpleMoneyAppState extends State<SimpleMoneyApp>
       _smsRoute.length == 3 && _smsRoute.first == 'sms';
   late final String? _quickAction =
       switch (WidgetsBinding.instance.platformDispatcher.defaultRouteName) {
-        '/quick/upi' => 'upi',
+        '/quick/upi' when UpiSettings.isSupported => 'upi',
         '/quick/income' => 'income',
         '/quick/expense' => 'expense',
         '/quick/entry' => 'entry',
@@ -258,6 +259,7 @@ class _SimpleMoneyAppState extends State<SimpleMoneyApp>
   /// Billing and ads belong to the main app only, not the launcher sheets or
   /// SMS popups, and not tests (which inject their stores).
   bool get _monetized =>
+      !kIsWeb &&
       widget.accountStore == null &&
       _quickAction == null &&
       !_isSmsNotification;
@@ -431,24 +433,26 @@ class _SimpleMoneyAppState extends State<SimpleMoneyApp>
       ),
       themeMode: mode,
       // Where popups line up the page backdrop they show on low-end phones.
-      builder: (context, child) => ScreenAnchor(
-        child: AppearanceScope(
-          controller: _themeMode,
-          child: UpiSettingsScope(
-            settings: _upiSettings,
-            child: HomeLayoutScope(
-              layout: _homeLayout,
-              child: MainCurrencyScope(
-                controller: _mainCurrency,
-                child: LoanStoreScope(
-                  store: _loans,
-                  child: DebtStoreScope(
-                    store: _debts,
-                    child: HoldingStoreScope(
-                      store: _holdings,
-                      child: AppLockGate(
-                        controller: _security,
-                        child: EmptyArtWarmup(child: child!),
+      builder: (context, child) => _WebAppViewport(
+        child: ScreenAnchor(
+          child: AppearanceScope(
+            controller: _themeMode,
+            child: UpiSettingsScope(
+              settings: _upiSettings,
+              child: HomeLayoutScope(
+                layout: _homeLayout,
+                child: MainCurrencyScope(
+                  controller: _mainCurrency,
+                  child: LoanStoreScope(
+                    store: _loans,
+                    child: DebtStoreScope(
+                      store: _debts,
+                      child: HoldingStoreScope(
+                        store: _holdings,
+                        child: AppLockGate(
+                          controller: _security,
+                          child: EmptyArtWarmup(child: child!),
+                        ),
                       ),
                     ),
                   ),
@@ -461,6 +465,43 @@ class _SimpleMoneyAppState extends State<SimpleMoneyApp>
       onGenerateRoute: (_) => _homeRoute(),
     ),
   );
+}
+
+/// Gives every route and overlay the same width as the web content column.
+class _WebAppViewport extends StatelessWidget {
+  const _WebAppViewport({required this.child});
+
+  static const double _maxWidth = 520;
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!kIsWeb) return child;
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth < _maxWidth
+            ? constraints.maxWidth
+            : _maxWidth;
+        final size = Size(width, constraints.maxHeight);
+        return ColoredBox(
+          color: Theme.of(context).scaffoldBackgroundColor,
+          child: Center(
+            child: SizedBox.fromSize(
+              size: size,
+              child: ClipRect(
+                child: MediaQuery(
+                  data: MediaQuery.of(context).copyWith(size: size),
+                  child: child,
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
 }
 
 /// Lists end with no overscroll glow: its tinted patch darkened the glass

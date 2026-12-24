@@ -18,7 +18,7 @@
 
   <meta charset="UTF-8">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
-  <meta name="description" content="A new Flutter project.">
+  <meta name="description" content="A private, offline-first money manager.">
 
   <!--
     Uncomment the tag below to lay the app out underneath the parts of the
@@ -35,24 +35,42 @@
   <!-- iOS meta tags & icons -->
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
-  <meta name="apple-mobile-web-app-title" content="simple_money">
-  <link rel="apple-touch-icon" href="icons/Icon-192.png">
+  <meta name="apple-mobile-web-app-title" content="SimpleMoney">
+  <link rel="apple-touch-icon" href="icons/Icon-192.png?v=wallet-transparent">
 
   <!-- Favicon -->
-  <link rel="icon" type="image/png" href="favicon.png"/>
+  <link rel="icon" type="image/png" sizes="64x64" href="favicon.png?v=wallet">
 
-  <title>simple_money</title>
-  <link rel="manifest" href="manifest.json">
+  <title>SimpleMoney</title>
+  <meta name="simplemoney-offline" content="disabled">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <style>
+    #startup { position: fixed; inset: 0; z-index: 10000; display: grid;
+      place-items: center; background: #f6f5f9; color: #25222c;
+      font: 500 15px/1.5 system-ui, sans-serif; }
+    #startup section { width: min(220px, 74vw); text-align: center; }
+    #startup img { width: 64px; height: 64px; }
+    #startup p { margin: 12px 0; }
+    #startup progress { width: 100%; height: 6px; accent-color: #8054ea; }
+    #startup output { display: block; min-height: 1.5em; font-size: 13px;
+      font-variant-numeric: tabular-nums; }
+    @media (prefers-color-scheme: dark) {
+      #startup { background: #111214; color: #f4f2f7; }
+    }
+  </style>
+  <link rel="manifest" href="manifest.json?v=wallet-transparent">
+  <script src="smooth-wheel.js" defer></script>
 </head>
 <body>
-  <!--
-    You can customize the "flutter_bootstrap.js" script.
-    This is useful to provide a custom configuration to the Flutter loader
-    or to give the user feedback during the initialization process.
-
-    For more details:
-    * https://docs.flutter.dev/platform-integration/web/initialization
-  -->
-  <script src="flutter_bootstrap.js" async></script>
+  <div id="startup">
+    <section>
+      <img src="icons/Icon-192.png" alt="">
+      <p id="startup-label" role="status">Opening SimpleMoney</p>
+      <progress id="startup-progress" max="100" aria-labelledby="startup-label"></progress>
+      <output id="startup-percent" aria-live="off"></output>
+      <button id="startup-retry" hidden>Try again</button>
+    </section>
+  </div>
+  <script src="offline-loader.js"></script>
 </body>
 </html>

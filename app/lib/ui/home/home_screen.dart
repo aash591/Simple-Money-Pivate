@@ -200,7 +200,8 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Future<void> _reviewUpi() async {
-    if (!mounted ||
+    if (!UpiSettings.isSupported ||
+        !mounted ||
         _upiOpen ||
         _smsOpen ||
         _checkingUpi ||
@@ -551,9 +552,8 @@ class _HomeScreenState extends State<HomeScreen>
   @override
   Widget build(BuildContext context) {
     return PopScope(
-      // Off Home, back returns to it instead of closing the app; on Home,
-      // back behaves normally.
-      canPop: selectedTab == 0,
+      // Keep the web app open when browser Back reaches Home.
+      canPop: !kIsWeb && selectedTab == 0,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
         // A blocked pop never reaches the route's local history, so anything

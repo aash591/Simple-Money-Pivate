@@ -19,6 +19,18 @@ const defaultHandler = {
 
 		if (path === "/authorize") return authorize(request, env, oauth, ctx);
 
+		if (path === "/device/connect" && url.searchParams.has("ticket")) {
+			const id = url.searchParams.get("device") ?? "";
+			const ticket = url.searchParams.get("ticket") ?? "";
+			if (!webOrigin(request, env) || request.headers.get("Upgrade")?.toLowerCase() !== "websocket" ||
+				!/^[0-9a-f]{32}$/.test(id) || !/^[A-Za-z0-9_-]{43}$/.test(ticket)) {
+				return json({ error: "unauthorized" }, 401);
+			}
+			const phone = phoneFor(env, id);
+			if (!(await phone.consumeSocketTicket(await sha256(ticket)))) return json({ error: "unauthorized" }, 401);
+			return phone.fetch(request);
+		}
+
 		if (path === "/device" && request.method === "POST") {
 			if (!(await env.REGISTER_LIMIT.limit({ key: clientIp(request) })).success) return json({ error: "rate_limited" }, 429);
 			const deviceId = randomHex(16);
@@ -38,6 +50,11 @@ const defaultHandler = {
 				return new Response(null, { status: 204 });
 			}
 			if (path === "/device/connect") return phone.fetch(request);
+			if (path === "/device/socket-ticket" && request.method === "POST" && webOrigin(request, env)) {
+				const ticket = randomBase64Url(32);
+				if (!(await phone.issueSocketTicket(await sha256(ticket)))) return json({ error: "unauthorized" }, 401);
+				return json({ deviceId, ticket });
+			}
 			if (path === "/device/pair" && request.method === "GET") {
 				// Whether the code the app shows is still live: an AI app may have used it.
 				const current = await phone.currentPairCode();
@@ -227,10 +244,15 @@ const randomBase64Url = (n: number) =>
 		.replace(/\//g, "_")
 		.replace(/=+$/, "");
 
+function webOrigin(request: Request, env: Env): string | null {
+	const origin = request.headers.get("Origin");
+	return origin && env.WEB_ORIGINS?.split(",").map((item) => item.trim()).includes(origin) ? origin : null;
+}
+
 // Built on the first request, because the public origin comes from env.
 let provider: OAuthProvider<Env> | undefined;
 export default {
-	fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+	async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
 		provider ??= new OAuthProvider<Env>({
 			apiRoute: "/mcp",
 			apiHandler: mcpHandler as never,
@@ -247,6 +269,22 @@ export default {
 			// An app removed on its own side stops refreshing, and drops off a month later.
 			refreshTokenIdleTTL: 30 * 24 * 60 * 60,
 		});
-		return provider.fetch(request, env, ctx);
+		const path = new URL(request.url).pathname;
+		if (!(path === "/device" || path.startsWith("/device/"))) return provider.fetch(request, env, ctx);
+		const origin = webOrigin(request, env);
+		if (request.headers.has("Origin") && !origin) return json({ error: "origin_denied" }, 403);
+		if (!origin || request.headers.get("Upgrade")?.toLowerCase() === "websocket") {
+			return provider.fetch(request, env, ctx);
+		}
+		const result = request.method === "OPTIONS"
+			? new Response(null, { status: 204 })
+			: await provider.fetch(request, env, ctx);
+		const response = new Response(result.body, result);
+		response.headers.set("Access-Control-Allow-Origin", origin);
+		response.headers.set("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS");
+		response.headers.set("Access-Control-Allow-Headers", "Authorization, Content-Type");
+		response.headers.append("Vary", "Origin");
+		response.headers.set("Cache-Control", "no-store");
+		return response;
 	},
 } satisfies ExportedHandler<Env>;

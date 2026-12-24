@@ -6,6 +6,8 @@ import WebSocket from "ws";
 import { rpc as call, signIn as login } from "./client.mjs";
 
 const BASE = process.argv[2] ?? "http://localhost:8787";
+const origin = process.env.WEB_TEST_ORIGIN;
+const browserHeaders = origin ? { Origin: origin } : {};
 
 const tools = [
 	{ name: "list_accounts", description: "Accounts", inputSchema: { type: "object", properties: {} }, annotations: { readOnlyHint: true } },
@@ -15,8 +17,9 @@ const tools = [
 const step = (name) => console.log(`✓ ${name}`);
 
 async function registerPhone() {
-	const res = await fetch(`${BASE}/device`, { method: "POST" });
+	const res = await fetch(`${BASE}/device`, { method: "POST", headers: browserHeaders });
 	assert.equal(res.status, 201);
+	if (origin) assert.equal(res.headers.get("Access-Control-Allow-Origin"), origin);
 	const { deviceId, secret } = await res.json();
 	return { deviceId, auth: `Device ${deviceId}.${secret}` };
 }
@@ -24,7 +27,7 @@ async function registerPhone() {
 async function pair(phone) {
 	const res = await fetch(`${BASE}/device/pair`, {
 		method: "POST",
-		headers: { Authorization: phone.auth, "Content-Type": "application/json" },
+		headers: { ...browserHeaders, Authorization: phone.auth, "Content-Type": "application/json" },
 		body: JSON.stringify({ tools, instructions: "Test instructions" }),
 	});
 	assert.equal(res.status, 200, await res.clone().text());
@@ -32,12 +35,41 @@ async function pair(phone) {
 }
 
 /** A phone answering every call with the tool's name and arguments. */
-function connectPhone(phone) {
+async function connectPhone(phone) {
+	const url = new URL(`${BASE.replace(/^http/, "ws")}/device/connect`);
+	if (origin) {
+		const res = await fetch(`${BASE}/device/socket-ticket`, {
+			method: "POST", headers: { Origin: origin, Authorization: phone.auth },
+		});
+		assert.equal(res.status, 200);
+		const { deviceId, ticket } = await res.json();
+		url.search = new URLSearchParams({ device: deviceId, ticket }).toString();
+	}
 	return new Promise((resolve, reject) => {
-		const ws = new WebSocket(`${BASE.replace(/^http/, "ws")}/device/connect`, { headers: { Authorization: phone.auth } });
-		ws.on("open", () => {
+		const ws = new WebSocket(url, { headers: origin ? browserHeaders : { Authorization: phone.auth } });
+		ws.on("open", async () => {
 			ws.send(JSON.stringify({ type: "hello", tools, instructions: "Test instructions" }));
-			resolve(ws);
+			try {
+				if (origin) {
+					const replay = new WebSocket(url, { headers: browserHeaders });
+					await new Promise((resolve, reject) => {
+						replay.on("error", reject);
+						replay.on("unexpected-response", (_req, res) => {
+							res.resume();
+							if (res.statusCode === 401) resolve();
+							else reject(new Error(`Ticket replay returned ${res.statusCode}`));
+						});
+						replay.on("open", () => {
+							replay.close();
+							reject(new Error("Ticket replay was accepted"));
+						});
+					});
+				}
+				resolve(ws);
+			} catch (error) {
+				ws.close();
+				reject(error);
+			}
 		});
 		ws.on("message", (data) => {
 			const msg = JSON.parse(String(data));
@@ -57,6 +89,21 @@ function connectPhone(phone) {
 const signIn = (code, options) => login(BASE, code, options);
 const rpc = (token, method, params) => call(BASE, token, method, params);
 const text = (r) => r.body.result.content[0].text;
+
+if (origin) {
+	const preflight = await fetch(`${BASE}/device/pair`, {
+		method: "OPTIONS", headers: { Origin: origin, "Access-Control-Request-Method": "POST",
+			"Access-Control-Request-Headers": "authorization,content-type" },
+	});
+	assert.equal(preflight.status, 204);
+	assert.equal(preflight.headers.get("Access-Control-Allow-Origin"), origin);
+	assert.match(preflight.headers.get("Access-Control-Allow-Headers"), /authorization/i);
+	const denied = await fetch(`${BASE}/device/pair`, {
+		method: "OPTIONS", headers: { Origin: "https://untrusted.example" },
+	});
+	assert.equal(denied.status, 403);
+	step("browser preflight allows configured origins only");
+}
 
 const phone = await registerPhone();
 step("phone registers");

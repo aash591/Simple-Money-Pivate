@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -9,6 +10,10 @@ class UpiSettings extends ChangeNotifier {
   UpiSettings({String? region}) : _defaultEnabled = _inIndia(region);
 
   static const preferenceKey = 'upi_payments_enabled';
+
+  // The QR handoff uses the native Android UPI bridge.
+  static bool get isSupported =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
   /// UPI, and the Google Pay or PhonePe apps it opens, are an Indian
   /// service, so it is on by default only there. Anyone can switch it on or
@@ -73,6 +78,10 @@ class UpiSettingsScope extends InheritedNotifier<UpiSettings> {
     required super.child,
   }) : super(notifier: settings);
 
-  static UpiSettings? maybeOf(BuildContext context) =>
-      context.dependOnInheritedWidgetOfExactType<UpiSettingsScope>()?.notifier;
+  static UpiSettings? maybeOf(BuildContext context) {
+    if (!UpiSettings.isSupported) return null;
+    return context
+        .dependOnInheritedWidgetOfExactType<UpiSettingsScope>()
+        ?.notifier;
+  }
 }

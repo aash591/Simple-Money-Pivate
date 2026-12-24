@@ -159,6 +159,20 @@ flutter run
 
 Optional online features read settings from `app/.env` (copy `app/.env.example`). Without them the app still builds and runs. Release builds need your own signing key.
 
+### Web build and deployment
+
+From the repository root on Windows, run `npm ci` with Node.js, PowerShell, Flutter, and Python 3 on your path.
+
+| Command | What it does |
+|---|---|
+| `npm run build:web` | Builds the Wasm app and packages the offline files in `app/build/web/` |
+| `npm run preview:web` | Serves the existing build at `http://localhost:3000` |
+| `npm run check:web` | Runs a Cloudflare dry run against the existing build |
+| `npm run login:cloudflare` | Signs in to Cloudflare if Wrangler needs credentials |
+| `npm run deploy:web` | Rebuilds and publishes to the `simplemoney-web` Worker |
+
+The web build script reads the public Google OAuth client ID and MCP relay URL from `secrets/.env`. It keeps the JavaScript fallback for browsers without Wasm support and caches the app after the first online visit. Close older tabs to activate an installed update. To use a custom hostname, attach it to the `simplemoney-web` Worker in Cloudflare.
+
 | Folder | What it is |
 |---|---|
 | `app/` | The Flutter app |

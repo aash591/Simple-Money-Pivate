@@ -9,7 +9,10 @@
 	"compatibility_flags": ["global_fetch_strictly_public"],
 	// Your public https address. With no custom domain, this is
 	// https://simplemoney-ai-relay.<your-subdomain>.workers.dev
-	"vars": { "BASE_URL": "https://simplemoney-ai-relay.aashglobal591.workers.dev" },
+	"vars": {
+		"BASE_URL": "https://simplemoney-ai-relay.aashglobal591.workers.dev",
+		"WEB_ORIGINS": "https://dev.wedsindia.in,http://localhost:3000,http://127.0.0.1:3000"
+	},
 	// `npx wrangler kv namespace create OAUTH_KV` prints the id to put here.
 	"kv_namespaces": [{ "binding": "OAUTH_KV", "id": "0882548e4fd84fc194ec7f4c5bd427cf" }],
 	"durable_objects": {

@@ -3,6 +3,9 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:archive/archive.dart' show GZipDecoder;
+import 'package:flutter/foundation.dart' show kIsWeb;
+
 import 'drive_client.dart';
 import 'backup_encryption.dart';
 import 'sync_schema.dart';
@@ -373,6 +376,10 @@ Map<String, dynamic> decodeMirrorBatch(Uint8List bytes) {
   // Drive serves the stored gzip bytes, but an HTTP layer may already have
   // decompressed them.
   final gzipped = bytes.length > 1 && bytes[0] == 0x1f && bytes[1] == 0x8b;
-  return jsonDecode(utf8.decode(gzipped ? gzip.decode(bytes) : bytes))
-      as Map<String, dynamic>;
+  final content = !gzipped
+      ? bytes
+      : kIsWeb
+      ? const GZipDecoder().decodeBytes(bytes, verify: true)
+      : gzip.decode(bytes);
+  return jsonDecode(utf8.decode(content)) as Map<String, dynamic>;
 }

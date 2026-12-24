@@ -46,7 +46,7 @@ String sectionOf(
 ) {
   final column = sectionedTables[table];
   if (column == null) return table;
-  if (row == null) return '$table/deleted/${monthOf(hlc >> 16)}';
+  if (row == null) return '$table/deleted/${monthOf(hlc ~/ 65536)}';
   final made = row[column] is int ? row[column] as int : 0;
   final day = dayOf(made);
   return day == dayOf(now.millisecondsSinceEpoch)

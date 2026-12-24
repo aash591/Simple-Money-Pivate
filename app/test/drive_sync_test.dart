@@ -184,6 +184,35 @@ void main() {
       AccountRepository(db)
           .save(name: name, currency: 'INR', digits: 2, openingBalance: 100000);
 
+  test(
+    'web compatibility repair republishes acknowledged sections once',
+    () async {
+      await connect();
+      final id = await addAccount();
+      // Adjacent clock values above JavaScript's exact integer range must
+      // remain distinct JSON numbers for the released Android reader.
+      await db.customStatement(
+        "UPDATE sync_row_meta SET hlc = 125000000000000003 WHERE table_name = 'accounts'",
+      );
+      expect(await engine.run(force: true), isTrue);
+      final before = drive.fileOf('accounts');
+      final first = decode(before);
+      expect(
+        first['versions']['accounts']['[$id]'].toString(),
+        '125000000000000003',
+      );
+      await repository.prepareWebUploads();
+      expect((await repository.status()).pending, greaterThan(0));
+      expect(await engine.run(force: true), isTrue);
+      final repaired = drive.fileOf('accounts');
+      expect(repaired.fileId, before.fileId);
+      expect(repaired.sequence, greaterThan(before.sequence));
+      expect(decode(repaired)['versions'], first['versions']);
+      await repository.prepareWebUploads();
+      expect((await repository.status()).pending, 0);
+    },
+  );
+
   test('OS-restored database starts an independent paused mirror', () async {
     await repository.bindInstallation('original-device');
     await connect();

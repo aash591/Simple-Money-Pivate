@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
@@ -298,6 +299,10 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
             context,
             'left · until ${DateFormat.jm().format(_ai.endsAt!)}',
           ),
+          if (kIsWeb) ...[
+            const SizedBox(height: 6),
+            _muted(context, 'Keep SimpleMoney open in this tab.'),
+          ],
           const SizedBox(height: 16),
           Row(
             children: [

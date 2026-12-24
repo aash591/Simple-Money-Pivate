@@ -43,6 +43,7 @@ export class Phone extends DurableObject<Env> {
 			const sql = ctx.storage.sql;
 			sql.exec("CREATE TABLE IF NOT EXISTS device (secret_hash TEXT NOT NULL, advertised TEXT)");
 			sql.exec("CREATE TABLE IF NOT EXISTS pair (code TEXT NOT NULL, expires_at INTEGER NOT NULL)");
+			sql.exec("CREATE TABLE IF NOT EXISTS socket_ticket (hash TEXT PRIMARY KEY, expires_at INTEGER NOT NULL)");
 			// When each AI app last asked something: an app removed on its own side
 			// never says so, so the phone shows how long it has been quiet.
 			sql.exec("CREATE TABLE IF NOT EXISTS used (client_id TEXT PRIMARY KEY, at INTEGER NOT NULL)");
@@ -64,6 +65,20 @@ export class Phone extends DurableObject<Env> {
 	verify(secretHash: string): boolean {
 		const row = this.ctx.storage.sql.exec<{ secret_hash: string }>("SELECT secret_hash FROM device").toArray()[0];
 		return row !== undefined && timingSafeEqual(row.secret_hash, secretHash);
+	}
+
+	issueSocketTicket(hash: string): boolean {
+		if (!this.exists()) return false;
+		const now = Date.now();
+		this.ctx.storage.sql.exec("DELETE FROM socket_ticket WHERE expires_at <= ?", now);
+		this.ctx.storage.sql.exec("INSERT INTO socket_ticket VALUES (?, ?)", hash, now + 30_000);
+		return true;
+	}
+
+	consumeSocketTicket(hash: string): boolean {
+		return this.ctx.storage.sql.exec(
+			"DELETE FROM socket_ticket WHERE hash = ? AND expires_at > ? RETURNING hash", hash, Date.now(),
+		).toArray().length === 1;
 	}
 
 	async wipe(): Promise<void> {

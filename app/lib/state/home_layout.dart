@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -99,12 +100,14 @@ class HomeLayout extends ChangeNotifier {
   bool _disposed = false;
   int _revision = 0;
 
-  /// Every card, shown or not, in Home's order.
-  List<HomeCardId> get order => List.unmodifiable(_order);
+  bool _available(HomeCardId id) => !kIsWeb || id != HomeCardId.widgets;
+
+  /// Every available card, shown or not, in Home's order.
+  List<HomeCardId> get order => List.unmodifiable(_order.where(_available));
   bool isVisible(HomeCardId id) => !_hidden.contains(id);
   List<HomeCardId> get visible => [
     for (final id in _order)
-      if (!_hidden.contains(id)) id,
+      if (_available(id) && !_hidden.contains(id)) id,
   ];
   bool get isDefault =>
       _hidden.isEmpty &&
@@ -132,9 +135,12 @@ class HomeLayout extends ChangeNotifier {
   /// [newIndex] is where the card ends up, counted after it was removed.
   void move(int oldIndex, int newIndex) {
     if (oldIndex == newIndex) return;
-    final order = [..._order];
-    order.insert(newIndex, order.removeAt(oldIndex));
-    _order = order;
+    final available = order;
+    final from = _order.indexOf(available[oldIndex]);
+    final to = _order.indexOf(available[newIndex]);
+    final updated = [..._order];
+    updated.insert(to, updated.removeAt(from));
+    _order = updated;
     _changed();
   }
 

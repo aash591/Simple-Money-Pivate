@@ -41,6 +41,10 @@ Then point the app at it: either build with
 `--dart-define=AI_RELAY_URL=https://…` (add `AI_RELAY_URL=` to `secrets/.env`),
 or enter the address in More → AI assistant → Relay.
 
+Set `vars.WEB_ORIGINS` to the comma-separated origins of your web app
+(including any localhost preview). Browser sessions use a one-time WebSocket
+ticket that expires after 30 seconds. Keep the app tab open during the session.
+
 A newly connected AI app can take up to a minute to appear in the app's
 connected-apps list (Workers KV listings are eventually consistent). Signing
 in and tool calls are not affected. For the same reason, `npm test` is meant
@@ -66,6 +70,9 @@ Then start an AI session in the app and ask away.
 - `npm test` runs `scripts/e2e.mjs` against it. The script plays a phone and
   an MCP client: registration, pairing, OAuth sign-in with PKCE, tool calls,
   read-only connections, disconnecting and reset.
+- Set `WEB_TEST_ORIGIN=http://localhost:3000` for the browser variant, which
+  also checks preflight and single-use tickets. The tests share the local
+  pairing rate limit, so run the variants at least a minute apart.
 - `npm run check` type-checks.
 - The app's live test runs its real session and tools against the local relay:
   `RELAY_URL=http://localhost:8787 flutter test test/ai_relay_live_test.dart`

@@ -1,8 +1,10 @@
 import 'dart:convert';
-import 'dart:io';
+import 'dart:io' show pid;
 import 'dart:math';
 
+import 'package:archive/archive.dart' show GZipEncoder;
 import 'package:drift/drift.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 
 import '../../domain/category.dart';
 import '../db/app_database.dart';
@@ -16,7 +18,8 @@ import 'sync_sections.dart';
 /// runs in one process, so a lease held by another process ID was left by
 /// one that's gone (e.g. the app swiped away mid-upload) and is taken over
 /// at once rather than after it expires.
-String newLeaseOwner() => '$pid:${newSyncId()}';
+/// Browser tabs share a database and recover abandoned leases by expiry.
+String newLeaseOwner() => '${kIsWeb ? 'web' : pid}:${newSyncId()}';
 
 String newSyncId() {
   final random = Random.secure();
@@ -510,6 +513,18 @@ class SyncRepository {
   /// Drive. Each upload holds everything, so this only queues one.
   Future<void> restartMirror() => db.transaction(_reupload);
 
+  /// Queue an existing browser mirror once, including edits an old reader
+  /// skipped. Keep the same file IDs, encryption, and record versions.
+  Future<void> prepareWebUploads() => db.transaction(() async {
+    await db.customStatement(
+      'CREATE TABLE IF NOT EXISTS web_sync_format (version INTEGER PRIMARY KEY)',
+    );
+    final inserted = await db.customUpdate(
+      'INSERT OR IGNORE INTO web_sync_format VALUES (1)',
+    );
+    if (inserted == 1 && await hasSectionFiles()) await markSyncDirty(db);
+  });
+
   Future<void> _reupload() async {
     // A file frozen before (e.g. with other encryption) is not sent.
     await db.customStatement('DELETE FROM sync_batch');
@@ -578,13 +593,14 @@ class SyncRepository {
         '''UPDATE sync_state SET lease = ?, lease_until = ?
         WHERE id = 1 ${requireEnabled ? 'AND enabled = 1 AND restore_pending = 0' : ''}
         AND (lease_until <= ? OR lease IS NULL
-          OR (lease GLOB '[0-9]*:*' AND lease NOT LIKE ?))
+          OR (? AND lease GLOB '[0-9]*:*' AND lease NOT LIKE ?))
         ${force ? '' : 'AND retry_at <= $_now'}''',
         variables: [
           Variable(owner),
           Variable(_now + 120000),
           Variable(_now),
-          Variable('$pid:%'),
+          Variable(kIsWeb ? 0 : 1),
+          Variable(kIsWeb ? '' : '$pid:%'),
         ],
       ) ==
       1;
@@ -737,15 +753,15 @@ class SyncRepository {
     if (!isKnownSection(section)) throw ArgumentError(section);
     final key = _keyOf(table);
     final rows = <Map<String, Object?>>[];
-    final versions = <String, int>{};
-    final bases = <String, List<int>>{};
+    final versions = <String, String>{};
+    final bases = <String, String>{};
     final today = dayOf(DateTime.now().millisecondsSinceEpoch);
 
     Future<void> live(String where, List<Object?> args) async {
       for (final row
           in await db
               .customSelect(
-                'SELECT t.*, $key AS sync_key, m.hlc AS sync_hlc FROM $table t '
+                'SELECT t.*, $key AS sync_key, CAST(m.hlc AS TEXT) AS sync_hlc FROM $table t '
                 'LEFT JOIN sync_row_meta m ON m.table_name = ? '
                 'AND m.record_key = $key $where',
                 variables: [Variable(table), for (final a in args) Variable(a)],
@@ -755,7 +771,7 @@ class SyncRepository {
           ..remove('sync_key')
           ..remove('sync_hlc');
         rows.add(data);
-        final hlc = row.readNullable<int>('sync_hlc');
+        final hlc = row.readNullable<String>('sync_hlc');
         if (hlc != null) versions[row.read<String>('sync_key')] = hlc;
       }
     }
@@ -764,13 +780,15 @@ class SyncRepository {
       for (final row
           in await db
               .customSelect(
-                'SELECT record_key, hlc FROM sync_row_meta '
+                'SELECT record_key, CAST(hlc AS TEXT) AS exact_hlc FROM sync_row_meta '
                 'WHERE table_name = ? AND record_key NOT IN '
                 '(SELECT $key FROM $table t) $where',
                 variables: [Variable(table), for (final a in args) Variable(a)],
               )
               .get()) {
-        versions[row.read<String>('record_key')] = row.read<int>('hlc');
+        versions[row.read<String>('record_key')] = row.read<String>(
+          'exact_hlc',
+        );
       }
     }
 
@@ -780,8 +798,8 @@ class SyncRepository {
       if (table == 'accounts') {
         for (final row in rows) {
           final id = row['id'];
-          final base = id is int ? await accountBase(id) : null;
-          if (base != null) bases['$id'] = [base.$1, base.$2];
+          final base = id is int ? await _exactAccountBase(id) : null;
+          if (base != null) bases['$id'] = '[${base.$1},${base.$2}]';
         }
       }
     } else if (parts[1] == 'deleted') {
@@ -797,31 +815,33 @@ class SyncRepository {
         ]);
       }
     }
-    final bytes = Uint8List.fromList(
-      gzip.encode(
-        utf8.encode(
-          jsonEncode({
-            'format': sectionSnapshotFormat,
-            'formatVersion': 3,
-            'schemaVersion': db.schemaVersion,
-            'mirrorId': state.read<String>('mirror_id'),
-            'section': section,
-            'sequence': sequence,
-            // How the other phones' activity logs name this one.
-            'device': ?state.readNullable<String>('device_name'),
-            'createdAt': DateTime.now().toUtc().toIso8601String(),
-            'tables': {table: rows},
-            'versions': {table: versions},
-            'bases': bases,
-          }),
-        ),
-      ),
-    );
+    final fields = {
+      'format': sectionSnapshotFormat,
+      'formatVersion': 3,
+      'schemaVersion': db.schemaVersion,
+      'mirrorId': state.read<String>('mirror_id'),
+      'section': section,
+      'sequence': sequence,
+      // How the other phones' activity logs name this one.
+      'device': ?state.readNullable<String>('device_name'),
+      'createdAt': DateTime.now().toUtc().toIso8601String(),
+      'tables': {table: rows},
+    };
+    // Keep SQLite's exact decimal integers as JSON numbers on the wire.
+    // Converting clocks through JavaScript Number rounds adjacent versions.
+    String object(Map<String, String> values) =>
+        '{${values.entries.map((e) => '${jsonEncode(e.key)}:${e.value}').join(',')}}';
+    final snapshot = object({
+      for (final entry in fields.entries) entry.key: jsonEncode(entry.value),
+      'versions': object({table: object(versions)}),
+      'bases': object(bases),
+    });
+    final bytes = const GZipEncoder().encodeBytes(utf8.encode(snapshot));
     return (
       bytes: bytes,
       rows: rows.length,
       empty: rows.isEmpty && versions.isEmpty,
-      newest: versions.values.fold(0, max),
+      newest: versions.values.map(int.parse).fold(0, max),
     );
   });
 
@@ -984,6 +1004,11 @@ class SyncRepository {
   /// (an adjustment, a bank-reported balance, an edited opening balance),
   /// by the account's latest change here.
   Future<(int, int)?> accountBase(int accountId) async {
+    final base = await _exactAccountBase(accountId);
+    return base == null ? null : (base.$1, int.parse(base.$2));
+  }
+
+  Future<(int, String)?> _exactAccountBase(int accountId) async {
     final account = await db
         .customSelect(
           'SELECT balance_minor FROM accounts WHERE id = ?',
@@ -995,25 +1020,25 @@ class SyncRepository {
         account.read<int>('balance_minor') - (await _effect(accountId)).$1;
     final stored = await db
         .customSelect(
-          'SELECT anchor, hlc FROM sync_account_base WHERE account_id = ?',
+          'SELECT anchor, CAST(hlc AS TEXT) AS hlc FROM sync_account_base WHERE account_id = ?',
           variables: [Variable(accountId)],
         )
         .getSingleOrNull();
     if (stored != null && stored.read<int>('anchor') == anchor) {
-      return (anchor, stored.read<int>('hlc'));
+      return (anchor, stored.read<String>('hlc'));
     }
     final changed =
         (await db
                 .customSelect(
-                  "SELECT hlc FROM sync_row_meta WHERE table_name = 'accounts' "
+                  "SELECT CAST(hlc AS TEXT) AS hlc FROM sync_row_meta WHERE table_name = 'accounts' "
                   'AND record_key = ?',
                   variables: [
                     Variable(jsonEncode([accountId])),
                   ],
                 )
                 .getSingleOrNull())
-            ?.read<int>('hlc') ??
-        0;
+            ?.read<String>('hlc') ??
+        '0';
     await db.customStatement(
       'INSERT OR REPLACE INTO sync_account_base VALUES (?, ?, ?)',
       [accountId, anchor, changed],

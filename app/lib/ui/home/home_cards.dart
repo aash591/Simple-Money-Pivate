@@ -192,7 +192,9 @@ Widget? buildHomeCard(HomeCardId id, HomeCardContext c) {
     ),
     // Only Android can add one from inside an app.
     HomeCardId.widgets
-        when defaultTargetPlatform == TargetPlatform.android && data != null =>
+        when !kIsWeb &&
+            defaultTargetPlatform == TargetPlatform.android &&
+            data != null =>
       spaced(WidgetsCard(currency: currency, figures: c.widgetFigures)),
     _ => null,
   };

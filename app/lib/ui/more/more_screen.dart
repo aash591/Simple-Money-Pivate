@@ -389,11 +389,14 @@ class _ProfileCard extends StatelessWidget {
     final email = status?.email;
     final picture = status?.pictureUrl;
     final loading = sync != null && status == null;
-    final connected = status?.enabled == true && email != null;
+    final reconnect = sync?.needsAuthorization == true;
+    final connected = status?.enabled == true && email != null && !reconnect;
     final label = loading
         ? 'Loading account…'
         : connected
         ? 'Google Drive connected'
+        : reconnect
+        ? 'Reconnect Google Drive'
         : email != null
         ? 'Sync is off'
         : 'Sign in with Google';

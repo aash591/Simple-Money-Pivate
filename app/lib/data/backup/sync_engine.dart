@@ -31,10 +31,17 @@ class SyncEngine {
   final OpenMirrorTransport _openTransport;
 
   static Future<MirrorTransport> _googleTransport(String email) async {
-    Future<String> token() => DriveAuthorization()
-        .token(email: email)
-        .timeout(const Duration(seconds: 45));
-    return DriveClient(await token(), refreshToken: token);
+    final authorization = DriveAuthorization();
+    Future<String> token() =>
+        authorization.token(email: email).timeout(const Duration(seconds: 45));
+    var accessToken = await token();
+    return DriveClient(
+      accessToken,
+      refreshToken: () async {
+        await authorization.forgetSession(token: accessToken);
+        return accessToken = await token();
+      },
+    );
   }
 
   /// The connection to Drive, kept between checks: a check every minute
@@ -220,6 +227,27 @@ class SyncEngine {
       }
 
       // What to download and merge, in the order it's merged.
+      DriveSyncException? readError;
+      Future<SyncBackup?> readPeer(Future<SyncBackup?> Function() read) async {
+        try {
+          return await read();
+        } on BackupEncryptionException {
+          return null; // The encryption flow requests the missing PIN.
+        } on DriveSyncException catch (error) {
+          if (error.message.startsWith('Update')) rethrow;
+          readError ??= error;
+        } on FormatException {
+          readError ??= const DriveSyncException(
+            'A sync file could not be decoded. Sync will retry.',
+          );
+        } on TypeError {
+          readError ??= const DriveSyncException(
+            'A sync file could not be read. Sync will retry.',
+          );
+        }
+        return null;
+      }
+
       final reads =
           <
             ({String name, int sequence, Future<SyncBackup?> Function() read})
@@ -243,7 +271,7 @@ class SyncEngine {
           reads.add((
             name: name,
             sequence: file.sequence,
-            read: () => _read(() => readFile(transport, file, lookup)),
+            read: () => readPeer(() => readFile(transport, file, lookup)),
           ));
         }
         // A phone on the previous version: its single file.
@@ -253,7 +281,7 @@ class SyncEngine {
             reads.add((
               name: name,
               sequence: single.sequence,
-              read: () => _read(() => readFile(transport, single, lookup)),
+              read: () => readPeer(() => readFile(transport, single, lookup)),
             ));
           }
         }
@@ -265,7 +293,7 @@ class SyncEngine {
               name: phone.mirrorId,
               sequence: end,
               read: () =>
-                  _read(() => readChain(transport, phone.legacy, lookup)),
+                  readPeer(() => readChain(transport, phone.legacy, lookup)),
             ));
           }
         }
@@ -275,6 +303,12 @@ class SyncEngine {
         if (data == null) return;
         changed += await merge(read.name, read.sequence, data);
       });
+      // A Drive cursor acknowledges the whole page. Keep it until each
+      // downloadable change has been read, even if other files succeeded.
+      if (readError case final error?) {
+        if (full) throw error;
+        return changed;
+      }
       await repository.saveListState(cursor, full: listAll);
       if (nextToken != null) await repository.saveChangesToken(nextToken);
       return changed;
@@ -304,24 +338,6 @@ class SyncEngine {
       final result = await started[i]!;
       started[i] = null; // Merged: no need to keep it in memory.
       await use(items[i], result);
-    }
-  }
-
-  /// Reads one file, or null when it can't be read now: locked with a PIN
-  /// this phone doesn't have, damaged, or replaced or deleted while being
-  /// read. It is tried again on the next check.
-  static Future<SyncBackup?> _read(Future<SyncBackup?> Function() read) async {
-    try {
-      return await read();
-    } on BackupEncryptionException {
-      return null;
-    } on DriveSyncException catch (error) {
-      if (error.message.startsWith('Update')) rethrow;
-      return null;
-    } on FormatException {
-      return null;
-    } on TypeError {
-      return null;
     }
   }
 

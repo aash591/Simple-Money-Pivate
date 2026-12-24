@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
+import 'package:flutter/foundation.dart' show kIsWeb;
 
 import 'sync_repository.dart';
 import 'backup_encryption.dart';
@@ -108,6 +109,7 @@ class DriveClient implements MirrorTransport, ChangeFeed {
 
       _client = client ?? http.Client();
   String _token;
+  Future<String>? _renewal;
   String get token => _token;
   final Future<String> Function()? refreshToken;
   final http.Client _client;
@@ -117,10 +119,20 @@ class DriveClient implements MirrorTransport, ChangeFeed {
   Future<http.Response> _authorized(
     Future<http.Response> Function() send,
   ) async {
+    final usedToken = _token;
     final response = await send();
     final refresh = refreshToken;
     if (response.statusCode != 401 || refresh == null) return response;
-    _token = await refresh().timeout(const Duration(seconds: 45));
+    if (_token == usedToken) {
+      final renewal = _renewal ??= refresh().timeout(
+        const Duration(seconds: 45),
+      );
+      try {
+        _token = await renewal;
+      } finally {
+        if (identical(_renewal, renewal)) _renewal = null;
+      }
+    }
     return send();
   }
 
@@ -192,7 +204,10 @@ class DriveClient implements MirrorTransport, ChangeFeed {
       'sequence': '${batch.sequence}',
       'section': batch.section,
       'rows': '${batch.rows}',
-      'newest': '${batch.newest}',
+      // A previously rounded web summary may be higher than the exact
+      // version. Clear the optional hint so older phones fetch the new
+      // sequence and compare each record's version.
+      if (!kIsWeb || replace) 'newest': kIsWeb ? null : '${batch.newest}',
       'enc': batch.encryption,
       'encAt': '${batch.encryptionAt}',
     };

@@ -5,18 +5,24 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:web_socket_channel/web_socket_channel.dart';
 
 import '../db/app_database.dart';
 import 'agent_suggestion_repository.dart';
 import 'agent_tools.dart';
+import 'ai_socket_native.dart'
+    if (dart.library.js_interop) 'ai_socket_web.dart';
 import '../../state/pro_controller.dart';
 
 /// The session notification and the relay credential, on the Android side
 /// (AiSession.kt).
 class AiSessionPlatform {
   static const _channel = MethodChannel('simple_money/ai_session');
+  static const _storage = FlutterSecureStorage();
+  static const _credentialKey = 'ai.relay_credential';
 
   bool get supported =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
@@ -37,18 +43,22 @@ class AiSessionPlatform {
 
   Future<void> hide() => _channel.invokeMethod<void>('hide');
 
-  Future<String?> readCredential() =>
-      _channel.invokeMethod<String>('readCredential');
+  Future<String?> readCredential() => kIsWeb
+      ? _storage.read(key: _credentialKey)
+      : _channel.invokeMethod<String>('readCredential');
 
-  Future<void> writeCredential(String? value) =>
-      _channel.invokeMethod<void>('writeCredential', value);
+  Future<void> writeCredential(String? value) => kIsWeb
+      ? _storage.write(key: _credentialKey, value: value)
+      : _channel.invokeMethod<void>('writeCredential', value);
 
   /// The notification's "+15 min" ([extend]) and "Stop" ([stop]) buttons.
-  void onActions({required VoidCallback extend, required VoidCallback stop}) =>
-      _channel.setMethodCallHandler((call) async {
-        if (call.method == 'extend') extend();
-        if (call.method == 'stop') stop();
-      });
+  void onActions({required VoidCallback extend, required VoidCallback stop}) {
+    if (!supported) return;
+    _channel.setMethodCallHandler((call) async {
+      if (call.method == 'extend') extend();
+      if (call.method == 'stop') stop();
+    });
+  }
 }
 
 class AiRelayException implements Exception {
@@ -238,10 +248,30 @@ class AiRelayClient {
     await platform.writeCredential(null);
   }
 
-  Future<WebSocket> connect() async => WebSocket.connect(
-    '${baseUrl.replaceFirst('http', 'ws')}/device/connect',
-    headers: await _auth(),
-  );
+  Future<WebSocketChannel> connect() async {
+    final headers = await _auth();
+    var url = Uri.parse('${baseUrl.replaceFirst('http', 'ws')}/device/connect');
+    if (kIsWeb) {
+      final response = await _http
+          .post(Uri.parse('$baseUrl/device/socket-ticket'), headers: headers)
+          .timeout(const Duration(seconds: 15));
+      final ticket = _checked(response) as Map<String, dynamic>;
+      url = url.replace(
+        queryParameters: {
+          'device': ticket['deviceId'] as String,
+          'ticket': ticket['ticket'] as String,
+        },
+      );
+    }
+    final socket = connectAiSocket(url, headers);
+    try {
+      await socket.ready.timeout(const Duration(seconds: 15));
+    } catch (_) {
+      unawaited(socket.sink.close().catchError((_) {}));
+      rethrow;
+    }
+    return socket;
+  }
 
   Object? _checked(http.Response response) {
     if (response.statusCode == 401) {
@@ -315,7 +345,7 @@ class AiSessionController extends ChangeNotifier {
   bool _disposed = false;
   bool _connectionsLoaded = false;
 
-  WebSocket? _socket;
+  WebSocketChannel? _socket;
   Timer? _endTimer;
   Completer<void>? _wake;
   int _run = 0;
@@ -493,8 +523,9 @@ class AiSessionController extends ChangeNotifier {
     endsAt = null;
     _endTimer?.cancel();
     if (_wake case final wake? when !wake.isCompleted) wake.complete();
-    await _socket?.close(1000, 'session ended');
+    final socket = _socket;
     _socket = null;
+    await socket?.sink.close(1000, 'session ended');
     if (platform.supported) await platform.hide();
     _notify();
   }
@@ -513,11 +544,15 @@ class AiSessionController extends ChangeNotifier {
       try {
         final socket = await _relay!.connect();
         if (run != _run) {
-          await socket.close(1000);
+          await socket.sink.close(1000);
           return;
         }
         _socket = socket;
-        socket.add(jsonEncode({'type': 'hello', ..._advertised}));
+        if (!endsAt!.isAfter(DateTime.now())) {
+          await stop();
+          return;
+        }
+        socket.sink.add(jsonEncode({'type': 'hello', ..._advertised}));
         status = AiSessionStatus.live;
         error = null;
         pause = const Duration(seconds: 1);
@@ -527,12 +562,12 @@ class AiSessionController extends ChangeNotifier {
         ping = Timer.periodic(_pingEvery, (_) {
           // No pong for two rounds: the network is gone without saying so.
           if (DateTime.now().difference(answered) > _pingEvery * 2.5) {
-            socket.close(4100, 'no pong');
+            socket.sink.close(4100, 'no pong');
           } else {
-            socket.add('ping');
+            socket.sink.add('ping');
           }
         });
-        await for (final message in socket) {
+        await for (final message in socket.stream) {
           answered = DateTime.now();
           if (message is String && message != 'pong') {
             unawaited(_answer(socket, message));
@@ -548,10 +583,10 @@ class AiSessionController extends ChangeNotifier {
           return;
         }
       } catch (e) {
-        error = _describe(e);
+        if (run == _run) error = _describe(e);
       } finally {
         ping?.cancel();
-        _socket = null;
+        if (run == _run) _socket = null;
       }
       if (run != _run) return;
       status = AiSessionStatus.connecting;
@@ -563,7 +598,12 @@ class AiSessionController extends ChangeNotifier {
     }
   }
 
-  Future<void> _answer(WebSocket socket, String message) async {
+  Future<void> _answer(WebSocketChannel socket, String message) async {
+    if (!identical(_socket, socket)) return;
+    if (endsAt?.isAfter(DateTime.now()) != true) {
+      await stop();
+      return;
+    }
     final Map<String, dynamic> call;
     try {
       call = jsonDecode(message) as Map<String, dynamic>;
@@ -592,8 +632,10 @@ class AiSessionController extends ChangeNotifier {
       );
       return true;
     }());
-    if (socket.closeCode == null) {
-      socket.add(
+    if (identical(_socket, socket) &&
+        socket.closeCode == null &&
+        endsAt?.isAfter(DateTime.now()) == true) {
+      socket.sink.add(
         jsonEncode({'type': 'result', 'id': call['id'], 'result': result}),
       );
     }
@@ -619,6 +661,9 @@ class AiSessionController extends ChangeNotifier {
     AiRelayException(:final message) => message,
     SocketException() ||
     WebSocketException() ||
+    WebSocketChannelException() ||
+    TimeoutException() ||
+    http.ClientException() ||
     HttpException() => 'Can’t reach the relay. Check your connection.',
     _ => describeAgentError(error),
   };

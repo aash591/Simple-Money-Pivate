@@ -12,7 +12,7 @@ import '../../../components/confirmation_alert.dart';
 /// True once sync is on.
 Future<bool> connectDrive(BuildContext context, SyncController sync) async {
   final backup = await sync.connect();
-  if (!context.mounted) return false;
+  if (!context.mounted || sync.needsAuthorization) return false;
   return _finishRestore(context, sync, backup);
 }
 

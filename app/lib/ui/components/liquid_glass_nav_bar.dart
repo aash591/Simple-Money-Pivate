@@ -436,6 +436,10 @@ class _LiquidGlassNavBarState extends State<LiquidGlassNavBar>
               animation: Listenable.merge([_position, _press, _lag]),
               builder: (context, _) {
                 final press = Curves.easeOut.transform(_press.value);
+                // Keep the selected fill visible when the web renderer can't
+                // replace it with the refracting lens.
+                final lensPress = kIsWeb ? 0.0 : press;
+                final fillOpacity = 1 - lensPress;
                 // The pill trails slightly behind the finger.
                 final lag = _lag.value.clamp(-.4, .4);
                 // Movement flattens the lens and stretches its trailing edge;
@@ -511,7 +515,7 @@ class _LiquidGlassNavBarState extends State<LiquidGlassNavBar>
                             ? [
                                 BoxShadow(
                                   color: const Color(0xff35383e)
-                                      .withValues(alpha: .18 * (1 - press)),
+                                      .withValues(alpha: .18 * fillOpacity),
                                   blurRadius: 12,
                                   offset: const Offset(0, 5),
                                 ),
@@ -529,7 +533,7 @@ class _LiquidGlassNavBarState extends State<LiquidGlassNavBar>
                   DecoratedBox(
                     decoration: BoxDecoration(
                       color: simple
-                          ? pillColor.withValues(alpha: 1 - press)
+                          ? pillColor.withValues(alpha: fillOpacity)
                           : null,
                       gradient: simple
                           ? null
@@ -537,20 +541,20 @@ class _LiquidGlassNavBarState extends State<LiquidGlassNavBar>
                               begin: Alignment.topCenter,
                               end: Alignment.bottomCenter,
                               colors: [
-                                pillTop.withValues(alpha: 1 - press),
-                                pillColor.withValues(alpha: 1 - press),
+                                pillTop.withValues(alpha: fillOpacity),
+                                pillColor.withValues(alpha: fillOpacity),
                               ],
                             ),
                     ),
                     // A lit hairline, brightest along the top, like the
                     // glass discs; it fades with the pill under a press.
-                    child: aurora && press < 1
+                    child: aurora && fillOpacity > 0
                         ? DecoratedBox(
                             position: DecorationPosition.foreground,
                             decoration: GlassRim(
                               dark: true,
                               solid: false,
-                              opacity: 1 - press,
+                              opacity: fillOpacity,
                               radius: BorderRadius.circular(_pillRadius),
                             ),
                             child: const SizedBox.expand(),
@@ -562,11 +566,11 @@ class _LiquidGlassNavBarState extends State<LiquidGlassNavBar>
                 return Stack(
                   clipBehavior: Clip.none,
                   children: [
-                    // Unpressed, the pill is opaque and hides the plain tabs
+                    // The opaque pill hides the plain tabs
                     // beneath it, so they need no cut-out. Every frame of a
                     // scroll repaints the bar, and a path clip costs far more
                     // than drawing tabs the pill then covers.
-                    if (press > 0) ...[
+                    if (lensPress > 0) ...[
                       handle,
                       Positioned.fill(
                         child: ClipPath(
@@ -591,30 +595,34 @@ class _LiquidGlassNavBarState extends State<LiquidGlassNavBar>
                       ),
                     ),
                     // The droplet goes over the tabs so it bends them too.
-                    if (_noFilter && press > 0)
+                    if (_noFilter && lensPress > 0)
                       pill(
                         DecoratedBox(
                           decoration: BoxDecoration(
-                            color: Colors.black.withValues(alpha: .03 * press),
+                            color: Colors.black.withValues(
+                              alpha: .03 * lensPress,
+                            ),
                           ),
-                          child: _LensRim(highlight: (dark ? .4 : .7) * press),
+                          child: _LensRim(
+                            highlight: (dark ? .4 : .7) * lensPress,
+                          ),
                         ),
                       )
-                    else if (pillShader != null && press > 0)
+                    else if (pillShader != null && lensPress > 0)
                       pill(
                         _GlassBackdrop(
                           shader: pillShader,
                           pixelRatio: pixelRatio,
                           repaint: routeMotion,
-                          refractionHeight: 10 * press,
-                          refractionAmount: 14 * press,
+                          refractionHeight: 10 * lensPress,
+                          refractionAmount: 14 * lensPress,
                           dispersion: 1,
                           magnification: ui.Offset(
-                            1 / (1 + .08 * press),
-                            1 / (1 + .18 * press * (1 - squish)),
+                            1 / (1 + .08 * lensPress),
+                            1 / (1 + .18 * lensPress * (1 - squish)),
                           ),
-                          tint: Colors.black.withValues(alpha: .03 * press),
-                          highlight: (dark ? .4 : .7) * press,
+                          tint: Colors.black.withValues(alpha: .03 * lensPress),
+                          highlight: (dark ? .4 : .7) * lensPress,
                         ),
                       ),
                   ],

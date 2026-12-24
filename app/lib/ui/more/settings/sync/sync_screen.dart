@@ -1,4 +1,5 @@
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
@@ -23,7 +24,15 @@ class SyncScreen extends StatelessWidget {
       return const FeaturePage(
         title: 'Sync',
         child: Center(
-          child: Text('Google Drive sync is available on Android.'),
+          child: Padding(
+            padding: EdgeInsets.all(24),
+            child: Text(
+              kIsWeb
+                  ? 'Open SimpleMoney on localhost or an HTTPS site configured for Google sign-in to use Drive sync.'
+                  : 'Google Drive sync is available on Android and the web.',
+              textAlign: TextAlign.center,
+            ),
+          ),
         ),
       );
     }
@@ -63,7 +72,9 @@ class SyncScreen extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 12),
                 child: Text(
-                  status.encryption != null
+                  kIsWeb
+                      ? 'Sync runs while this tab is open. Reconnect after reloading or when Google access expires.'
+                      : status.encryption != null
                       ? 'Syncs by itself. On a new phone, sign in with the same Google account and enter your backup PIN to restore.'
                       : 'Syncs by itself. On a new phone, sign in with the same Google account to get it all back.',
                   textAlign: TextAlign.center,
@@ -159,6 +170,7 @@ class _Connected extends StatelessWidget {
     final text = Theme.of(context).textTheme;
     final error = sync.actionError ?? status.error;
     final pending = status.pending;
+    final reconnect = sync.needsAuthorization;
     final health = sync.restoring
         ? _Health.restoring
         : sync.uploadsHeld
@@ -233,15 +245,23 @@ class _Connected extends StatelessWidget {
         _AccountChip(status: status),
         const SizedBox(height: 18),
         _PrimaryButton(
-          label: sync.uploadsHeld ? 'Continue restore' : 'Sync now',
+          label: reconnect
+              ? 'Reconnect'
+              : sync.uploadsHeld
+              ? 'Continue restore'
+              : 'Sync now',
           busyLabel: sync.restoring ? 'Restoring…' : 'Syncing…',
           icon: Icons.sync_rounded,
-          busy: working || sync.connecting || sync.manualSyncing,
-          onPressed: sync.uploadsHeld
+          busy:
+              (!reconnect && working) || sync.connecting || sync.manualSyncing,
+          onPressed: reconnect
+              ? () => connectDrive(context, sync)
+              : sync.uploadsHeld
               ? () => resumeDriveRestore(context, sync)
               : sync.syncNow,
         ),
-        if (status.error != null || sync.actionError != null) ...[
+        if (!reconnect &&
+            (status.error != null || sync.actionError != null)) ...[
           const SizedBox(height: 10),
           SizedBox(
             width: double.infinity,

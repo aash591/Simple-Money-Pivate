@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'app.dart';
+import 'ui/web_back_stub.dart' if (dart.library.js_interop) 'ui/web_back.dart';
 import 'data/custom_icons.dart';
 import 'data/device_performance.dart';
 import 'data/realtime_sms.dart';
@@ -21,6 +22,7 @@ Future<void> smsCategoryMain() => processBackgroundCategoryPick();
 Future<void> upiPaymentMain() => processBackgroundUpiPayment();
 
 Future<void> main() async {
+  installWebBackNavigation();
   WidgetsFlutterBinding.ensureInitialized();
   final (_, _, _, onboarding, _, _) = await (
     VibrationSettings.instance.restore(),

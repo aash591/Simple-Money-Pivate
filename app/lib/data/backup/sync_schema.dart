@@ -61,7 +61,7 @@ const _idMs = "CAST((julianday('now') - 2460676.5) * 86400000 AS INTEGER)";
 const _tick = 'max(clock + 1, $_unixMs << 16)';
 
 /// An HLC value for a wall-clock time, for changes that predate the clock.
-int hlcAt(DateTime time) => time.millisecondsSinceEpoch << 16;
+int hlcAt(DateTime time) => time.millisecondsSinceEpoch * 65536;
 
 /// SQL for a new row's ID in [table]: `(ms since 2025) << 11 | device slot`.
 ///

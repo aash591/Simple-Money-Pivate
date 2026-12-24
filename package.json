@@ -1,0 +1,14 @@
+{
+  "name": "simplemoney-web-tools",
+  "private": true,
+  "scripts": {
+    "build:web": "powershell -NoProfile -File tool/build_web.ps1",
+    "preview:web": "wrangler dev --config tool/wrangler.web.jsonc",
+    "check:web": "wrangler deploy --config tool/wrangler.web.jsonc --dry-run",
+    "deploy:web": "npm run build:web && wrangler deploy --config tool/wrangler.web.jsonc",
+    "login:cloudflare": "wrangler login"
+  },
+  "devDependencies": {
+    "wrangler": "4.156.0"
+  }
+}

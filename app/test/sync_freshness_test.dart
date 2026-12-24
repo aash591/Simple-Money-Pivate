@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io' show pid;
+import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -17,6 +18,17 @@ import 'multi_device_merge_test.dart' show Phone, SharedDrive;
 /// Drive whose search lags behind uploads (as the real one can, for
 /// seconds), but whose change log doesn't.
 class LaggingDrive extends SharedDrive implements ChangeFeed {
+  bool failNextDownload = false;
+
+  @override
+  Future<Uint8List> download(String fileId) async {
+    if (failNextDownload) {
+      failNextDownload = false;
+      throw const DriveSyncException('Temporarily unavailable');
+    }
+    return super.download(fileId);
+  }
+
   /// File IDs in upload order: the change log.
   final log = <String>[];
 
@@ -68,6 +80,31 @@ class SlowEngine extends SyncEngine {
 }
 
 void main() {
+  test('a failed peer download is retried without another edit', () async {
+    final drive = LaggingDrive();
+    final sender = Phone(drive), receiver = Phone(drive);
+    addTearDown(sender.db.close);
+    addTearDown(receiver.db.close);
+    await sender.repository.connect('me@example.com', 'me');
+    await receiver.repository.connect('me@example.com', 'me');
+    final account = await sender.accounts.save(
+      name: 'Cash',
+      currency: 'INR',
+      digits: 2,
+      openingBalance: 1000,
+    );
+    await sender.upload();
+    await receiver.pull();
+    await sender.spend(account, 188, title: 'From web');
+    await sender.upload();
+    final cursor = await receiver.repository.changesToken();
+    drive.failNextDownload = true;
+    await receiver.pull();
+    expect(await receiver.repository.changesToken(), cursor);
+    await receiver.pull();
+    expect((await receiver.ledger()).single.title, 'From web');
+    expect(await receiver.repository.changesToken(), isNot(cursor));
+  });
   test("a change shows up at once, though Drive's search lags", () async {
     final drive = LaggingDrive();
     final a = Phone(drive), b = Phone(drive);

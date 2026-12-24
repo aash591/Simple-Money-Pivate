@@ -8,6 +8,7 @@ import android.util.AtomicFile
 import android.util.Log
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
 import com.google.android.gms.auth.api.identity.AuthorizationResult
+import com.google.android.gms.auth.api.identity.ClearTokenRequest
 import com.google.android.gms.auth.api.identity.Identity
 import com.google.android.gms.common.api.Scope
 import com.google.android.gms.common.api.ApiException
@@ -36,6 +37,22 @@ class DriveAuthorizationPlugin : FlutterPlugin, ActivityAware,
     }
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
+        if (call.method == "rememberAccount") {
+            val email = call.argument<String>("email")!!
+            cached = email to call.argument<String>("token")!!
+            result.success(null)
+            return
+        }
+        if (call.method == "forgetSession") {
+            val token = call.argument<String>("token")
+            if (token == null || cached?.second == token) cached = null
+            if (token == null) result.success(null)
+            else Identity.getAuthorizationClient(context)
+                .clearToken(ClearTokenRequest.builder().setToken(token).build())
+                .addOnSuccessListener { result.success(null) }
+                .addOnFailureListener { result.error("authorization_failed", "Could not renew Drive access.", null) }
+            return
+        }
         if (call.method == "sdkInt") {
             result.success(android.os.Build.VERSION.SDK_INT)
             return
@@ -83,9 +100,12 @@ class DriveAuthorizationPlugin : FlutterPlugin, ActivityAware,
             return
         }
         if (call.method != "authorize") { result.notImplemented(); return }
-        if (pending != null) { result.error("busy", "Authorization is already open.", null); return }
         val interactive = call.argument<Boolean>("interactive") == true
         val email = call.argument<String>("email")
+        if (!interactive && email != null) {
+            cached?.takeIf { it.first == email }?.let { result.success(it.second); return }
+        }
+        if (pending != null) { result.error("busy", "Authorization is already open.", null); return }
         if (!interactive && email == null) {
             result.error("authorization_required", "Connect a Google account.", null); return
         }
@@ -99,7 +119,12 @@ class DriveAuthorizationPlugin : FlutterPlugin, ActivityAware,
         if (email != null) request.setAccount(Account(email, "com.google"))
         Identity.getAuthorizationClient(context).authorize(request.build())
             .addOnSuccessListener { authorization ->
-                if (!authorization.hasResolution()) finish(authorization)
+                if (!authorization.hasResolution()) {
+                    if (!interactive && email != null) {
+                        authorization.accessToken?.let { cached = email to it }
+                    }
+                    finish(authorization)
+                }
                 else {
                     val activity = binding?.activity
                     if (!interactive || activity == null) {
@@ -175,5 +200,9 @@ class DriveAuthorizationPlugin : FlutterPlugin, ActivityAware,
         channel.setMethodCallHandler(null)
         fail("canceled", "Connection canceled.")
     }
-    companion object { private const val REQUEST_CODE = 5931 }
+    companion object {
+        private const val REQUEST_CODE = 5931
+        // Shared by the UI and WorkManager Flutter engines in this process.
+        private var cached: Pair<String, String>? = null
+    }
 }

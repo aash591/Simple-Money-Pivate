@@ -17,6 +17,8 @@ export interface Env {
 	MCP_LIMIT: RateLimit;
 	/** This relay's public https origin, without a trailing slash. */
 	BASE_URL: string;
+	/** Comma-separated origins that can connect as browser devices. */
+	WEB_ORIGINS?: string;
 }
 
 /** What the OAuth library adds to the environment for the non-API routes. */

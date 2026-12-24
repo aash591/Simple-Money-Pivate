@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -344,7 +345,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     final step = _step;
     return PopScope(
       // Back steps back; it can't leave the scan, which is already running.
-      canPop: step == null || _index == 0,
+      canPop: !kIsWeb && (step == null || _index == 0),
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop && step != _Step.accounts && _index > 0) {
           setState(() => _index--);

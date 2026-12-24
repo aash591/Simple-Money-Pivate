@@ -193,7 +193,8 @@ class _Ring extends StatelessWidget {
   const _Ring();
 
   @override
-  Widget build(BuildContext context) => const CustomPaint(painter: const _RingPainter());
+  Widget build(BuildContext context) =>
+      const CustomPaint(painter: const _RingPainter());
 }
 
 class _RingPainter extends CustomPainter {

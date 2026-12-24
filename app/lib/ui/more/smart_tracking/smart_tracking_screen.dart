@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
 import '../../../data/community/community_fixes.dart';
@@ -47,9 +48,9 @@ class SmartTrackingScreen extends StatefulWidget {
   /// Opens the AI assistant, which can learn a format the app misses.
   final VoidCallback? onTeach;
 
-  /// Whether this phone can read SMS at all.
+  /// Whether Smart tracking is available in the More menu.
   static bool offered(SmsImportStore? sms, CommunitySync? community) =>
-      (sms?.supported ?? false) || community != null;
+      !kIsWeb && ((sms?.supported ?? false) || community != null);
 
   @override
   State<SmartTrackingScreen> createState() => _SmartTrackingScreenState();

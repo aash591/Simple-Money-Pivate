@@ -33,6 +33,9 @@ migrate_working_dir/
 /app/build/
 /app/coverage/
 /app/node_modules/
+/node_modules/
+/.wrangler/
+/tool/.wrangler/
 
 # Symbolication related
 app.*.symbols
