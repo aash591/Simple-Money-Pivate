@@ -2,20 +2,22 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../../domain/account.dart';
-import '../../../domain/debt.dart';
+import '../../../data/people_platform.dart';
+import '../../../data/repositories/debt_repository.dart';
 import '../../../domain/split_bill.dart';
 import '../../../state/debt_store.dart';
 import '../../../state/main_currency_controller.dart';
 import '../../components/action_buttons.dart';
-import '../../components/adaptive_sheet.dart';
 import '../../components/app_toast.dart';
 import '../../components/common.dart';
 import '../../components/app_form_controls.dart';
-import '../../components/choice_list_sheet.dart';
+import '../../components/confirmation_alert.dart';
 import '../../components/feature_page.dart';
 import '../../components/money_amount_text.dart';
 import '../../components/tool_result_value.dart';
 import '../../components/money_text.dart';
+import '../debts/debt_sheet.dart';
+import '../debts/debt_widgets.dart';
 
 class SplitBillScreen extends StatefulWidget {
   const SplitBillScreen({super.key, this.debtStore});
@@ -28,7 +30,9 @@ class SplitBillScreen extends StatefulWidget {
 class _SplitBillScreenState extends State<SplitBillScreen> {
   final _amount = TextEditingController();
   final _customAmounts = <TextEditingController>[];
-  final _recorded = <int, String>{};
+  final _selected = <int, DebtPersonSelection>{};
+  final _recorded =
+      <int, ({DebtPersonSelection person, SplitBillDebtReceipt receipt})>{};
   int _people = 2;
   bool _custom = false;
   bool _saving = false;
@@ -74,6 +78,7 @@ class _SplitBillScreenState extends State<SplitBillScreen> {
   void _changePeople(int delta) {
     setState(() {
       _people += delta;
+      _selected.removeWhere((i, _) => i >= _people);
       if (!_custom) return;
       if (delta > 0) {
         _customAmounts.add(TextEditingController());
@@ -250,7 +255,7 @@ class _SplitBillScreenState extends State<SplitBillScreen> {
                                       text: [
                                         'Split bill - ${money(total!)}',
                                         for (var i = 0; i < shares.length; i++)
-                                          '${_recorded[i] ?? _name(i)}: ${money(shares[i])}',
+                                          '${_recorded[i]?.person.name ?? _selected[i]?.name ?? _name(i)}: ${money(shares[i])}',
                                       ].join('\n'),
                                     ),
                                   );
@@ -359,46 +364,18 @@ class _SplitBillScreenState extends State<SplitBillScreen> {
                       for (var i = 1; i < shares.length; i++)
                         if (shares[i] > 0) ...[
                           const Divider(height: 16),
-                          Row(
-                            children: [
-                              Expanded(child: Text(_recorded[i] ?? _name(i))),
-                              MoneyAmountText(
-                                money(shares[i]),
-                                style: Theme.of(context).textTheme.titleMedium,
-                              ),
-                            ],
+                          _debtRow(
+                            store,
+                            i,
+                            shares[i],
+                            currency,
+                            digits,
+                            money(shares[i]),
                           ),
-                          if (_recorded.containsKey(i))
-                            Text(
-                              'Debt recorded',
-                              key: Key('bill-saved-$i'),
-                              style: TextStyle(
-                                color: colors.primary,
-                                fontSize: 12,
-                              ),
-                            )
-                          else
-                            Align(
-                              alignment: Alignment.centerRight,
-                              child: TextButton(
-                                key: Key('bill-record-$i'),
-                                onPressed: _saving
-                                    ? null
-                                    : () => _record(
-                                        store,
-                                        i,
-                                        shares[i],
-                                        currency,
-                                        digits,
-                                        money(shares[i]),
-                                      ),
-                                child: const Text('Record debt'),
-                              ),
-                            ),
                         ],
                       if (_recorded.isNotEmpty) ...[
                         const SizedBox(height: 8),
-                        const Text('Bill locked after recording.'),
+                        const Text('Bill locked while recorded shares remain.'),
                         const SizedBox(height: 8),
                         PillButton(
                           label: 'New bill',
@@ -432,12 +409,150 @@ class _SplitBillScreenState extends State<SplitBillScreen> {
     setState(() {
       _amount.clear();
       _recorded.clear();
+      _selected.clear();
       _paid = false;
       _custom = false;
       _people = 2;
       _recordCurrency = null;
       _recordDigits = null;
     });
+  }
+
+  Widget _debtRow(
+    DebtStore store,
+    int i,
+    int amount,
+    String currency,
+    int digits,
+    String label,
+  ) {
+    final chosen = _selected[i];
+    final recorded = _recorded[i];
+    final person = recorded?.person ?? chosen;
+    final colors = Theme.of(context).colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            if (person != null) ...[
+              PersonAvatar(person.name, size: 36),
+              const SizedBox(width: 10),
+            ],
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    person?.name ?? _name(i),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  if (recorded != null)
+                    Text(
+                      'Debt recorded',
+                      key: Key('bill-saved-$i'),
+                      style: TextStyle(color: colors.primary, fontSize: 12),
+                    )
+                  else if (person != null)
+                    Text(
+                      'Ready to record',
+                      style: TextStyle(
+                        color: colors.onSurfaceVariant,
+                        fontSize: 12,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 6),
+            Flexible(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerRight,
+                child: MoneyAmountText(
+                  label,
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+              ),
+            ),
+          ],
+        ),
+        if (recorded != null)
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton.icon(
+              key: Key('bill-remove-$i'),
+              onPressed: _saving ? null : () => _remove(store, i, label),
+              icon: const Icon(Icons.undo_rounded, size: 18),
+              label: const Text('Remove debt'),
+              style: TextButton.styleFrom(foregroundColor: colors.error),
+            ),
+          )
+        else if (chosen == null)
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton.icon(
+              key: Key('bill-choose-$i'),
+              onPressed: _saving ? null : () => _choosePerson(store, i, label),
+              icon: const Icon(Icons.person_add_alt_1_rounded, size: 18),
+              label: const Text('Choose person'),
+            ),
+          )
+        else
+          Wrap(
+            alignment: WrapAlignment.end,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              IconButton(
+                key: Key('bill-clear-$i'),
+                tooltip: 'Clear person selection',
+                onPressed: _saving
+                    ? null
+                    : () => setState(() => _selected.remove(i)),
+                icon: const Icon(Icons.close),
+              ),
+              IconButton(
+                key: Key('bill-change-$i'),
+                tooltip: 'Change person',
+                onPressed: _saving
+                    ? null
+                    : () => _choosePerson(store, i, label),
+                icon: const Icon(Icons.edit_outlined),
+              ),
+              TextButton(
+                key: Key('bill-record-$i'),
+                onPressed: _saving
+                    ? null
+                    : () => _record(store, i, amount, currency, digits, label),
+                child: const Text('Record debt'),
+              ),
+            ],
+          ),
+      ],
+    );
+  }
+
+  Future<void> _choosePerson(DebtStore store, int i, String label) async {
+    if (_saving || !_paid || _recorded.containsKey(i)) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() => _saving = true);
+    try {
+      if (store.loading) await store.load();
+      if (!mounted) return;
+      final selected = await showDebtPersonPickerSheet(
+        context,
+        store: store,
+        title: 'Record debt',
+        question: 'Who owes you $label?',
+        selected: _selected[i],
+      );
+      if (mounted && selected != null) setState(() => _selected[i] = selected);
+    } catch (_) {
+      if (mounted) showAppToast(context, 'Could not choose a person.');
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
   }
 
   Future<void> _record(
@@ -448,33 +563,50 @@ class _SplitBillScreenState extends State<SplitBillScreen> {
     int digits,
     String label,
   ) async {
-    if (_saving || !_paid || _recorded.containsKey(i)) return;
+    final chosen = _selected[i];
+    if (_saving || !_paid || _recorded.containsKey(i) || chosen == null) return;
     FocusManager.instance.primaryFocus?.unfocus();
     setState(() => _saving = true);
     try {
-      if (store.loading) await store.load();
-      if (!mounted) return;
-      final picked = await showAdaptiveSheet<({int? id, String name})>(
+      // Another share may already have created a person selected earlier.
+      // Match the name/contact again just before writing to avoid duplicates.
+      final picked = chosen.id == null
+          ? debtSelectionForContact(
+              store.people,
+              PickedContact(chosen.name, chosen.phone),
+            )
+          : chosen;
+      if (!await showConfirmationAlert(
         context,
-        builder: (_) => _DebtPersonDialog(store: store, label: label),
-      );
-      if (picked == null || !mounted) return;
-      // The repository commits one share atomically. Mark it recorded before
-      // refreshing the store, so a failed refresh cannot lead to a duplicate.
-      await store.repository.addEntry(
+        title: 'Record debt?',
+        message:
+            '${picked.name} owes you $label for this bill. If you already owe them, that debt is offset first. No account money moves.',
+        confirmLabel: 'Confirm debt',
+        destructive: false,
+      ))
+        return;
+      if (!mounted) return;
+      final receipt = await store.repository.recordSplitBillShare(
         personId: picked.id,
         newPersonName: picked.id == null ? picked.name : null,
-        kind: DebtKind.lend,
+        newPersonPhone: picked.id == null ? picked.phone : null,
         amountMinor: amount,
-        accountId: null,
         currency: currency,
         digits: digits,
-        note: 'Split bill',
         date: DateTime.now(),
       );
+      // Set provenance before refreshing: a failed refresh must never offer
+      // to record the same share again.
       if (mounted) {
         setState(() {
-          _recorded[i] = picked.name;
+          _recorded[i] = (
+            person: DebtPersonSelection(
+              id: receipt.personId,
+              name: picked.name,
+              phone: picked.phone,
+            ),
+            receipt: receipt,
+          );
           _recordCurrency = currency;
           _recordDigits = digits;
         });
@@ -491,94 +623,42 @@ class _SplitBillScreenState extends State<SplitBillScreen> {
       if (mounted) setState(() => _saving = false);
     }
   }
-}
 
-class _DebtPersonDialog extends StatefulWidget {
-  const _DebtPersonDialog({required this.store, required this.label});
-  final DebtStore store;
-  final String label;
-  @override
-  State<_DebtPersonDialog> createState() => _DebtPersonDialogState();
-}
-
-class _DebtPersonDialogState extends State<_DebtPersonDialog> {
-  int? _id;
-  bool _new = false;
-  final _name = TextEditingController();
-
-  @override
-  void dispose() {
-    _name.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final selected = widget.store.personById(_id ?? -1)?.person;
-    final name = _new ? _name.text.trim() : selected?.name ?? '';
-    final valid = name.isNotEmpty && name.length <= 40;
-    return SheetPage(
-      header: const SheetHeader('Record debt'),
-      body: SheetCard(
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('Who owes you ${widget.label} for this bill?'),
-              const SizedBox(height: 12),
-              if (widget.store.people.isNotEmpty)
-                AppChoiceField<int>(
-                  label: 'Existing person',
-                  value: _new ? null : _id,
-                  items: [
-                    for (final d in widget.store.people)
-                      ChoiceItem(
-                        value: d.person.id,
-                        label: d.person.name,
-                        icon: const Icon(Icons.person_outline_rounded),
-                      ),
-                  ],
-                  onChanged: (value) => setState(() {
-                    _id = value;
-                    _new = false;
-                  }),
-                ),
-              CheckboxListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('New person'),
-                value: _new,
-                onChanged: (value) => setState(() {
-                  _new = value ?? false;
-                  _id = null;
-                }),
-              ),
-              if (_new)
-                appFormField(
-                  context,
-                  key: const Key('bill-person-name'),
-                  controller: _name,
-                  maxLength: 40,
-                  onChanged: (_) => setState(() {}),
-                  decoration: const InputDecoration(labelText: 'Name'),
-                ),
-              const SizedBox(height: 8),
-              const Text(
-                'This records debt only. Account balances and transactions stay unchanged. Any existing opposite debt is offset.',
-              ),
-            ],
-          ),
-        ),
-      ),
-      actions: ActionButtonBar(
-        secondaryLabel: 'Cancel',
-        onSecondary: () => Navigator.pop(context),
-        primaryLabel: 'Confirm debt',
-        onPrimary: valid
-            ? () => Navigator.pop(context, (id: _new ? null : _id, name: name))
-            : null,
-      ),
-    );
+  Future<void> _remove(DebtStore store, int i, String label) async {
+    final recorded = _recorded[i];
+    if (_saving || recorded == null) return;
+    setState(() => _saving = true);
+    try {
+      if (!await showConfirmationAlert(
+        context,
+        title: 'Remove recorded debt?',
+        message:
+            'Undo the $label share for ${recorded.person.name}? Only the entries created by this share will be removed. Other debts and account balances stay unchanged.',
+        confirmLabel: 'Remove debt',
+      ))
+        return;
+      if (!mounted) return;
+      await store.repository.removeSplitBillShare(recorded.receipt);
+      if (mounted) {
+        setState(() {
+          _recorded.remove(i);
+          _selected.remove(i);
+          if (_recorded.isEmpty) {
+            _recordCurrency = null;
+            _recordDigits = null;
+          }
+        });
+      }
+      await store.load();
+      if (mounted) showAppToast(context, 'Recorded share removed');
+    } catch (_) {
+      if (mounted)
+        showAppToast(
+          context,
+          'This recorded share may have changed. Review it in Debts.',
+        );
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
   }
 }

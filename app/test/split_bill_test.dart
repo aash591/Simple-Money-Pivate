@@ -1,8 +1,11 @@
+import 'package:drift/drift.dart' show Variable;
 import 'package:drift/native.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:simple_money/data/db/app_database.dart';
+import 'package:simple_money/data/people_platform.dart';
 import 'package:simple_money/data/repositories/account_repository.dart';
 import 'package:simple_money/data/repositories/category_repository.dart';
 import 'package:simple_money/data/repositories/debt_repository.dart';
@@ -14,6 +17,7 @@ import 'package:simple_money/state/category_store.dart';
 import 'package:simple_money/state/debt_store.dart';
 import 'package:simple_money/state/transaction_store.dart';
 import 'package:simple_money/ui/more/tools/split_bill_screen.dart';
+import 'package:simple_money/ui/components/search_field.dart';
 import 'package:simple_money/ui/theme/app_theme.dart';
 
 void main() {
@@ -90,6 +94,127 @@ void main() {
     },
   );
 
+  test(
+    'undo removes both exact split entries but keeps unrelated existing debt',
+    () async {
+      final db = AppDatabase(NativeDatabase.memory(), false);
+      addTearDown(db.close);
+      final repo = DebtRepository(db);
+      final date = DateTime(2026, 12, 25);
+      final old = await repo.addEntry(
+        newPersonName: 'Existing friend',
+        kind: DebtKind.borrow,
+        amountMinor: 3000,
+        currency: 'INR',
+        digits: 2,
+        date: date,
+      );
+      final oldId = (await repo.load()).single.entries.single.id;
+      final receipt = await repo.recordSplitBillShare(
+        personId: old.personId,
+        amountMinor: 5000,
+        currency: 'INR',
+        digits: 2,
+        date: date,
+      );
+      expect(receipt.entryIds, hasLength(2));
+      final after = (await repo.load()).single;
+      final added = after.entries.where((e) => receipt.entryIds.contains(e.id));
+      expect(
+        added.map((e) => e.kind),
+        containsAll([DebtKind.repay, DebtKind.lend]),
+      );
+      expect(
+        added.every(
+          (entry) => entry.accountId == null && entry.transactionId == null,
+        ),
+        true,
+      );
+      await repo.addEntry(
+        personId: old.personId,
+        kind: DebtKind.lend,
+        amountMinor: 700,
+        currency: 'INR',
+        digits: 2,
+        date: date,
+      );
+      final otherIds = (await repo.load()).single.entries
+          .where((e) => !receipt.entryIds.contains(e.id))
+          .map((e) => e.id)
+          .toSet();
+      expect(otherIds, contains(oldId));
+      await repo.removeSplitBillShare(receipt);
+      expect(
+        (await repo.load()).single.entries.map((e) => e.id).toSet(),
+        otherIds,
+      );
+      expect(await TransactionRepository(db).load(), isEmpty);
+    },
+  );
+
+  test('changed or missing split part aborts the entire undo', () async {
+    final db = AppDatabase(NativeDatabase.memory(), false);
+    addTearDown(db.close);
+    final repo = DebtRepository(db);
+    final date = DateTime(2026, 12, 25);
+    final old = await repo.addEntry(
+      newPersonName: 'Friend',
+      kind: DebtKind.borrow,
+      amountMinor: 3000,
+      currency: 'INR',
+      digits: 2,
+      date: date,
+    );
+    final receipt = await repo.recordSplitBillShare(
+      personId: old.personId,
+      amountMinor: 5000,
+      currency: 'INR',
+      digits: 2,
+      date: date,
+    );
+    await db.customUpdate(
+      'UPDATE debt_entries SET note = ? WHERE id = ?',
+      variables: [const Variable('Edited'), Variable(receipt.entryIds.first)],
+    );
+    await expectLater(repo.removeSplitBillShare(receipt), throwsStateError);
+    expect(
+      (await repo.load()).single.entries.map((e) => e.id),
+      containsAll(receipt.entryIds),
+    );
+    await repo.deleteEntry(receipt.entryIds.first);
+    await expectLater(repo.removeSplitBillShare(receipt), throwsStateError);
+    expect(
+      (await repo.load()).single.entries.map((e) => e.id),
+      contains(receipt.entryIds.last),
+    );
+  });
+
+  test('undoing newly created share preserves a person with later unrelated entries', () async {
+    final db = AppDatabase(NativeDatabase.memory(), false);
+    addTearDown(db.close);
+    final repo = DebtRepository(db);
+    final date = DateTime(2026, 12, 25);
+    final receipt = await repo.recordSplitBillShare(
+      newPersonName: 'New friend',
+      amountMinor: 5000,
+      currency: 'INR',
+      digits: 2,
+      date: date,
+    );
+    await repo.addEntry(
+      personId: receipt.personId,
+      kind: DebtKind.lend,
+      amountMinor: 123,
+      currency: 'INR',
+      digits: 2,
+      date: date,
+    );
+    await repo.removeSplitBillShare(receipt);
+    final after = (await repo.load()).single;
+    expect(after.person.name, 'New friend');
+    expect(after.entries.single.amountMinor, 123);
+  });
+
   testWidgets('explicit record-only share never writes a ledger transaction', (
     tester,
   ) async {
@@ -115,8 +240,34 @@ void main() {
       await accounts.load();
       await cats.load();
       await tx.load();
+      await repo.addEntry(
+        newPersonName: 'Existing Friend',
+        kind: DebtKind.lend,
+        amountMinor: 1234,
+        currency: 'INR',
+        digits: 2,
+        date: DateTime.now(),
+      );
+      await repo.addEntry(
+        newPersonName: 'Other Friend',
+        kind: DebtKind.borrow,
+        amountMinor: 5678,
+        currency: 'INR',
+        digits: 2,
+        date: DateTime.now(),
+      );
       await store.load();
     });
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(PeoplePlatform.channel, (call) async {
+      if (call.method == 'pickContact')
+        return {'name': 'Test Friend', 'phone': '+910000000000'};
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(PeoplePlatform.channel, null),
+    );
     await tester.pumpWidget(
       MaterialApp(
         theme: appTheme(Brightness.dark),
@@ -134,17 +285,52 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('bill-paid')));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.byKey(const Key('bill-record-1')));
+    Future<void> tapRow(String key) async {
+      final target = find.byKey(Key(key));
+      await tester.ensureVisible(target);
+      await tester.pumpAndSettle();
+      await tester.tap(target);
+      await tester.pumpAndSettle();
+    }
+
+    await tapRow('bill-choose-1');
+    expect(find.text('Choose from contacts'), findsOneWidget);
+    expect(find.text('New person'), findsOneWidget);
+    final search = find.descendant(
+      of: find.byType(SearchField),
+      matching: find.byType(TextField),
+    );
+    await tester.enterText(search, 'Existing');
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('bill-record-1')));
+    expect(find.text('Existing Friend'), findsOneWidget);
+    expect(find.text('Other Friend'), findsNothing);
+    await tester.tap(find.text('Existing Friend'));
     await tester.pumpAndSettle();
+    expect(find.text('Ready to record'), findsOneWidget);
+    await tapRow('bill-clear-1');
+    expect(find.byKey(const Key('bill-record-1')), findsNothing);
+    await tapRow('bill-choose-1');
     await tester.tap(find.text('New person'));
     await tester.pumpAndSettle();
-    await tester.enterText(
-      find.byKey(const Key('bill-person-name')),
-      'Test Friend',
+    final nameField = find.byWidgetPredicate(
+      (w) => w is TextField && w.decoration?.hintText == 'Who is it?',
     );
+    await tester.enterText(nameField, 'Typed Person');
     await tester.pumpAndSettle();
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(find.text('Typed Person'), findsOneWidget);
+    await tapRow('bill-change-1');
+    await tester.tap(find.text('Choose from contacts'));
+    await tester.pumpAndSettle();
+    expect(find.text('Test Friend'), findsOneWidget);
+    await tester.runAsync(() async {
+      expect(
+        await repo.load(),
+        hasLength(2),
+      ); // selection alone changes nothing
+    });
+    await tapRow('bill-record-1');
     await tester.runAsync(() async {
       await tester.tap(find.text('Confirm debt'));
       await Future<void>.delayed(const Duration(milliseconds: 800));
@@ -154,13 +340,39 @@ void main() {
     expect(find.byKey(const Key('bill-saved-1')), findsOneWidget);
     await tester.runAsync(() async {
       final records = await repo.load();
-      expect(records, hasLength(1));
-      expect(records.single.person.name, 'Test Friend');
-      final entry = records.single.entries.single;
+      expect(records, hasLength(3));
+      final saved = records.singleWhere((r) => r.person.name == 'Test Friend');
+      expect(saved.person.phone, '+910000000000');
+      final entry = saved.entries.single;
       expect(entry.kind, DebtKind.lend);
       expect(entry.amountMinor, 5000);
       expect(entry.accountId, isNull);
       expect(entry.transactionId, isNull);
+      expect(await txRepo.load(), isEmpty);
+    });
+    await tapRow('bill-remove-1');
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('bill-saved-1')), findsOneWidget);
+    await tapRow('bill-remove-1');
+    await tester.runAsync(() async {
+      await tester.tap(find.text('Remove debt').last);
+      await Future<void>.delayed(const Duration(milliseconds: 800));
+    });
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('bill-saved-1')), findsNothing);
+    expect(find.byKey(const Key('bill-choose-1')), findsOneWidget);
+    expect(
+      tester.widget<TextField>(find.byKey(const Key('bill-total'))).enabled,
+      isTrue,
+    );
+    await tester.runAsync(() async {
+      final records = await repo.load();
+      expect(
+        records.map((r) => r.person.name),
+        containsAll(['Existing Friend', 'Other Friend']),
+      );
+      expect(records, hasLength(2));
       expect(await txRepo.load(), isEmpty);
     });
     expect(tester.takeException(), isNull);

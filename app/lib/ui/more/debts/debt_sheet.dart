@@ -37,6 +37,100 @@ Future<void> showAddDebtSheet(
   DebtSheet(store: store, personId: personId, kind: kind),
 );
 
+/// A selected debt person, including a not-yet-saved contact/name.
+class DebtPersonSelection {
+  const DebtPersonSelection({this.id, required this.name, this.phone});
+  factory DebtPersonSelection.existing(DebtPerson person) =>
+      DebtPersonSelection(
+        id: person.id,
+        name: person.name,
+        phone: person.phone,
+      );
+  final int? id;
+  final String name;
+  final String? phone;
+}
+
+/// Reuse the debt flow's existing name/phone matching for other entry points
+/// (such as Split bill) so contacts are not duplicated.
+DebtPersonSelection debtSelectionForContact(
+  List<PersonDebts> people,
+  PickedContact contact,
+) {
+  String tail(String? phone) {
+    final digits = (phone ?? '').replaceAll(RegExp(r'\D'), '');
+    return digits.length > 10 ? digits.substring(digits.length - 10) : digits;
+  }
+
+  final phone = tail(contact.phone);
+  for (final debts in people) {
+    final person = debts.person;
+    if (person.name.toLowerCase() == contact.name.toLowerCase() ||
+        (phone.isNotEmpty && tail(person.phone) == phone)) {
+      return DebtPersonSelection.existing(person);
+    }
+  }
+  return DebtPersonSelection(name: contact.name, phone: contact.phone);
+}
+
+/// The very same person page used in normal debt entry, exposed as a picker
+/// so a calculator can assign a person without creating an entry yet.
+Future<DebtPersonSelection?> showDebtPersonPickerSheet(
+  BuildContext context, {
+  required DebtStore store,
+  required String title,
+  required String question,
+  DebtPersonSelection? selected,
+}) => showAdaptiveSheet<DebtPersonSelection>(
+  context,
+  dismissible: false,
+  builder: (sheetContext) {
+    void close() => Navigator.pop(sheetContext);
+    void choose(DebtPersonSelection selection) =>
+        Navigator.pop(sheetContext, selection);
+    void chooseContact(PickedContact contact) =>
+        choose(debtSelectionForContact(store.people, contact));
+    return _PersonPage(
+      title: title,
+      question: question,
+      people: store.people,
+      selectedId: selected?.id,
+      newPerson: selected != null && selected.id == null
+          ? PickedContact(selected.name, selected.phone)
+          : null,
+      onBack: close,
+      onCancel: close,
+      onSelected: (id) {
+        final person = store.personById(id)?.person;
+        if (person != null) choose(DebtPersonSelection.existing(person));
+      },
+      onSelectNew: () {
+        if (selected != null) choose(selected);
+      },
+      onPickContact: () async {
+        try {
+          final contact = await const PeoplePlatform().pickContact();
+          if (sheetContext.mounted && contact != null) chooseContact(contact);
+        } catch (_) {
+          if (sheetContext.mounted)
+            showAppToast(sheetContext, 'Could not open your contacts.');
+        }
+      },
+      onNewPerson: () async {
+        final name = await showTextEntryAlert(
+          sheetContext,
+          title: 'New person',
+          hintText: 'Who is it?',
+          maxLength: 40,
+        );
+        if (sheetContext.mounted && name != null && name.isNotEmpty) {
+          chooseContact(PickedContact(name, null));
+        }
+      },
+    );
+  },
+);
+
 /// Recording [personId] paying you back, or you paying them, whichever way
 /// the debt runs: how much (all of it, to start with) → confirm.
 Future<void> showDebtPaymentSheet(
@@ -322,19 +416,10 @@ class _DebtSheetState extends State<DebtSheet> {
   /// Someone typed in or picked from contacts — the person already on the
   /// list when the name or phone number matches, rather than a duplicate.
   void _selectContact(PickedContact contact) {
-    String tail(String? phone) {
-      final digits = (phone ?? '').replaceAll(RegExp(r'\D'), '');
-      return digits.length > 10 ? digits.substring(digits.length - 10) : digits;
-    }
-
-    final phone = tail(contact.phone);
-    for (final debts in widget.store.people) {
-      final person = debts.person;
-      if (person.name.toLowerCase() == contact.name.toLowerCase() ||
-          (phone.isNotEmpty && tail(person.phone) == phone)) {
-        _selectPerson(person.id);
-        return;
-      }
+    final selected = debtSelectionForContact(widget.store.people, contact);
+    if (selected.id case final int id) {
+      _selectPerson(id);
+      return;
     }
     _newPerson = contact;
     _personId = null;
