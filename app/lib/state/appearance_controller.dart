@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data/aurora_wallpaper.dart';
+import '../data/backup/wallpaper_sync_local.dart';
 import '../ui/theme/app_theme.dart';
 import 'pro_controller.dart';
 
@@ -62,6 +63,8 @@ class AppearanceController extends ValueNotifier<ThemeMode> {
   /// A picture shown behind the Aurora style instead of its glow, and how
   /// much it is dimmed (0 to 1) so text stays easy to read.
   String? wallpaperPath;
+  Future<String?> Function()? wallpaperSyncOwner;
+  VoidCallback? onWallpaperSelected;
   double wallpaperDim = defaultWallpaperDim;
   static const defaultWallpaperDim = .45;
 
@@ -170,9 +173,11 @@ class AppearanceController extends ValueNotifier<ThemeMode> {
   }) async {
     await prefs.setBool(_previewWallpaperKey, sample && path != null);
     if (path == null) {
-      await prefs.remove('aurora_wallpaper');
+      if (!await prefs.remove('aurora_wallpaper'))
+        throw StateError('Could not save wallpaper preference.');
     } else {
-      await prefs.setString('aurora_wallpaper', path);
+      if (!await prefs.setString('aurora_wallpaper', path))
+        throw StateError('Could not save wallpaper preference.');
     }
   }
 
@@ -316,7 +321,11 @@ class AppearanceController extends ValueNotifier<ThemeMode> {
   }
 
   /// Shows [path] behind the Aurora style, or the glow again when null.
-  Future<void> setWallpaper(String? path, {bool preview = false}) async {
+  Future<void> setWallpaper(
+    String? path, {
+    bool preview = false,
+    bool syncOrigin = false,
+  }) async {
     _revision++;
     wallpaperPath = path;
     if (preview && path != null) {
@@ -330,6 +339,16 @@ class AppearanceController extends ValueNotifier<ThemeMode> {
     final sample = _savingPreview;
     final prefs = await SharedPreferences.getInstance();
     await _persistWallpaper(prefs, path, sample: sample);
+    if (!syncOrigin) {
+      String? owner;
+      try {
+        owner = await wallpaperSyncOwner?.call();
+      } catch (_) {
+        owner = 'unverified';
+      }
+      await WallpaperSyncLocal.select(prefs, path, owner);
+      onWallpaperSelected?.call();
+    }
   }
 
   Future<void> setWallpaperDim(double dim) async {

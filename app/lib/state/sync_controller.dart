@@ -2,6 +2,13 @@ import '../data/platform_info.dart';
 
 import 'dart:async';
 import 'dart:typed_data';
+
+import 'package:crypto/crypto.dart' show md5;
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../data/aurora_wallpaper.dart';
+import '../data/backup/wallpaper_sync_local.dart';
+import 'appearance_controller.dart';
 import '../data/backup/sync_scope.dart';
 
 import 'package:cached_network_image/cached_network_image.dart';
@@ -21,13 +28,34 @@ import '../data/backup/sync_restore.dart';
 import 'pro_controller.dart';
 
 class SyncController extends ChangeNotifier with WidgetsBindingObserver {
-  SyncController(this.repository, {SyncEngine? engine})
+  SyncController(this.repository, {SyncEngine? engine, this.appearance})
     : engine =
           engine ??
           SyncEngine(
             repository,
             progress: isAndroidPlatform ? SyncNotifications() : null,
-          );
+          ) {
+    appearance?.wallpaperSyncOwner = _selectionOwner;
+    appearance?.onWallpaperSelected = () {
+      _wallpaperNext = null;
+      changedLocally();
+    };
+  }
+  final AppearanceController? appearance;
+  DateTime? _wallpaperNext;
+  String? _wallpaperEmail;
+  String? wallpaperSyncError;
+  Future<String?> _selectionOwner() async {
+    final email = status?.email;
+    if (status?.enabled != true || email == null) return null;
+    final subject = await repository.subject();
+    return subject != null &&
+            status?.email == email &&
+            status?.accountChangePending != true
+        ? syncOwner(subject)
+        : 'unverified';
+  }
+
   final SyncRepository repository;
   final SyncEngine engine;
   final _authorization = DriveAuthorization();
@@ -308,6 +336,7 @@ class SyncController extends ChangeNotifier with WidgetsBindingObserver {
         return;
       }
       await _pull(force: force, full: full || status?.lastSynced == null);
+      await _autoWallpaper(force: force);
     } catch (_) {
       actionError = 'Sync will retry. Your changes are saved on this device.';
       _notify();
@@ -943,37 +972,235 @@ class SyncController extends ChangeNotifier with WidgetsBindingObserver {
 
   bool get wallpaperBackupAvailable {
     final current = status;
-    return current?.enabled == true && current?.email != null &&
-        !needsAuthorization && !offline && !uploadsHeld &&
-        current?.accountChangePending != true && current?.encryption == null &&
-        current?.peerEncryption == null && !changingEncryption && !connecting &&
-        !restoring && !managingData;
+    return current?.enabled == true &&
+        current?.email != null &&
+        !needsAuthorization &&
+        !offline &&
+        !uploadsHeld &&
+        current?.accountChangePending != true &&
+        current?.encryption == null &&
+        current?.peerEncryption == null &&
+        !changingEncryption &&
+        !connecting &&
+        !restoring &&
+        !managingData &&
+        pinRequired == null;
   }
 
-  Future<T> _wallpaperDrive<T>(Future<T> Function(DriveClient,String,String) action) async {
-    if (!wallpaperBackupAvailable) throw StateError('Connect Drive and use unencrypted backup before managing wallpaper.');
+  Future<T> _wallpaperDrive<T>(
+    Future<T> Function(DriveClient, String, String) action,
+  ) async {
+    if (!wallpaperBackupAvailable)
+      throw StateError(
+        'Connect Drive and use unencrypted backup before managing wallpaper.',
+      );
     final email = status!.email!;
     final token = await _authorization.token(email: email);
     final client = DriveClient(token);
     try {
       final account = await client.account();
       final subject = account['sub'];
-      if (subject is! String || account['email'] != email ||
-          account['email_verified'] != true || !await repository.matchesSubject(subject) ||
-          status?.email != email || !wallpaperBackupAvailable) {
+      if (subject is! String ||
+          account['email'] != email ||
+          account['email_verified'] != true ||
+          !await repository.matchesSubject(subject) ||
+          status?.email != email ||
+          !wallpaperBackupAvailable) {
         throw StateError('Google account changed. Try again.');
       }
-      final result = await action(client,syncOwner(subject),kIsWeb ? 'web' : 'mobile');
-      if (status?.email != email || !wallpaperBackupAvailable ||
-          !await repository.matchesSubject(subject)) throw StateError('Google account changed. Try again.');
+      final result = await action(
+        client,
+        syncOwner(subject),
+        kIsWeb ? 'web' : 'mobile',
+      );
+      if (status?.email != email ||
+          !wallpaperBackupAvailable ||
+          !await repository.matchesSubject(subject))
+        throw StateError('Google account changed. Try again.');
       return result;
-    } finally { client.close(); }
+    } finally {
+      client.close();
+    }
+  }
+
+  Future<void> _autoWallpaper({required bool force}) async {
+    final controller = appearance;
+    if (controller == null ||
+        !wallpaperBackupAvailable ||
+        !_foreground ||
+        !ProController.instance.featuresUnlocked ||
+        controller.previewEnd(PreviewLook.wallpaper) != null)
+      return;
+    final now = DateTime.now();
+    if (_wallpaperEmail != status?.email) {
+      _wallpaperEmail = status?.email;
+      _wallpaperNext = null;
+    }
+    if (_wallpaperNext != null && now.isBefore(_wallpaperNext!)) return;
+    _wallpaperNext = now.add(const Duration(minutes: 1));
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final savedPreference = prefs.getString('aurora_wallpaper');
+      final saved =
+          savedPreference != null &&
+              AuroraWallpaper.exists(savedPreference, prefs)
+          ? savedPreference
+          : null;
+      final choice = WallpaperSyncLocal.read(prefs);
+      final subject = await repository.subject();
+      if (subject == null) return;
+      final owner = syncOwner(subject);
+      final action = WallpaperSyncLocal.action(prefs, choice, saved, owner);
+      if (action == WallpaperSyncAction.none) return;
+      if (action == WallpaperSyncAction.suppress) {
+        if (choice?.owner == null && choice != null)
+          await WallpaperSyncLocal.replace(
+            prefs,
+            choice,
+            choice.linked(owner, pending: false),
+          );
+        await WallpaperSyncLocal.setSuppressed(prefs, owner, true);
+        return;
+      }
+      // The Drive wrapper re-verifies OAuth identity, not just local metadata.
+      await _wallpaperDrive((client, verified, slot) async {
+        if (verified != owner ||
+            !WallpaperSyncLocal.same(prefs, choice) ||
+            prefs.getString('aurora_wallpaper') != savedPreference)
+          return;
+        if (action == WallpaperSyncAction.upload) {
+          final current = choice!;
+          final linked = current.linked(owner, pending: true);
+          if (!await WallpaperSyncLocal.replace(prefs, current, linked)) return;
+          final bytes = await AuroraWallpaper.normalize(
+            await AuroraWallpaper.readBytes(saved!),
+          );
+          final digest = md5.convert(bytes).toString();
+          if (!WallpaperSyncLocal.same(prefs, linked) ||
+              prefs.getString('aurora_wallpaper') != savedPreference)
+            return;
+          final remote = await client.latestWallpaper(owner, slot);
+          if (!WallpaperSyncLocal.same(prefs, linked) ||
+              prefs.getString('aurora_wallpaper') != savedPreference ||
+              !wallpaperBackupAvailable ||
+              controller.previewEnd(PreviewLook.wallpaper) != null ||
+              await repository.subject() != subject)
+            return;
+          if (remote?.digest != digest)
+            await client.uploadWallpaper(owner, slot, bytes);
+          await WallpaperSyncLocal.replace(
+            prefs,
+            linked,
+            linked.linked(owner, pending: false, digest: digest),
+          );
+          if (WallpaperSyncLocal.same(prefs, linked))
+            await WallpaperSyncLocal.setSuppressed(prefs, owner, false);
+        } else {
+          final remote = await client.latestWallpaper(owner, slot);
+          if (remote == null ||
+              (saved != null && remote.digest == choice?.digest))
+            return;
+          final bytes = await client.downloadWallpaper(remote);
+          if (!WallpaperSyncLocal.same(prefs, choice) ||
+              prefs.getString('aurora_wallpaper') != savedPreference ||
+              !wallpaperBackupAvailable ||
+              controller.previewEnd(PreviewLook.wallpaper) != null ||
+              await repository.subject() != subject)
+            return;
+          final path = await AuroraWallpaper.saveBytes(bytes);
+          if (!WallpaperSyncLocal.same(prefs, choice) ||
+              prefs.getString('aurora_wallpaper') != savedPreference ||
+              !wallpaperBackupAvailable ||
+              controller.previewEnd(PreviewLook.wallpaper) != null ||
+              await repository.subject() != subject) {
+            await AuroraWallpaper.delete(path);
+            return;
+          }
+          await controller.setWallpaper(path, syncOrigin: true);
+          if (!WallpaperSyncLocal.same(prefs, choice) ||
+              !wallpaperBackupAvailable ||
+              await repository.subject() != subject) {
+            // Account/selection changed during preference commit. Do not
+            // retain a restored photo for an unrelated current account.
+            if (prefs.getString('aurora_wallpaper') == path &&
+                WallpaperSyncLocal.same(prefs, choice)) {
+              await controller.setWallpaper(saved, syncOrigin: true);
+              await AuroraWallpaper.delete(path);
+            }
+            return;
+          }
+          await WallpaperSyncLocal.select(prefs, path, owner);
+          final committed = WallpaperSyncLocal.read(prefs);
+          if (committed?.path == path)
+            await WallpaperSyncLocal.replace(
+              prefs,
+              committed,
+              committed!.linked(owner, pending: false, digest: remote.digest),
+            );
+          if (prefs.getString('aurora_wallpaper') == path &&
+              WallpaperSyncLocal.read(prefs)?.path == path)
+            await AuroraWallpaper.tidy(keep: path);
+        }
+      });
+      if (wallpaperSyncError != null) {
+        wallpaperSyncError = null;
+        _notify();
+      }
+    } catch (_) {
+      if (wallpaperSyncError == null) {
+        wallpaperSyncError =
+            'Wallpaper sync will retry. Local wallpaper is kept.';
+        _notify();
+      }
+    }
   }
 
   Future<void> backupWallpaper(Uint8List png) =>
-      _wallpaperDrive((client,owner,slot) => client.uploadWallpaper(owner,slot,png));
-  Future<Uint8List?> restoreWallpaper() =>
-      _wallpaperDrive((client,owner,slot) => client.restoreWallpaper(owner,slot));
+      _wallpaperDrive((client, owner, slot) async {
+        final prefs = await SharedPreferences.getInstance();
+        final path = prefs.getString('aurora_wallpaper');
+        await client.uploadWallpaper(owner, slot, png);
+        if (path != null && prefs.getString('aurora_wallpaper') == path) {
+          final choice = await WallpaperSyncLocal.select(prefs, path, owner);
+          await WallpaperSyncLocal.replace(
+            prefs,
+            choice,
+            choice.linked(
+              owner,
+              pending: false,
+              digest: md5.convert(png).toString(),
+            ),
+          );
+        }
+      });
+  Future<Uint8List?> restoreWallpaper() => _wallpaperDrive(
+    (client, owner, slot) => client.restoreWallpaper(owner, slot),
+  );
+
+  Future<void> markWallpaperRestored(
+    String path,
+    Uint8List original, {
+    String? expectedEmail,
+  }) async {
+    if (status?.email != expectedEmail) return;
+    final owner = await _selectionOwner();
+    final prefs = await SharedPreferences.getInstance();
+    if (status?.email != expectedEmail) return;
+    if (owner == null ||
+        owner == 'unverified' ||
+        prefs.getString('aurora_wallpaper') != path)
+      return;
+    final choice = await WallpaperSyncLocal.select(prefs, path, owner);
+    await WallpaperSyncLocal.replace(
+      prefs,
+      choice,
+      choice.linked(
+        owner,
+        pending: false,
+        digest: md5.convert(original).toString(),
+      ),
+    );
+  }
 
   String describeError(Object error, String fallback) => switch (error) {
     DriveSyncException(:final message) => message,

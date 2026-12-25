@@ -106,7 +106,8 @@ class _SimpleMoneyAppState extends State<SimpleMoneyApp>
       );
   late final SyncController? _sync = _database == null
       ? null
-      : (SyncController(SyncRepository(_database))..onRestored = _reloadLedger);
+      : (SyncController(SyncRepository(_database), appearance: _themeMode)
+          ..onRestored = _reloadLedger);
   late final AppDatabase? _database = widget.accountStore == null
       ? AppDatabase()
       : null;

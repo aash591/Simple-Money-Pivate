@@ -131,7 +131,8 @@ class _AuroraBackgroundPickerState extends State<AuroraBackgroundPicker> {
       await AuroraWallpaper.delete(path);
       return;
     }
-    await settings.setWallpaper(path);
+    await settings.setWallpaper(path, syncOrigin: true);
+    await sync.markWallpaperRestored(path, bytes, expectedEmail: email);
     await AuroraWallpaper.tidy(keep: path);
   });
 
@@ -161,7 +162,7 @@ class _AuroraBackgroundPickerState extends State<AuroraBackgroundPicker> {
               ),
               const SizedBox(height: 4),
               Text(
-                'Choose your own background or keep the Aurora glow.',
+                'Choose a local photo or keep the Aurora glow. Photos sync separately to Google Drive when linked and unencrypted.',
                 style: theme.textTheme.bodySmall,
               ),
             ],
@@ -253,10 +254,12 @@ class _AuroraBackgroundPickerState extends State<AuroraBackgroundPicker> {
             ProController.instance.featuresUnlocked) ...[
           const SizedBox(height: 12),
           Text(
-            'Private Drive wallpaper backup - $platform only. Dimming stays local.',
+            'Wallpaper saves locally and syncs to the linked Google Drive ($platform only). Dimming stays local.',
             style: theme.textTheme.bodySmall,
           ),
-          if (!sync!.wallpaperBackupAvailable)
+          if (sync!.wallpaperSyncError != null)
+            Text(sync.wallpaperSyncError!, style: theme.textTheme.bodySmall),
+          if (!sync.wallpaperBackupAvailable)
             Text(
               'Wallpaper backup is unavailable while Drive is offline, reconnecting or encrypted.',
               style: theme.textTheme.bodySmall,

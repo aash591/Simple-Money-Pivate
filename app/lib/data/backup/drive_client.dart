@@ -450,7 +450,10 @@ class DriveClient
     }
   }
 
-  Future<Uint8List?> restoreWallpaper(String owner, String slot) async {
+  Future<({String id, int size, String digest})?> latestWallpaper(
+    String owner,
+    String slot,
+  ) async {
     if (!validSyncOwner(owner) || !const {'web', 'mobile'}.contains(slot)) {
       throw ArgumentError('Invalid wallpaper slot');
     }
@@ -463,7 +466,8 @@ class DriveClient
                 'q':
                     "appProperties has { key='format' and value='$wallpaperFormat' } and appProperties has { key='owner' and value='$owner' } and appProperties has { key='slot' and value='$slot' } and trashed = false",
                 'orderBy': 'createdTime desc',
-                'fields': 'incompleteSearch,files(id,size,appProperties)',
+                'fields':
+                    'incompleteSearch,files(id,size,md5Checksum,appProperties)',
                 'pageSize': '1',
               }),
               headers: _headers,
@@ -488,10 +492,27 @@ class DriveClient
         properties['slot'] != slot) {
       throw const DriveSyncException('Invalid wallpaper backup.');
     }
-    final bytes = await download(file['id'] as String);
-    if (bytes.length != size)
-      throw const DriveSyncException('Incomplete wallpaper backup.');
+    final checksum = file['md5Checksum'];
+    if (checksum is! String || !RegExp(r'^[a-f0-9]{32}$').hasMatch(checksum)) {
+      throw const DriveSyncException('Invalid wallpaper checksum.');
+    }
+    return (id: file['id'] as String, size: size, digest: checksum);
+  }
+
+  Future<Uint8List> downloadWallpaper(
+    ({String id, int size, String digest}) file,
+  ) async {
+    final bytes = await download(file.id);
+    if (bytes.length != file.size ||
+        md5.convert(bytes).toString() != file.digest) {
+      throw const DriveSyncException('Wallpaper backup could not be verified.');
+    }
     return bytes;
+  }
+
+  Future<Uint8List?> restoreWallpaper(String owner, String slot) async {
+    final file = await latestWallpaper(owner, slot);
+    return file == null ? null : downloadWallpaper(file);
   }
 
   @override
