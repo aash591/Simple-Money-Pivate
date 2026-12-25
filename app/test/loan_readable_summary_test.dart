@@ -1,5 +1,6 @@
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:simple_money/data/db/app_database.dart';
 import 'package:simple_money/data/repositories/account_repository.dart';
@@ -185,18 +186,15 @@ void main() {
         lessThan(tester.getTopLeft(find.text('Outstanding today')).dy),
       );
       expect(
-        tester.getTopLeft(find.text('Known total repayable (est.)')).dy,
+        tester.getTopLeft(find.text('Known repayable')).dy,
         lessThan(tester.getTopLeft(find.text('Interest & fees')).dy),
       );
       expect(find.text('Total outstanding (est.)'), findsOneWidget);
       expect(find.text('Opening balance'), findsOneWidget);
       expect(find.text('Scheduled total'), findsOneWidget);
       expect(find.text('Known loan cost (est.)'), findsOneWidget);
-      expect(find.text('Known total repayable (est.)'), findsOneWidget);
-      expect(
-        find.text('Earlier interest or fees may be missing'),
-        findsOneWidget,
-      );
+      expect(find.text('Known repayable'), findsOneWidget);
+      expect(find.text('Est. \u00b7 Based on recorded data'), findsOneWidget);
       expect(
         find.text(
           loanMoney(
@@ -418,6 +416,37 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('Not projected'), findsWidgets);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    'Repayable label fits one line on a 320dp phone using the app font',
+    (tester) async {
+      await tester.runAsync(() async {
+        await (FontLoader(
+          'Manrope',
+        )..addFont(rootBundle.load('assets/fonts/Manrope.ttf'))).load();
+      });
+      tester.view
+        ..physicalSize = const Size(320, 2200)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: appTheme(Brightness.dark, style: AppStyle.aurora),
+          home: LoanDetailScreen(store: loans, id: interest.id),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final label = find.text('Known repayable');
+      expect(label, findsOneWidget);
+      expect(
+        tester.getSize(label).height,
+        closeTo(tester.getSize(find.text('Start date')).height, 0.1),
+      );
+      expect(find.text('Est. \u00b7 Based on recorded data'), findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     },

@@ -365,8 +365,14 @@ class _LoanDetailScreenState extends State<LoanDetailScreen>
         knownZeroInterest || loan.closed || schedule.isNotEmpty;
     final repayablePartial = earlierCostsMayBeMissing;
     final repayableEstimated = !loan.closed && !knownZeroInterest;
-    final repayableLabel =
-        '${repayablePartial && repayableKnown ? 'Known total' : 'Total'} repayable${repayableEstimated && repayableKnown ? ' (est.)' : ''}';
+    final repayableLabel = repayablePartial && repayableKnown
+        ? 'Known repayable'
+        : 'Total repayable';
+    final repayableCaption = !repayableKnown
+        ? 'Interest and fees cannot be fully estimated'
+        : repayablePartial
+        ? '${repayableEstimated ? 'Est. \u00b7 ' : ''}Based on recorded data'
+        : '${repayableEstimated ? 'Est. \u00b7 ' : ''}Principal, interest and fees';
     final costFacts = <DetailFact>[];
     if (knownZeroInterest) {
       costFacts.add(
@@ -407,7 +413,7 @@ class _LoanDetailScreenState extends State<LoanDetailScreen>
             money(loan.totalCost),
             emphasized: true,
             caption: earlierCostsMayBeMissing
-                ? 'Earlier costs may not be recorded'
+                ? 'Based on recorded data'
                 : '$caption only',
           ),
         );
@@ -420,7 +426,7 @@ class _LoanDetailScreenState extends State<LoanDetailScreen>
             quiet: !costKnown,
             caption: costKnown
                 ? (earlierCostsMayBeMissing
-                      ? 'Earlier costs may not be recorded'
+                      ? 'Based on recorded data'
                       : 'Interest and fees only')
                 : 'Remaining interest cannot be estimated',
           ),
@@ -471,11 +477,7 @@ class _LoanDetailScreenState extends State<LoanDetailScreen>
               : 'Not projected',
           emphasized: repayableKnown,
           quiet: !repayableKnown,
-          caption: !repayableKnown
-              ? 'Interest and fees cannot be fully estimated'
-              : repayablePartial
-              ? 'Earlier interest or fees may be missing'
-              : 'Principal, interest and fees',
+          caption: repayableCaption,
         ),
         if (loan.closed && t.mode.amortises)
           DetailFact('Last monthly EMI', money(loan.emi)),
