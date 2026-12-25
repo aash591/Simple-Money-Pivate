@@ -1,7 +1,6 @@
 import '../../data/platform_info.dart';
 
 import 'dart:async';
-import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
@@ -9,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
 import '../../data/device_performance.dart';
+import '../../data/aurora_wallpaper.dart';
 import '../../state/appearance_controller.dart' show AppearanceScope;
 import '../theme/app_theme.dart'
     show AppChrome, auroraDarkPage, usesGlass, usesAurora;
@@ -376,7 +376,7 @@ class _WallpaperBackdrop extends StatelessWidget {
           child: Image(
             // Decoded near screen size, not at the photo's full resolution.
             image: ResizeImage(
-              FileImage(File(path)),
+              AuroraWallpaper.wallpaperImage(path),
               width: (size.width * pixels).round(),
               allowUpscaling: false,
             ),

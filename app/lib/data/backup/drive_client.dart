@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
+import 'package:crypto/crypto.dart' show md5;
 import 'package:intl/intl.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 
@@ -350,6 +351,147 @@ class DriveClient
     return http.Response.fromStream(
       await _client.send(request).timeout(const Duration(seconds: 90)),
     ).timeout(const Duration(seconds: 90));
+  }
+
+  static const wallpaperFormat = 'simple-money-wallpaper-v1';
+
+  Future<void> uploadWallpaper(String owner, String slot, Uint8List png) async {
+    if (!validSyncOwner(owner) ||
+        !const {'web', 'mobile'}.contains(slot) ||
+        png.isEmpty ||
+        png.length > 1500000)
+      throw ArgumentError('Invalid wallpaper');
+    final boundary = 'wallpaper-${DateTime.now().microsecondsSinceEpoch}';
+    final metadata = jsonEncode({
+      'name': 'simple-money-wallpaper-$slot.png',
+      'parents': ['appDataFolder'],
+      'mimeType': 'image/png',
+      'appProperties': {
+        'format': wallpaperFormat,
+        'owner': owner,
+        'slot': slot,
+      },
+    });
+    final request =
+        http.Request(
+            'POST',
+            Uri.https('www.googleapis.com', '/upload/drive/v3/files', {
+              'uploadType': 'multipart',
+              'fields': 'id,size,md5Checksum,createdTime',
+            }),
+          )
+          ..headers.addAll({
+            ..._headers,
+            'Content-Type': 'multipart/related; boundary=$boundary',
+          })
+          ..bodyBytes = [
+            ...utf8.encode(
+              '--$boundary\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n$metadata\r\n--$boundary\r\nContent-Type: image/png\r\n\r\n',
+            ),
+            ...png,
+            ...utf8.encode('\r\n--$boundary--\r\n'),
+          ];
+    final response = await http.Response.fromStream(
+      await _client.send(request).timeout(const Duration(seconds: 45)),
+    ).timeout(const Duration(seconds: 45));
+    final stored = _json(response);
+    if (stored['id'] is! String ||
+        int.tryParse('${stored['size']}') != png.length ||
+        stored['md5Checksum'] != md5.convert(png).toString()) {
+      throw const DriveSyncException('Wallpaper backup could not be verified.');
+    }
+    // Retain the latest three verified-slot files. Never delete the newly
+    // uploaded file or any file created after it (concurrent other device).
+    final created = DateTime.tryParse('${stored['createdTime']}');
+    if (created != null) {
+      try {
+        final data = _json(
+          await _authorized(
+            () => _client
+                .get(
+                  Uri.https('www.googleapis.com', '/drive/v3/files', {
+                    'spaces': 'appDataFolder',
+                    'q':
+                        "appProperties has { key='format' and value='$wallpaperFormat' } and appProperties has { key='owner' and value='$owner' } and appProperties has { key='slot' and value='$slot' } and trashed = false",
+                    'orderBy': 'createdTime desc',
+                    'fields':
+                        'incompleteSearch,files(id,createdTime,appProperties)',
+                    'pageSize': '100',
+                  }),
+                  headers: _headers,
+                )
+                .timeout(const Duration(seconds: 30)),
+          ),
+        );
+        final files = data['files'] as List? ?? const [];
+        // A truncated/incomplete list is never sufficient for deletion.
+        if (data['incompleteSearch'] != true &&
+            files.any((f) => f is Map && f['id'] == stored['id'])) {
+          for (final candidate in files.skip(3)) {
+            if (candidate is! Map) continue;
+            final id = candidate['id'];
+            final date = DateTime.tryParse('${candidate['createdTime']}');
+            final props = candidate['appProperties'];
+            if (id is String &&
+                id != stored['id'] &&
+                date != null &&
+                date.isBefore(created) &&
+                props is Map &&
+                props['format'] == wallpaperFormat &&
+                props['owner'] == owner &&
+                props['slot'] == slot) {
+              await deleteFile(id);
+            }
+          }
+        }
+      } catch (_) {
+        /* Backup succeeded; retention can retry next time. */
+      }
+    }
+  }
+
+  Future<Uint8List?> restoreWallpaper(String owner, String slot) async {
+    if (!validSyncOwner(owner) || !const {'web', 'mobile'}.contains(slot)) {
+      throw ArgumentError('Invalid wallpaper slot');
+    }
+    final data = _json(
+      await _authorized(
+        () => _client
+            .get(
+              Uri.https('www.googleapis.com', '/drive/v3/files', {
+                'spaces': 'appDataFolder',
+                'q':
+                    "appProperties has { key='format' and value='$wallpaperFormat' } and appProperties has { key='owner' and value='$owner' } and appProperties has { key='slot' and value='$slot' } and trashed = false",
+                'orderBy': 'createdTime desc',
+                'fields': 'incompleteSearch,files(id,size,appProperties)',
+                'pageSize': '1',
+              }),
+              headers: _headers,
+            )
+            .timeout(const Duration(seconds: 30)),
+      ),
+    );
+    if (data['incompleteSearch'] == true)
+      throw const DriveSyncException('Wallpaper search incomplete.');
+    final files = data['files'] as List? ?? const [];
+    if (files.isEmpty) return null;
+    final file = files.first as Map;
+    final properties = file['appProperties'];
+    final size = int.tryParse('${file['size']}');
+    if (file['id'] is! String ||
+        size == null ||
+        size <= 0 ||
+        size > 1500000 ||
+        properties is! Map ||
+        properties['format'] != wallpaperFormat ||
+        properties['owner'] != owner ||
+        properties['slot'] != slot) {
+      throw const DriveSyncException('Invalid wallpaper backup.');
+    }
+    final bytes = await download(file['id'] as String);
+    if (bytes.length != size)
+      throw const DriveSyncException('Incomplete wallpaper backup.');
+    return bytes;
   }
 
   @override

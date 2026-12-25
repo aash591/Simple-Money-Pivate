@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -48,7 +47,7 @@ class AppearanceController extends ValueNotifier<ThemeMode> {
     _lastUnlocked = unlocked;
     unawaited(() async {
       // Convert a one-hour look sample to the selected, saved look if the
-      // account-linked preview or paid plan arrives while trying it.
+      // local preview or paid plan arrives while trying it.
       await expirePreviews();
       if (!_disposed) await restore();
     }());
@@ -182,7 +181,9 @@ class AppearanceController extends ValueNotifier<ThemeMode> {
         !ProController.instance.featuresUnlocked)
       return null;
     final wallpaper = prefs.getString('aurora_wallpaper');
-    return wallpaper != null && File(wallpaper).existsSync() ? wallpaper : null;
+    return wallpaper != null && AuroraWallpaper.exists(wallpaper, prefs)
+        ? wallpaper
+        : null;
   }
 
   void _startPreview(PreviewLook look) {

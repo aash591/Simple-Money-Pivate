@@ -1,11 +1,10 @@
-import 'dart:io';
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../data/aurora_wallpaper.dart';
 import '../../state/appearance_controller.dart';
 import '../../state/pro_controller.dart';
+import '../../state/sync_controller.dart';
 import 'app_toggle.dart';
 import 'common.dart';
 import 'menu_list.dart';
@@ -42,9 +41,14 @@ class _AuroraBackgroundPickerState extends State<AuroraBackgroundPicker> {
     });
     try {
       await action();
-    } catch (_) {
-      if (mounted)
-        setState(() => _error = 'Could not change the wallpaper. Try again.');
+    } catch (error) {
+      if (mounted) {
+        setState(
+          () => _error = error is StateError
+              ? error.message
+              : 'Could not change the wallpaper. Try again.',
+        );
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -55,7 +59,7 @@ class _AuroraBackgroundPickerState extends State<AuroraBackgroundPicker> {
     if (path == null) return;
     if (!mounted) {
       try {
-        await File(path).delete();
+        await AuroraWallpaper.delete(path);
       } catch (_) {}
       return;
     }
@@ -71,11 +75,73 @@ class _AuroraBackgroundPickerState extends State<AuroraBackgroundPicker> {
     await AuroraWallpaper.tidy();
   });
 
+  Future<void> _backup(SyncController sync) => _change(() async {
+    final email = sync.status?.email;
+    final path = settings.wallpaperPath;
+    if (path == null || !ProController.instance.featuresUnlocked) return;
+    final bytes = await AuroraWallpaper.normalize(
+      await AuroraWallpaper.readBytes(path),
+    );
+    if (sync.status?.email != email || !sync.wallpaperBackupAvailable) {
+      throw StateError("Google account changed. Try again.");
+    }
+    await sync.backupWallpaper(bytes);
+    if (mounted)
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Wallpaper backed up separately to Drive.'),
+        ),
+      );
+  });
+
+  Future<void> _restore(SyncController sync) => _change(() async {
+    final email = sync.status?.email;
+    if (settings.wallpaperPath != null) {
+      final confirm = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Replace local wallpaper?'),
+          content: const Text(
+            'Restore the wallpaper saved for this platform in the linked Google account.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancel'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Restore'),
+            ),
+          ],
+        ),
+      );
+      if (confirm != true) return;
+    }
+    if (sync.status?.email != email)
+      throw StateError("Google account changed. Try again.");
+    final bytes = await sync.restoreWallpaper();
+    if (bytes == null)
+      throw StateError('No wallpaper backup for this platform.');
+    if (!mounted || !ProController.instance.featuresUnlocked) return;
+    final path = await AuroraWallpaper.saveBytes(bytes);
+    if (!mounted ||
+        !sync.wallpaperBackupAvailable ||
+        sync.status?.email != email) {
+      await AuroraWallpaper.delete(path);
+      return;
+    }
+    await settings.setWallpaper(path);
+    await AuroraWallpaper.tidy(keep: path);
+  });
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final picture = settings.wallpaperPath;
+    final sync = SyncScope.maybeOf(context);
+    final platform = kIsWeb ? 'web' : 'mobile';
     final paidBadge =
         !ProController.instance.isPro && ProController.enforceLimits;
     Widget check(bool on) => Icon(
@@ -95,9 +161,7 @@ class _AuroraBackgroundPickerState extends State<AuroraBackgroundPicker> {
               ),
               const SizedBox(height: 4),
               Text(
-                kIsWeb
-                    ? 'Use Aurora glow. Custom photos can be selected in the app.'
-                    : 'Choose your own background or keep the Aurora glow.',
+                'Choose your own background or keep the Aurora glow.',
                 style: theme.textTheme.bodySmall,
               ),
             ],
@@ -117,40 +181,39 @@ class _AuroraBackgroundPickerState extends State<AuroraBackgroundPicker> {
                 trailing: check(picture == null),
               ),
             ),
-            if (!kIsWeb)
-              Semantics(
-                selected: picture != null,
-                button: true,
-                child: MenuRow(
-                  key: const Key('aurora-photo'),
-                  icon: Icons.wallpaper_outlined,
-                  title: picture == null
-                      ? 'Choose a picture'
-                      : 'Change picture',
-                  subtitle: 'Pick a wallpaper or any photo',
-                  proBadge: paidBadge,
-                  onTap: _busy ? null : _choose,
-                  trailing: _busy
-                      ? const SizedBox.square(
-                          dimension: 20,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : picture == null
-                      ? check(false)
-                      : ClipRRect(
-                          borderRadius: BorderRadius.circular(8),
-                          child: Image.file(
-                            File(picture),
-                            width: 36,
-                            height: 36,
-                            fit: BoxFit.cover,
-                            cacheWidth: 108,
-                            errorBuilder: (_, _, _) => check(true),
+            Semantics(
+              selected: picture != null,
+              button: true,
+              child: MenuRow(
+                key: const Key('aurora-photo'),
+                icon: Icons.wallpaper_outlined,
+                title: picture == null ? 'Choose a picture' : 'Change picture',
+                subtitle: 'Pick a wallpaper or any photo',
+                proBadge: paidBadge,
+                onTap: _busy ? null : _choose,
+                trailing: _busy
+                    ? const SizedBox.square(
+                        dimension: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : picture == null
+                    ? check(false)
+                    : ClipRRect(
+                        borderRadius: BorderRadius.circular(8),
+                        child: Image(
+                          image: ResizeImage(
+                            AuroraWallpaper.wallpaperImage(picture),
+                            width: 108,
                           ),
+                          width: 36,
+                          height: 36,
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, _, _) => check(true),
                         ),
-                ),
+                      ),
               ),
-            if (picture != null && !kIsWeb)
+            ),
+            if (picture != null)
               Padding(
                 padding: const EdgeInsets.fromLTRB(18, 12, 18, 12),
                 child: Column(
@@ -186,6 +249,29 @@ class _AuroraBackgroundPickerState extends State<AuroraBackgroundPicker> {
               ),
           ],
         ),
+        if (sync?.status?.enabled == true &&
+            ProController.instance.featuresUnlocked) ...[
+          const SizedBox(height: 12),
+          Text(
+            'Private Drive wallpaper backup - $platform only. Dimming stays local.',
+            style: theme.textTheme.bodySmall,
+          ),
+          if (!sync!.wallpaperBackupAvailable)
+            Text(
+              'Wallpaper backup is unavailable while Drive is offline, reconnecting or encrypted.',
+              style: theme.textTheme.bodySmall,
+            )
+          else ...[
+            TextButton(
+              onPressed: picture == null || _busy ? null : () => _backup(sync),
+              child: const Text('Back up wallpaper to Drive'),
+            ),
+            TextButton(
+              onPressed: _busy ? null : () => _restore(sync),
+              child: const Text('Restore wallpaper from Drive'),
+            ),
+          ],
+        ],
         if (_error != null) ...[
           const SizedBox(height: 8),
           Text(
