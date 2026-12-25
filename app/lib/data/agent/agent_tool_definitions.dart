@@ -306,8 +306,7 @@ extension _AgentToolDefinitions on AgentTools {
           '"Food › Swiggy"). When the bank\'s wording misleads ("Rs 5,000 '
           'credited to your loan a/c" is the user paying the loan), give '
           'loan_id (list_loans) or direction, with same_layout to fix every '
-          'message like it, now and later. For identified Kerala Bank loan recovery, '
-          'give loan_id, account_id and same_layout=true to remember the source/loan pair only; no payment is recorded. Changes nothing until approved.',
+          'message like it, now and later. Changes nothing until approved.',
       readOnly: false,
       inputSchema: AgentTools._items(
         {

@@ -52,47 +52,6 @@ final _reference = RegExp(
   caseSensitive: false,
 );
 final _digit = RegExp(r'\d');
-
-/// Portable rule identifies the transaction and paying suffix. Host metadata
-/// keeps only the separate loan suffix (the balance in this SMS belongs to it,
-/// not to the paying account), and requires confirmation in the finance app.
-const keralaLoanRecoveryRule = 'in.kerala.loan_recovery';
-final _keralaLoanRecovery = RegExp(
-  r'\bA/c\s+no\s+[xX*]*(\d{4,})\s+is\s+credited\s+with\s+[\s\S]+?\s+by\s+Loan\s+Recovery\s+From\s*:\s*[xX*]*(\d{4,})\.\s+Balance\s+is\s*-',
-  caseSensitive: false,
-);
-
-final _keralaRecoveryPhrase = RegExp(
-  r'\bby\s+Loan\s+Recovery\s+From\s*:',
-  caseSensitive: false,
-);
-
-bool isKeralaLoanRecoveryNotice(String body, String? sender) =>
-    normalizeRuleSender(sender ?? '') == 'KELBNK' &&
-    _keralaRecoveryPhrase.hasMatch(body);
-
-Map<String, dynamic>? keralaLoanRecoveryMetadata(String body, String? sender) {
-  if (normalizeRuleSender(sender ?? '') != 'KELBNK') return null;
-  final match = _keralaLoanRecovery.firstMatch(body);
-  if (match == null) return null;
-  String last4(int group) {
-    final digits = match.group(group)!;
-    return digits.substring(digits.length - 4);
-  }
-
-  final destination = last4(1);
-  final source = last4(2);
-  return {
-    'loanRecovery': true,
-    'loanAccountLast4': destination,
-    'loanSourceLast4': source,
-    'loanRecoveryRuleKey': '$keralaLoanRecoveryRule.$destination.$source',
-    'accountLast4': source,
-    'direction': 'debit',
-    'ambiguousAccount': true,
-  };
-}
-
 // "Bank Card" is how some banks (UCO) name the debit card; a bare "card"
 // could be a credit card.
 final _debitCard = RegExp(r'\bdebit\s*card\b', caseSensitive: false);
@@ -150,22 +109,6 @@ bool _isDebitCard(String body) =>
     (_bankCard.hasMatch(body) && !_availableLimit.hasMatch(body));
 
 Map<String, dynamic> _metadata(String body, String? sender) {
-  if (keralaLoanRecoveryMetadata(body, sender) case final recovery?) {
-    return {
-      ...recovery,
-      'isCreditCard': false,
-      'counterparty': 'Loan Recovery',
-    };
-  }
-  if (isKeralaLoanRecoveryNotice(body, sender)) {
-    return {
-      'loanRecovery': true,
-      'ambiguousAccount': true,
-      'direction': 'debit',
-      'isCreditCard': false,
-      'counterparty': 'Loan Recovery',
-    };
-  }
   final references = _reference
       .allMatches(body)
       .map((m) => m.group(1)!.toUpperCase())
@@ -385,7 +328,6 @@ class BankSmsParser extends PortableSmsEngine {
     final account = _account.firstMatch(sms.body)?.group(1);
     if (account == null) return null;
     final metadata = smsMetadata(sms.body, sender: sms.sender);
-    if (metadata['loanRecovery'] == true) return null;
     if ((metadata['balanceMinor'] == null &&
             metadata['availableCreditLimitMinor'] == null &&
             metadata['creditLimitMinor'] == null) ||
@@ -419,20 +361,6 @@ class BankSmsParser extends PortableSmsEngine {
     }
     final metadata = smsMetadata(sms.body, sender: sms.sender);
     final account = _account.firstMatch(sms.body)?.group(1);
-    // The portable JSON rule, not the host's generic amount fallback, owns this
-    // format. Fail closed if another rule makes the parse ambiguous.
-    if ((metadata['loanRecovery'] == true ||
-            result.ruleId == keralaLoanRecoveryRule) &&
-        (existing == null ||
-            result.ruleId != keralaLoanRecoveryRule ||
-            metadata['loanRecoveryRuleKey'] == null)) {
-      return PortableParseResult(
-        classification: RuleClassification.unknown,
-        decision: SmsDecision.ignored,
-        reason: 'noMatchingFormat',
-        packVersion: result.packVersion,
-      );
-    }
     if (existing != null) {
       final direction = metadata['direction'] == 'credit'
           ? SmsDirection.credit
@@ -446,10 +374,7 @@ class BankSmsParser extends PortableSmsEngine {
         bankName: existing.bankName,
         countryCode: existing.countryCode,
         accountLast4:
-            existing.accountLast4 ??
-            (metadata['loanRecovery'] == true
-                ? null
-                : account?.substring(account.length - 4)),
+            existing.accountLast4 ?? account?.substring(account.length - 4),
         reference: existing.reference,
         counterparty: existing.counterparty,
         // The engine already categorized it; only a new direction changes that.

@@ -1,0 +1,128 @@
+[
+  {
+    "id": "kerala-loan-recovery-debit-1",
+    "country": "IN",
+    "bankId": "in.kerala",
+    "provenance": "Synthetic account suffix and amount variation for a portable debit rule",
+    "input": {
+      "sender": "VM-KELBNK-S",
+      "body": "Dear Customer Your A/c no XXXX1234 is credited with 6200.00 on 13-08-2026 by Loan Recovery From : 111222333. Balance is -123456.70 - Kerala Bank",
+      "receivedAt": "2026-10-07T00:00:00.000Z"
+    },
+    "expected": {
+      "classification": "completed",
+      "decision": "review",
+      "reason": "completedNeedsReview",
+      "packVersion": 1,
+      "ruleId": "in.kerala.loan_recovery",
+      "candidate": {
+        "amountMinor": 620000,
+        "currencyCode": "INR",
+        "direction": "debit",
+        "channel": "other",
+        "bankName": "Kerala Bank",
+        "countryCode": "IN",
+        "accountLast4": "2333",
+        "reference": null,
+        "counterparty": "Loan Recovery",
+        "occurredAt": "2026-10-07T00:00:00.000Z",
+        "category": {
+          "id": "personal",
+          "name": "Personal",
+          "type": "expense",
+          "ruleId": "in.category.personal",
+          "isFallback": true,
+          "aliases": [
+            "Other Expense",
+            "Other Income"
+          ]
+        }
+      }
+    },
+    "compareLegacy": false
+  },
+  {
+    "id": "kerala-loan-recovery-debit-2",
+    "country": "IN",
+    "bankId": "in.kerala",
+    "provenance": "Synthetic account suffix and amount variation for a portable debit rule",
+    "input": {
+      "sender": "VM-KELBNK-S",
+      "body": "Dear Customer Your A/c no XXXX2468 is credited with 6500.00 on 07-09-2026 by Loan Recovery From : 444555666. Balance is -123456.70 - Kerala Bank",
+      "receivedAt": "2026-10-07T00:00:00.000Z"
+    },
+    "expected": {
+      "classification": "completed",
+      "decision": "review",
+      "reason": "completedNeedsReview",
+      "packVersion": 1,
+      "ruleId": "in.kerala.loan_recovery",
+      "candidate": {
+        "amountMinor": 650000,
+        "currencyCode": "INR",
+        "direction": "debit",
+        "channel": "other",
+        "bankName": "Kerala Bank",
+        "countryCode": "IN",
+        "accountLast4": "5666",
+        "reference": null,
+        "counterparty": "Loan Recovery",
+        "occurredAt": "2026-10-07T00:00:00.000Z",
+        "category": {
+          "id": "personal",
+          "name": "Personal",
+          "type": "expense",
+          "ruleId": "in.category.personal",
+          "isFallback": true,
+          "aliases": [
+            "Other Expense",
+            "Other Income"
+          ]
+        }
+      }
+    },
+    "compareLegacy": false
+  },
+  {
+    "id": "kerala-loan-recovery-debit-3",
+    "country": "IN",
+    "bankId": "in.kerala",
+    "provenance": "Synthetic account suffix and amount variation for a portable debit rule",
+    "input": {
+      "sender": "VM-KELBNK-S",
+      "body": "Dear Customer Your A/c no XXXX5678 is credited with 6500.00 on 08-12-2026\nby Loan Recovery From : 999888777. Balance is -123456.70 - Kerala Bank",
+      "receivedAt": "2026-10-07T00:00:00.000Z"
+    },
+    "expected": {
+      "classification": "completed",
+      "decision": "review",
+      "reason": "completedNeedsReview",
+      "packVersion": 1,
+      "ruleId": "in.kerala.loan_recovery",
+      "candidate": {
+        "amountMinor": 650000,
+        "currencyCode": "INR",
+        "direction": "debit",
+        "channel": "other",
+        "bankName": "Kerala Bank",
+        "countryCode": "IN",
+        "accountLast4": "8777",
+        "reference": null,
+        "counterparty": "Loan Recovery",
+        "occurredAt": "2026-10-07T00:00:00.000Z",
+        "category": {
+          "id": "personal",
+          "name": "Personal",
+          "type": "expense",
+          "ruleId": "in.category.personal",
+          "isFallback": true,
+          "aliases": [
+            "Other Expense",
+            "Other Income"
+          ]
+        }
+      }
+    },
+    "compareLegacy": false
+  }
+]

@@ -93,33 +93,6 @@ class SmsCorrectionRepository {
   /// the SMS is the loan's own, so it is kept apart and never becomes an
   /// account. A loan that is closed or in another currency is left out.
   Future<void> apply(Map<String, dynamic> data, SmsCorrection c) async {
-    if (data['loanRecovery'] == true) {
-      // Recovery rules have two distinct account identities. Never apply a
-      // generic direction/category correction to them before a loan is mapped.
-      final loanId = c.loanId;
-      if (loanId == null) return;
-      final loan = (await LoanRepository(database).load())
-          .where(
-            (l) =>
-                l.id == loanId &&
-                !l.closed &&
-                l.terms.currency == data['currencyCode'],
-          )
-          .firstOrNull;
-      if (loan == null) return;
-      final linked = await SmsImportRepository(database).accountLinks();
-      final key = data['loanRecoveryRuleKey'] as String?;
-      final accountId = key == null
-          ? null
-          : linked[loanRecoveryAccountLink(key)];
-      if (accountId == null) return;
-      data[assignedLoanKey] = loanId;
-      data['assignedAccountId'] = accountId;
-      data['assignedCategoryId'] = await LoanRepository(database)
-          .paymentCategory();
-      data[correctedDirectionKey] = 'debit';
-      return;
-    }
     if (c.direction case final String direction) {
       data[correctedDirectionKey] = direction;
     }

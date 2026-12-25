@@ -4,7 +4,7 @@ import 'dart:convert';
 import 'package:drift/drift.dart';
 import 'package:intl/intl.dart';
 import 'package:universal_bank_sms_parser/universal_bank_sms_parser.dart'
-    show normalizeRuleSender, BankSms;
+    show normalizeRuleSender;
 
 import '../../domain/account.dart';
 import '../../domain/app_icons.dart';
@@ -14,7 +14,6 @@ import '../../domain/recurring_suggestions.dart';
 import '../../domain/service_icon.dart';
 import '../../domain/transaction.dart';
 import '../db/app_database.dart';
-import '../bank_sms_parser.dart' show keralaLoanRecoveryMetadata;
 import '../issue_report.dart';
 import '../repositories/account_repository.dart';
 import '../repositories/category_repository.dart';
@@ -333,61 +332,6 @@ class AgentSuggestionRepository {
         reason: _reason(reason),
       );
     }
-    final recovery = keralaLoanRecoveryMetadata(sms.body, sms.sender);
-    if (sms.loanRecovery || recovery != null) {
-      if (recovery == null ||
-          loanId == null ||
-          accountId == null ||
-          !sameLayout ||
-          categoryId != null ||
-          categoryName != null ||
-          (direction != null && direction != 'debit')) {
-        throw ArgumentError(
-          'This is a loan recovery. To remember the mapping, '
-          'give loan_id, account_id and same_layout=true; leave category out. '
-          'For a single payment use SMS Review.',
-        );
-      }
-      final source = recovery['loanSourceLast4'] as String;
-      final destination = recovery['loanAccountLast4'] as String;
-      final a = (await AccountRepository(database).load())
-          .where(
-            (a) =>
-                a.id == accountId &&
-                a.type == AccountType.bank &&
-                !a.isArchived &&
-                a.currency == 'INR' &&
-                a.digits == 2 &&
-                (a.lastDigits == null || source.endsWith(a.lastDigits!)),
-          )
-          .firstOrNull;
-      final l = (await LoanRepository(database).load())
-          .where(
-            (l) => l.id == loanId && !l.closed && l.terms.currency == 'INR',
-          )
-          .firstOrNull;
-      if (a == null || l == null) {
-        throw ArgumentError(
-          'Choose the INR paying account ending $source and an open INR loan.',
-        );
-      }
-      return AgentSuggestionDraft(
-        kind: AgentSuggestionKind.smsCorrection,
-        target: smsId,
-        payload: {
-          'loanRecoveryKey': recovery['loanRecoveryRuleKey'],
-          'accountId': a.id,
-          'loanId': l.id,
-        },
-        summary: 'Teach loan repayment',
-        detail: [
-          'Paid from: ${a.name} (•••• $source)',
-          'Loan: ${l.title} (•••• $destination)',
-          'Remember only this source and loan pair. No payment is recorded.',
-        ],
-        reason: _reason(reason),
-      );
-    }
     if (direction != null && !const {'debit', 'credit'}.contains(direction)) {
       throw ArgumentError('direction must be debit or credit.');
     }
@@ -439,19 +383,14 @@ class AgentSuggestionRepository {
         for (final other
             in await database
                 .customSelect(
-                  "SELECT fingerprint, sender,body FROM sms_imports WHERE status='pending' "
+                  "SELECT fingerprint, sender FROM sms_imports WHERE status='pending' "
                   'AND rule_id=? AND fingerprint<>?',
                   variables: [Variable(ruleId), Variable(smsId)],
                 )
                 .get()) {
           if ((normalizeRuleSender(other.read<String>('sender')) ??
-                      other.read<String>('sender')) ==
-                  sender &&
-              keralaLoanRecoveryMetadata(
-                    other.readNullable<String>('body') ?? '',
-                    other.read<String>('sender'),
-                  ) ==
-                  null) {
+                  other.read<String>('sender')) ==
+              sender) {
             ids.add(other.read<String>('fingerprint'));
           }
         }
@@ -2025,38 +1964,15 @@ class AgentSuggestionRepository {
     final imports = SmsImportRepository(database);
     Future<QueryRow?> pending(String id) => database
         .customSelect(
-          "SELECT sender,body,received_at,candidate FROM sms_imports WHERE fingerprint = ? AND status = 'pending'",
+          "SELECT candidate FROM sms_imports WHERE fingerprint = ? AND status = 'pending'",
           variables: [Variable(id)],
         )
         .getSingleOrNull();
-    final target = await pending(smsId);
-    if (target == null) {
+    if (await pending(smsId) == null) {
       throw StateError('This message has already been reviewed.');
     }
     if (payload['dismiss'] == true) {
       await imports.dismiss(smsId);
-      return;
-    }
-    final recovery = keralaLoanRecoveryMetadata(
-      target.readNullable<String>('body') ?? '',
-      target.read<String>('sender'),
-    );
-    if (recovery != null || payload['loanRecoveryKey'] != null) {
-      if (recovery == null ||
-          payload['loanRecoveryKey'] != recovery['loanRecoveryRuleKey']) {
-        throw StateError('Use a new loan repayment mapping for this message.');
-      }
-      await imports.rememberLoanRecovery(
-        BankSms(
-          sender: target.read<String>('sender'),
-          body: target.read<String>('body'),
-          receivedAt: DateTime.fromMillisecondsSinceEpoch(
-            target.read<int>('received_at'),
-          ),
-        ),
-        loanId: payload['loanId'] as int,
-        accountId: payload['accountId'] as int,
-      );
       return;
     }
     if (payload['smsIds'] case final List ids) {
@@ -2070,13 +1986,7 @@ class AgentSuggestionRepository {
       for (final id in ids.cast<String>()) {
         // Reviewed since it was suggested: leave it.
         final current = await pending(id);
-        if (current == null ||
-            keralaLoanRecoveryMetadata(
-                  current.readNullable<String>('body') ?? '',
-                  current.read<String>('sender'),
-                ) !=
-                null)
-          continue;
+        if (current == null) continue;
         final data = Map<String, dynamic>.from(
           jsonDecode(current.read<String>('candidate')) as Map,
         );

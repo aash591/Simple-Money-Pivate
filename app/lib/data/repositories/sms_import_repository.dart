@@ -10,7 +10,6 @@ import '../../domain/transaction.dart';
 import '../../domain/account.dart';
 import 'account_repository.dart';
 import 'sms_corrections.dart';
-import 'loan_repository.dart';
 import 'category_repository.dart';
 import '../../domain/category.dart';
 import '../db/app_database.dart';
@@ -28,8 +27,6 @@ const correctedDirectionKey = 'correctedDirection';
 
 /// Where a message keeps the loan an approved correction says it pays.
 const assignedLoanKey = 'assignedLoanId';
-
-String loanRecoveryAccountLink(String key) => 'loan-recovery:$key';
 
 String smsBankKey(Map<String, dynamic> data) => jsonEncode([
   data['countryCode'],
@@ -57,17 +54,10 @@ class PendingSmsImport {
   /// Money in. A correction the user approved ("credited to your loan
   /// account" is a payment) wins over what the SMS said.
   bool get credit =>
-      !loanRecovery &&
       (data[correctedDirectionKey] ?? data['direction']) == 'credit';
 
   /// The loan this message pays, from an approved correction.
   int? get assignedLoanId => data[assignedLoanKey] as int?;
-  bool get loanRecovery => data['loanRecovery'] == true;
-  bool get possibleLoanRecoveryDuplicate =>
-      data['possibleLoanRecoveryDuplicate'] == true;
-  String? get loanAccountLast4 => data['loanAccountLast4'] as String?;
-  String? get loanSourceLast4 => data['loanSourceLast4'] as String?;
-  String? get loanRecoveryRuleKey => data['loanRecoveryRuleKey'] as String?;
   bool get creditCard => data['isCreditCard'] == true;
   bool get isCreditCardRepayment =>
       suggestedCategory?.isCreditCardRepayment ?? false;
@@ -293,7 +283,7 @@ class SmsImportRepository {
     for (final row
         in await database
             .customSelect(
-              "SELECT * FROM sms_detected_accounts WHERE NOT (COALESCE(json_extract(data,'\$.bankName'),'')='Kerala Bank' AND COALESCE(json_extract(data,'\$.counterparty'),'')='Loan Recovery') ORDER BY received_at DESC",
+              'SELECT * FROM sms_detected_accounts ORDER BY received_at DESC',
             )
             .get())
       PendingSmsImport(
@@ -322,8 +312,7 @@ class SmsImportRepository {
     for (final row in rows) {
       // A bank seen only without a number is one account under its name; once
       // a number is known, unnumbered messages resolve to it instead.
-      if (row.loanRecovery ||
-          row.ambiguousAccount ||
+      if (row.ambiguousAccount ||
           (row.accountLast4 == null &&
               rows.any(
                 (other) =>
@@ -353,8 +342,7 @@ class SmsImportRepository {
       final data = Map<String, dynamic>.from(
         jsonDecode(row.read<String>('candidate')) as Map,
       );
-      if (data['accountLast4'] == null || data['loanRecovery'] == true)
-        continue;
+      if (data['accountLast4'] == null) continue;
       counts.update(smsBankKey(data), (count) => count + 1, ifAbsent: () => 1);
     }
     return counts;
@@ -390,9 +378,6 @@ class SmsImportRepository {
     Map<String, dynamic> data,
     DateTime receivedAt,
   ) async {
-    // A recovery SMS states the loan liability's balance, which must never
-    // be applied to the paying bank account or create a new loan-as-account.
-    if (data['loanRecovery'] == true) return;
     if (data['ambiguousAccount'] != true) {
       final key = PendingSmsImport(
         id: '',
@@ -532,7 +517,7 @@ class SmsImportRepository {
     final links = await accountLinks();
     final accounts = AccountRepository(database);
     for (final sms in groups) {
-      if (sms.ambiguousAccount || sms.loanRecovery) continue;
+      if (sms.ambiguousAccount) continue;
       final existingAccounts = await accounts.load();
       final linked = existingAccounts
           .where(
@@ -1050,9 +1035,7 @@ class SmsImportRepository {
     // A correction the user approved for messages of this layout.
     if (normalizeRuleSender(sms.sender) case final sender?) {
       final corrections = SmsCorrectionRepository(database);
-      final correctionKey =
-          candidate['loanRecoveryRuleKey'] as String? ?? result.ruleId!;
-      if (await corrections.find(sender, correctionKey) case final c?) {
+      if (await corrections.find(sender, result.ruleId!) case final c?) {
         await corrections.apply(candidate, c);
       }
     }
@@ -1083,45 +1066,7 @@ class SmsImportRepository {
       );
       return;
     }
-    if (candidate['loanRecovery'] != true &&
-        normalizeRuleSender(sms.sender) == 'KELBNK') {
-      final incoming = PendingSmsImport(
-        id: id,
-        sender: sms.sender,
-        body: sms.body,
-        receivedAt: sms.receivedAt,
-        data: candidate,
-      );
-      final matches = await _loanRecoveryTwins(incoming);
-      if (matches.isNotEmpty &&
-          (matches.length != 1 || !matches.single.explicitDebit)) {
-        candidate['possibleLoanRecoveryDuplicate'] = true;
-      }
-      if (matches.length == 1 &&
-          matches.single.explicitDebit &&
-          matches.single.transactionId != null) {
-        final transactionId = matches.single.transactionId!;
-        if (await TransactionRepository(database).linkedLoanId(transactionId) !=
-            null) {
-          await database.customInsert(
-            "INSERT OR IGNORE INTO sms_imports (fingerprint,sender,body,received_at,candidate,rule_id,pack_version,status,transaction_id) VALUES (?,?,NULL,?,?,?,?,'imported',?)",
-            variables: [
-              Variable(id),
-              Variable(sms.sender),
-              Variable(sms.receivedAt.millisecondsSinceEpoch),
-              Variable(jsonEncode(candidate)),
-              Variable(result.ruleId!),
-              Variable(result.packVersion),
-              Variable(transactionId),
-            ],
-          );
-          return;
-        }
-      }
-    }
-    final channelTwin = candidate['loanRecovery'] == true
-        ? null
-        : await _otherChannelTwin(id, sms, candidate);
+    final channelTwin = await _otherChannelTwin(id, sms, candidate);
     if (channelTwin != null) {
       // The same payment already arrived the other way (SMS or an app's
       // notification): keep that one, and this one on record so a rescan
@@ -1139,9 +1084,7 @@ class SmsImportRepository {
       );
       return;
     }
-    final bankTwin = candidate['loanRecovery'] == true
-        ? null
-        : await _reconcileTwin(id, sms, candidate);
+    final bankTwin = await _reconcileTwin(id, sms, candidate);
     if (bankTwin != null) {
       // The bank's own SMS for this credit is already here and wins: keep
       // this one out of the review queue, but on record so a rescan doesn't
@@ -1295,275 +1238,6 @@ class SmsImportRepository {
               .getSingleOrNull())
           ?.readNullable<int>('transaction_id');
 
-  /// A recovery notice and the paying bank's debit are two descriptions of
-  /// one movement. Only the same bank, explicit source suffix, amount and
-  /// closely spaced notification times can match. A collided candidate is
-  /// never silently consumed.
-  Future<
-    List<({String id, int? transactionId, bool recovery, bool explicitDebit})>
-  >
-  _loanRecoveryTwins(PendingSmsImport sms, {int? accountId}) async {
-    if (normalizeRuleSender(sms.sender) != 'KELBNK' || sms.credit) return [];
-    final source = sms.loanSourceLast4 ?? sms.accountLast4;
-    if (source == null) return [];
-    final at = sms.receivedAt.millisecondsSinceEpoch;
-    final rows = await database
-        .customSelect(
-          "SELECT i.fingerprint,i.sender,i.body,i.candidate,i.transaction_id,t.account_id,t.amount_minor,t.type,t.note,a.last_digits,a.institution "
-          "FROM sms_imports i LEFT JOIN transactions t ON t.id=i.transaction_id "
-          "LEFT JOIN accounts a ON a.id=t.account_id "
-          "WHERE i.fingerprint!=? AND i.status IN ('pending','imported') AND i.received_at BETWEEN ? AND ?",
-          variables: [
-            Variable(sms.id),
-            Variable(at - 120000),
-            Variable(at + 120000),
-          ],
-        )
-        .get();
-    final matches =
-        <
-          ({String id, int? transactionId, bool recovery, bool explicitDebit})
-        >[];
-    for (final row in rows) {
-      if (normalizeRuleSender(row.read<String>('sender')) != 'KELBNK') continue;
-      final data = jsonDecode(row.read<String>('candidate')) as Map;
-      final recovery = data['loanRecovery'] == true;
-      if (recovery == sms.loanRecovery) continue;
-      final debitText = sms.loanRecovery
-          ? (row.readNullable<String>('body') ??
-                row.readNullable<String>('note') ??
-                '')
-          : sms.body;
-      final explicitDebit = RegExp(
-        r'\bLoan\s+(?:Recovery|Repayment)\b',
-        caseSensitive: false,
-      ).hasMatch(debitText);
-      final transactionId = row.readNullable<int>('transaction_id');
-      final otherDirection =
-          data[correctedDirectionKey] ??
-          data['direction'] ??
-          (row.readNullable<String>('type') == 'expense' ? 'debit' : null);
-      final amount =
-          data['amountMinor'] ?? row.readNullable<int>('amount_minor');
-      final suffix =
-          data['loanSourceLast4'] ??
-          data['accountLast4'] ??
-          row.readNullable<String>('last_digits');
-      if (otherDirection != 'debit' ||
-          amount != sms.amountMinor ||
-          suffix != source)
-        continue;
-      if (transactionId != null &&
-          (row.readNullable<String>('type') != 'expense' ||
-              (accountId != null &&
-                  row.readNullable<int>('account_id') != accountId)))
-        continue;
-      matches.add((
-        id: row.read<String>('fingerprint'),
-        transactionId: transactionId,
-        recovery: recovery,
-        explicitDebit: explicitDebit,
-      ));
-    }
-    return matches;
-  }
-
-  /// Store only the mapping taught by the user, never a payment. The synthetic
-  /// account-link key is local and names this particular pair of accounts.
-  Future<void> rememberLoanRecovery(
-    BankSms message, {
-    required int loanId,
-    required int accountId,
-  }) => database.transaction(() async {
-    final metadata = keralaLoanRecoveryMetadata(message.body, message.sender);
-    if (metadata == null)
-      throw StateError('This is not a Kerala Bank loan recovery.');
-    final source = metadata['loanSourceLast4'] as String;
-    final destination = metadata['loanAccountLast4'] as String;
-    final key = metadata['loanRecoveryRuleKey'] as String;
-    final accounts = await AccountRepository(database).load();
-    final account = accounts
-        .where(
-          (a) =>
-              a.id == accountId &&
-              !a.isArchived &&
-              a.currency == 'INR' &&
-              a.digits == 2 &&
-              a.type == AccountType.bank,
-        )
-        .firstOrNull;
-    if (account == null) throw StateError('Choose an active INR bank account.');
-    if (account.lastDigits != null &&
-        account.lastDigits!.isNotEmpty &&
-        !source.endsWith(account.lastDigits!)) {
-      throw StateError(
-        'Choose the paying account ending $source, not the loan ending $destination.',
-      );
-    }
-    final loans = LoanRepository(database);
-    final loan = (await loans.load())
-        .where((l) => l.id == loanId && !l.closed && l.terms.currency == 'INR')
-        .firstOrNull;
-    if (loan == null) throw StateError('Choose an open INR loan.');
-    final categoryId = await loans.paymentCategory();
-    await linkBank(loanRecoveryAccountLink(key), accountId, 'INR');
-    await SmsCorrectionRepository(database).save(
-      SmsCorrection(
-        sender: normalizeRuleSender(message.sender)!,
-        ruleId: key,
-        direction: 'debit',
-        loanId: loanId,
-        categoryId: categoryId,
-      ),
-    );
-    // Old pending rows may still hold the generic credit candidate. Correct
-    // them without touching any already-saved transactions.
-    final rows = await database
-        .customSelect(
-          "SELECT fingerprint,sender,body,candidate FROM sms_imports WHERE status='pending' AND upper(sender) LIKE '%KELBNK%'",
-        )
-        .get();
-    for (final row in rows) {
-      final body = row.readNullable<String>('body');
-      if (body == null) continue;
-      final current = keralaLoanRecoveryMetadata(
-        body,
-        row.read<String>('sender'),
-      );
-      if (current?['loanRecoveryRuleKey'] != key) continue;
-      final previous =
-          jsonDecode(row.read<String>('candidate')) as Map<String, dynamic>;
-      if (previous['loanRecovery'] == true &&
-          previous[assignedLoanKey] == loanId &&
-          previous['assignedAccountId'] == accountId &&
-          previous['assignedCategoryId'] == categoryId)
-        continue;
-      final data = {
-        ...previous,
-        ...current!,
-        'counterparty': 'Loan Recovery',
-        'bankName': 'Kerala Bank',
-        'countryCode': 'IN',
-        assignedLoanKey: loanId,
-        'assignedAccountId': accountId,
-        'assignedCategoryId': categoryId,
-        correctedDirectionKey: 'debit',
-      };
-      data.remove('balanceMinor');
-      data.remove(otherAccountKey);
-      final id = row.read<String>('fingerprint');
-      await database.customStatement(
-        "UPDATE sms_imports SET candidate=?,rule_id=? WHERE fingerprint=? AND status='pending'",
-        [jsonEncode(data), keralaLoanRecoveryRule, id],
-      );
-      await database.customStatement(
-        'DELETE FROM sms_review WHERE fingerprint=?',
-        [id],
-      );
-    }
-  });
-
-  /// Save a confirmed recovery directly against the loan, adopting an
-  /// existing matching debit rather than charging the paying account twice.
-  /// Remember the assignment by both suffixes for later messages.
-  Future<void> saveLoanRecovery(
-    PendingSmsImport sms, {
-    required int loanId,
-    required int accountId,
-    String? title,
-  }) => database.transaction(() async {
-    if (!sms.loanRecovery || sms.loanRecoveryRuleKey == null) {
-      throw StateError('This is not a loan-recovery message.');
-    }
-    await _requirePending(sms.id);
-    await _account(accountId, sms.currency);
-    final account = (await AccountRepository(
-      database,
-    ).load()).where((a) => a.id == accountId).first;
-    if (account.type != AccountType.bank) {
-      throw StateError('Choose the paying bank account.');
-    }
-    final loans = LoanRepository(database);
-    final loan = (await loans.load())
-        .where(
-          (l) =>
-              l.id == loanId && !l.closed && l.terms.currency == sms.currency,
-        )
-        .firstOrNull;
-    if (loan == null)
-      throw StateError('Choose an open loan in ${sms.currency}.');
-    await rememberLoanRecovery(
-      BankSms(sender: sms.sender, body: sms.body, receivedAt: sms.receivedAt),
-      loanId: loanId,
-      accountId: accountId,
-    );
-    final categoryId = await loans.paymentCategory();
-    final twins = await _loanRecoveryTwins(sms, accountId: accountId);
-    if (twins.length > 1) {
-      throw StateError(
-        'Several matching bank debits. Review them before recording this payment.',
-      );
-    }
-    final twin = twins.firstOrNull;
-    if (twin != null && !twin.explicitDebit) {
-      final alreadyLinked = twin.transactionId == null
-          ? null
-          : await TransactionRepository(database)
-                .linkedLoanId(twin.transactionId!);
-      if (alreadyLinked != loanId) {
-        throw StateError(
-          'A matching bank debit may be the same payment. Review it and link it to this loan before recording the recovery.',
-        );
-      }
-    }
-    final data = {
-      ...sms.data,
-      assignedLoanKey: loanId,
-      'assignedAccountId': accountId,
-      'assignedCategoryId': categoryId,
-      correctedDirectionKey: 'debit',
-    };
-    final mapped = PendingSmsImport(
-      id: sms.id,
-      sender: sms.sender,
-      body: sms.body,
-      receivedAt: sms.receivedAt,
-      data: data,
-    );
-    int transactionId;
-    if (twin?.transactionId case final existing?) {
-      final linked = await TransactionRepository(database)
-          .linkedLoanId(existing);
-      if (linked != null && linked != loanId)
-        throw StateError('The bank debit belongs to another loan.');
-      transactionId = existing;
-      if (linked == null) await loans.payWith(loanId, existing);
-      await database.customStatement(
-        "UPDATE sms_imports SET status='imported',body=NULL,transaction_id=?,candidate=? WHERE fingerprint=?",
-        [existing, jsonEncode(data), sms.id],
-      );
-    } else {
-      await save(
-        mapped,
-        type: TransactionType.expense,
-        amountMinor: sms.amountMinor,
-        accountId: accountId,
-        categoryId: categoryId,
-        title: title ?? sms.title,
-        date: sms.receivedAt,
-        confirmedLoanRecovery: true,
-      );
-      transactionId = (await transactionOf(sms.id))!;
-      await loans.payWith(loanId, transactionId);
-      if (twin != null) {
-        await database.customStatement(
-          "UPDATE sms_imports SET status='imported',body=NULL,transaction_id=? WHERE fingerprint=? AND status='pending'",
-          [transactionId, twin.id],
-        );
-      }
-    }
-  });
-
   /// The balance update and queue consumption commit together, including on retries.
   Future<void> save(
     PendingSmsImport sms, {
@@ -1576,15 +1250,8 @@ class SmsImportRepository {
     String? title,
     String? note,
     required DateTime date,
-    bool confirmedLoanRecovery = false,
   }) => database.transaction(() async {
     await _requirePending(sms.id);
-    if (sms.loanRecovery &&
-        (!confirmedLoanRecovery ||
-            sms.assignedLoanId == null ||
-            type != TransactionType.expense)) {
-      throw StateError('Confirm the loan repayment in SMS Review.');
-    }
     final notification = BankSms(
       sender: sms.sender,
       body: sms.body,

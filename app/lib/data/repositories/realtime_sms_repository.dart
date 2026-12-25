@@ -15,7 +15,6 @@ import 'account_repository.dart';
 import 'loan_repository.dart';
 import 'category_repository.dart';
 import 'sms_import_repository.dart';
-import 'sms_corrections.dart';
 import 'transaction_repository.dart';
 import 'upi_repository.dart';
 import 'upi_sms_match.dart';
@@ -368,43 +367,6 @@ class RealtimeSmsRepository {
     var accountId = r.readNullable<int>('account_id');
     var categoryId = r.readNullable<int>('category_id');
     var otherAccountId = r.readNullable<int>('other_account_id');
-    final body = r.readNullable<String>('body');
-    final sender = r.read<String>('sender');
-    if (transactionId == null &&
-        body != null &&
-        isKeralaLoanRecoveryNotice(body, sender)) {
-      candidate.addAll(smsMetadata(body, sender: sender));
-      candidate.remove(assignedLoanKey);
-      candidate.remove('assignedAccountId');
-      candidate.remove('assignedCategoryId');
-      candidate.remove('balanceMinor');
-      candidate.remove(otherAccountKey);
-      final key = candidate['loanRecoveryRuleKey'] as String?;
-      final normalized = normalizeRuleSender(sender);
-      if (key != null && normalized != null) {
-        final corrections = SmsCorrectionRepository(db);
-        if (await corrections.find(normalized, key) case final correction?) {
-          await corrections.apply(candidate, correction);
-        }
-      }
-      accountId = candidate['assignedAccountId'] as int? ?? accountId;
-      if (accountId != null) {
-        final account = (await AccountRepository(db).load())
-            .where(
-              (a) =>
-                  a.id == accountId &&
-                  !a.isArchived &&
-                  a.currency == candidate['currencyCode'] &&
-                  a.type == AccountType.bank &&
-                  (a.lastDigits == null ||
-                      candidate['loanSourceLast4'] == a.lastDigits),
-            )
-            .firstOrNull;
-        if (account == null) accountId = null;
-      }
-      categoryId = candidate['assignedCategoryId'] as int?;
-      otherAccountId = null;
-    }
     // A notification must never recreate a transaction deleted in the app.
     if (transactionId != null) {
       final transaction = await db
@@ -419,18 +381,8 @@ class RealtimeSmsRepository {
           'credit';
       final transfer = transaction.read<String>('type') == 'transfer';
       // Amount/date/direction edits in the full editor supersede this SMS.
-      // A confirmed loan recovery may instead share the paying debit's
-      // original timestamp; it is still the same immutable loan event.
-      final linkedRecovery =
-          candidate['loanRecovery'] == true &&
-          (transaction.read<int>('date') - r.read<int>('received_at')).abs() <=
-              120000 &&
-          await TransactionRepository(db).linkedLoanId(transactionId) ==
-              candidate[assignedLoanKey] &&
-          candidate[assignedLoanKey] != null;
       if (transaction.read<int>('amount_minor') != candidate['amountMinor'] ||
           (!transfer &&
-              !linkedRecovery &&
               transaction.read<int>('date') != r.read<int>('received_at')) ||
           (!transfer &&
               transaction.read<String>('type') !=
@@ -541,27 +493,6 @@ class RealtimeSmsRepository {
             )
             .toList();
         if (matches.length == 1) account = matches.single;
-      }
-      // A recovery credit belongs to the loan, not an ordinary bank
-      // account. Until a user mapped both accounts it waits for review.
-      if (sms.loanRecovery || sms.possibleLoanRecoveryDuplicate) {
-        await db.customStatement(
-          'INSERT OR REPLACE INTO realtime_sms(fingerprint,account_id,category_id) VALUES (?,?,?)',
-          [id, account?.id, sms.data['assignedCategoryId']],
-        );
-        final loanId = sms.assignedLoanId;
-        if (loanId != null && account != null) {
-          try {
-            await imports.saveLoanRecovery(
-              sms,
-              loanId: loanId,
-              accountId: account.id,
-            );
-          } catch (_) {
-            // Preserve the pending recovery; no plain expense was created.
-          }
-        }
-        return load(id);
       }
       // An unknown bank account is created rather than asked about. Only an
       // unnumbered message from a bank with several accounts, or a bank whose
@@ -700,10 +631,6 @@ class RealtimeSmsRepository {
       throw StateError('This transaction is no longer available.');
     }
     final sms = current.sms;
-    if (sms.loanRecovery)
-      throw StateError(
-        'Review this loan repayment from its loan or the SMS preview.',
-      );
     categoryId ??= current.categoryId;
     final accounts = await AccountRepository(db).load();
     for (final account in [accountId, ?otherAccountId]) {
