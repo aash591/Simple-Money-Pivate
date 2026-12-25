@@ -41,6 +41,7 @@ import 'state/home_layout.dart';
 import 'state/pro_controller.dart';
 import 'state/upi_settings.dart';
 import 'ui/components/app_lock_gate.dart';
+import 'ui/components/desktop_back_shortcut.dart';
 import 'ui/components/glass_blur.dart' show ScreenAnchor;
 
 import 'dart:async' show unawaited;
@@ -459,12 +460,15 @@ class _SimpleMoneyAppState extends State<SimpleMoneyApp>
                         store: _holdings,
                         child: AppLockGate(
                           controller: _security,
-                          child: _sync == null
-                              ? EmptyArtWarmup(child: child!)
-                              : SyncScope(
-                                  controller: _sync,
-                                  child: EmptyArtWarmup(child: child!),
-                                ),
+                          child: DesktopBackShortcut(
+                            navigatorKey: _navigator,
+                            child: _sync == null
+                                ? EmptyArtWarmup(child: child!)
+                                : SyncScope(
+                                    controller: _sync,
+                                    child: EmptyArtWarmup(child: child!),
+                                  ),
+                          ),
                         ),
                       ),
                     ),
