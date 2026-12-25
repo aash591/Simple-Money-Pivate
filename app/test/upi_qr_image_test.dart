@@ -139,4 +139,32 @@ void main() {
       10,
     ]);
   });
+  test('only known unsigned UPI with no amount is eligible for insertion', () {
+    const basic = 'upi://pay?pa=demo@bank&pn=Demo%20Store&tr=ref%2f1&cu=INR';
+    final cases = <String, String>{
+      basic: '$basic&am=25.50',
+      'upi://pay?pa=demo@bank&am=&cu=INR':
+          'upi://pay?pa=demo@bank&am=25.50&cu=INR',
+      'upi://pay?pa=demo@bank&am=0.00':
+          'upi://pay?pa=demo@bank&am=25.50&cu=INR',
+    };
+    for (final entry in cases.entries) {
+      final r = UpiRecipient.fromScan(text: entry.key);
+      expect(r.canInsertAmount, isTrue);
+      expect(r.rawQr, entry.key);
+      expect(r.qrForEnteredAmount('25.50'), entry.value);
+    }
+    for (final text in [
+      '$basic&am=50.00',
+      '$basic&sign=abc%2B%3D',
+      '$basic&am=&sign=abc%2B%3D',
+      '$basic&merchantChecksum=123',
+      'upi://pay?pa=demo@bank&am=invalid',
+      'https://example.invalid/ticket?am=5',
+    ]) {
+      final r = UpiRecipient.fromScan(text: text);
+      expect(r.canInsertAmount, isFalse, reason: text);
+      expect(r.qrForEnteredAmount('25.50'), text);
+    }
+  });
 }

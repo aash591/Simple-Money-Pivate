@@ -31,9 +31,55 @@ class UpiRecipient {
   bool get isLegacyPhone => phone != null;
   String get address =>
       phone ?? emvAddress ?? uri?.queryParameters['pa'] ?? 'Unknown recipient';
-  String get amount => emvAmount ?? uri?.queryParameters['am'] ?? '';
+  String get amount {
+    final value = emvAmount ?? uri?.queryParameters['am'];
+    return _unspecifiedAmount(value) ? '' : value!;
+  }
+
   bool get amountLocked =>
       isEmv || (uri?.queryParameters.containsKey('sign') ?? false);
+
+  /// Only a validated, unsigned UPI link with a genuinely missing amount
+  /// and known fields may be changed. Unknown fields could carry signatures,
+  /// minimum-amount rules or provider-specific instructions.
+  bool get canInsertAmount {
+    final link = uri;
+    final raw = rawQr;
+    if (link == null ||
+        raw == null ||
+        raw != raw.trim() ||
+        amountLocked ||
+        qrBytes != null ||
+        !_unspecifiedAmount(link.queryParameters['am'])) {
+      return false;
+    }
+    const known = {
+      'pa',
+      'pn',
+      'mc',
+      'tid',
+      'tr',
+      'tn',
+      'am',
+      'cu',
+      'url',
+      'mode',
+      'purpose',
+      'orgid',
+    };
+    return link.queryParameters.keys.every(known.contains);
+  }
+
+  /// Preserve everything unless an eligible QR's amount is deliberately set.
+  String qrForEnteredAmount(String amountText) {
+    if (!canInsertAmount || upiAmountMinor(amountText) == null) return rawQr!;
+    return paymentUri(amountText);
+  }
+
+  static bool _unspecifiedAmount(String? value) =>
+      value == null ||
+      value.isEmpty ||
+      RegExp(r'^0{1,9}(\.0{1,2})?$').hasMatch(value);
 
   /// Reads an EMVCo merchant QR; null when [input] is not one.
   static UpiRecipient? _parseEmv(
@@ -181,7 +227,9 @@ class UpiRecipient {
     if (p.containsKey('cu') && p['cu'] != 'INR') {
       throw const FormatException('Only INR payments are supported.');
     }
-    if (p.containsKey('am') && upiAmountMinor(p['am']!) == null) {
+    if (p.containsKey('am') &&
+        upiAmountMinor(p['am']!) == null &&
+        !(allowMissingAmount && _unspecifiedAmount(p['am']))) {
       throw const FormatException('This QR contains an invalid amount.');
     }
     if (p.containsKey('sign') && !p.containsKey('am') && !allowMissingAmount) {
@@ -326,6 +374,7 @@ class PendingUpiPayment {
     required this.accountId,
     required this.date,
     this.place,
+    this.requestedAmountText,
     this.title,
     this.note,
     this.isTransfer = false,
@@ -334,6 +383,9 @@ class PendingUpiPayment {
   final String id;
   final UpiRecipient recipient;
   final String amountText;
+
+  /// Amount explicitly inserted in an unsigned QR; never changed by ledger edits.
+  final String? requestedAmountText;
   final int? categoryId, accountId;
   final bool isTransfer;
   final int? toAccountId;
@@ -370,6 +422,7 @@ class PendingUpiPayment {
         : toAccountId as int?,
     recipient: recipient,
     amountText: amountText ?? this.amountText,
+    requestedAmountText: requestedAmountText,
     categoryId: categoryId ?? this.categoryId,
     accountId: accountId ?? this.accountId,
     date: date,
@@ -388,6 +441,7 @@ class PendingUpiPayment {
     'phone': recipient.phone,
     'name': recipient.name,
     'amount': amountText,
+    if (requestedAmountText != null) 'requestedAmount': requestedAmountText,
     'categoryId': categoryId,
     'accountId': accountId,
     'date': date.toIso8601String(),
@@ -414,6 +468,7 @@ class PendingUpiPayment {
               )
             : UpiRecipient.parse(json['uri'] as String),
         amountText: json['amount'] as String,
+        requestedAmountText: json['requestedAmount'] as String?,
         categoryId: json['categoryId'] as int?,
         accountId: json['accountId'] as int?,
         date: DateTime.parse(json['date'] as String),

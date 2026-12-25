@@ -299,8 +299,8 @@ class _UpiPaymentFlowState extends State<UpiPaymentFlow> {
     _directScan = false;
     _categoryId = null;
     _accountId = null;
-    // Amounts in a scanned QR cannot be rewritten. If absent, record the actual amount after payment.
-    _go(_Step.apps);
+    // Only a known unsigned QR without an amount is eligible for amount entry.
+    _go(recipient.canInsertAmount ? _Step.amount : _Step.apps);
     setState(() => _busy = true);
     try {
       final remembered = await _repository.remembered(recipient);
@@ -320,7 +320,12 @@ class _UpiPaymentFlowState extends State<UpiPaymentFlow> {
       if (_accountId == null && accounts.length == 1) {
         _accountId = accounts.single.id;
       }
-      await _loadApps();
+      if (recipient.canInsertAmount) {
+        setState(() => _busy = false);
+        _go(_Step.amount, forward: true);
+      } else {
+        await _loadApps();
+      }
     } catch (_) {
       if (mounted) {
         setState(() {
@@ -424,13 +429,21 @@ class _UpiPaymentFlowState extends State<UpiPaymentFlow> {
     try {
       final recipient = _recipient!;
       final isNewPayment = _draft == null;
-      // Never construct a new UPI link, trim the text, or inject an amount.
-      // Regenerate exactly what the scanner decoded; Google Pay decides what
-      // the QR means. Enter the actual paid amount during review if absent.
+      // The original QR is kept for review and retries. Only an eligible
+      // unsigned QR receives the explicitly entered amount; everything else
+      // is handed off unchanged.
+      final requested =
+          _draft?.requestedAmountText ??
+          (!_directScan &&
+                  recipient.canInsertAmount &&
+                  upiAmountMinor(_amount) != null
+              ? _amount
+              : null);
       final payment = PendingUpiPayment(
         id: _draft?.id ?? _newId(),
         recipient: recipient,
         amountText: _amount,
+        requestedAmountText: requested,
         categoryId: _categoryId,
         accountId: _accountId,
         date: _draft?.date ?? DateTime.now(),
@@ -452,7 +465,12 @@ class _UpiPaymentFlowState extends State<UpiPaymentFlow> {
         if (bytes != null) {
           await _platform.shareQrBytes(app, payload: bytes);
         } else {
-          await _platform.shareQr(app, payload: recipient.rawQr!);
+          await _platform.shareQr(
+            app,
+            payload: requested == null
+                ? recipient.rawQr!
+                : recipient.qrForEnteredAmount(requested),
+          );
         }
       }
     } catch (_) {
@@ -895,7 +913,9 @@ class _UpiPaymentFlowState extends State<UpiPaymentFlow> {
       ),
     );
     if (!mounted || edited == null) return;
-    final encoded = upiAmountMinor(_recipient?.amount ?? '');
+    final encoded = upiAmountMinor(
+      _draft?.requestedAmountText ?? _recipient?.amount ?? '',
+    );
     final actual = upiAmountMinor(edited);
     if (encoded != null &&
         actual != null &&

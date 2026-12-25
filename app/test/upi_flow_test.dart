@@ -391,11 +391,8 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(platform.launches, 1);
-    expect(platform.launchedUri, 'upi://pay?pa=alex@bank&pn=Alex&cu=INR');
-    expect((await UpiRepository(db).load()).single.amountText, '');
-    await tester.tap(find.text('Yes'));
-    await tester.pumpAndSettle();
+    expect(platform.launches, 0);
+    expect(await UpiRepository(db).load(), isEmpty);
     expect(find.byType(NumberKeypad), findsOneWidget);
     for (final digit in ['2', '5']) {
       await tester.tap(
@@ -409,10 +406,12 @@ void main() {
     await tester.tap(find.text('Continue'));
     await tester.pumpAndSettle();
     expect(platform.launches, 1);
-    expect(
-      Uri.parse(platform.launchedUri!).queryParameters.containsKey('am'),
-      isFalse,
-    );
+    expect(platform.launchedUri, 'upi://pay?pa=alex@bank&pn=Alex&cu=INR&am=25');
+    final pending = (await UpiRepository(db).load()).single;
+    expect(pending.recipient.rawQr, 'upi://pay?pa=alex@bank&pn=Alex&cu=INR');
+    expect(pending.requestedAmountText, '25');
+    await tester.tap(find.text('Yes'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Category'));
     await tester.pumpAndSettle();
     final category = categories.categories.firstWhere(
@@ -542,8 +541,6 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Yes'));
-      await tester.pumpAndSettle();
       for (final digit in ['1', '0']) {
         await tester.tap(
           find.descendant(
@@ -554,6 +551,8 @@ void main() {
         await tester.pump();
       }
       await tester.tap(find.text('Continue'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Yes'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Next'));
       await tester.pumpAndSettle();
@@ -604,8 +603,6 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Yes'));
-      await tester.pumpAndSettle();
       for (final digit in ['1', '5']) {
         await tester.tap(
           find.descendant(
@@ -616,6 +613,8 @@ void main() {
         await tester.pump();
       }
       await tester.tap(find.text('Continue'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Yes'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Category'));
       await tester.pumpAndSettle();
@@ -809,6 +808,29 @@ void main() {
       expect(await UpiRepository(db).load(), isEmpty);
       expect(transactions.transactions, isEmpty);
       expect(accounts.accounts.single.balanceMinor, 10000);
+    },
+  );
+
+  testUpiWidgets(
+    'signed static QR with empty amount skips keyboard and stays unchanged',
+    (tester) async {
+      await pump(tester);
+      const text =
+          'upi://pay?pa=demo@bank&pn=Demo%20Store&am=&sign=abc%2B%3D&cu=INR';
+      tester.widget<MobileScanner>(find.byType(MobileScanner)).onDetect!(
+        const BarcodeCapture(
+          barcodes: [Barcode(rawValue: text, format: BarcodeFormat.qrCode)],
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(platform.launches, 1);
+      expect(platform.launchedUri, text);
+      expect(find.byType(NumberKeypad), findsNothing);
+      final d = (await UpiRepository(db).load()).single;
+      expect(d.recipient.hasKnownAddress, isTrue);
+      expect(d.amountText, '');
+      expect(d.requestedAmountText, isNull);
+      expect(transactions.transactions, isEmpty);
     },
   );
 
