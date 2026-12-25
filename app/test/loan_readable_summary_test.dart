@@ -15,6 +15,7 @@ import 'package:simple_money/state/loan_store.dart';
 import 'package:simple_money/state/transaction_store.dart';
 import 'package:simple_money/ui/home/cards/loan_payoff_card.dart';
 import 'package:simple_money/ui/more/loans/loan_detail_screen.dart';
+import 'package:simple_money/ui/more/loans/loan_payment_details.dart';
 import 'package:simple_money/ui/more/loans/loan_payoff_chart.dart';
 import 'package:simple_money/ui/more/loans/loan_widgets.dart';
 import 'package:simple_money/ui/theme/app_theme.dart';
@@ -113,6 +114,191 @@ void main() {
     accounts.dispose();
     await db.close();
   });
+
+  testWidgets(
+    'Loan-only history opens a compact real payment receipt, hiding duplicate zero unpaid interest',
+    (tester) async {
+      final event = LoanEvent(
+        id: 10,
+        kind: LoanEventKind.emi,
+        date: DateTime(2026, 10, 2),
+        principal: 215000,
+        principalBefore: zero.terms.openingBalance,
+        interestBefore: 0,
+        interestAfter: 0,
+        offLedger: true,
+      );
+      final recorded = Loan(
+        id: zero.id,
+        terms: zero.terms,
+        accountId: null,
+        events: [event],
+      );
+      loans.loans = [recorded];
+      tester.view
+        ..physicalSize = const Size(390, 844)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: appTheme(Brightness.dark),
+          home: LoanDetailScreen(store: loans, id: recorded.id),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('EMI paid'),
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.ensureVisible(find.text('EMI paid'));
+      await tester.tap(find.text('EMI paid'));
+      await tester.pumpAndSettle();
+      final card = find.byType(LoanPaymentDetailsCard);
+      expect(card, findsOneWidget);
+      expect(
+        find.descendant(of: card, matching: find.text('Mark paid')),
+        findsNothing,
+      );
+      expect(
+        find.descendant(of: card, matching: find.text('Loan history only')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: card,
+          matching: find.text('No account or spending entry'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: card, matching: find.text('Paid on 2 Oct 2026')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: card, matching: find.text('Unpaid interest')),
+        findsNothing,
+      );
+      expect(
+        find.descendant(
+          of: card,
+          matching: find.text(
+            loanMoney(zero.terms, event.principalBefore! - event.principal),
+          ),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: card, matching: find.text('Principal balance')),
+        findsOneWidget,
+      );
+      expect(tester.getSize(card).height, lessThan(390));
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Payment receipt preserves fees, nonzero and unknown interest at narrow enlarged layout',
+    (tester) async {
+      tester.view
+        ..physicalSize = const Size(320, 740)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final event = LoanEvent(
+        id: 8,
+        kind: LoanEventKind.emi,
+        date: DateTime(2026, 10, 2),
+        principal: 100000,
+        interest: 40000,
+        fee: 15000,
+        principalBefore: 8000000,
+        interestBefore: 50000,
+        interestAfter: 30000,
+        accountName: 'Demo bank',
+      );
+      Future<void> pump(LoanPaymentDetailsCard card) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: appTheme(Brightness.light),
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context)
+                  .copyWith(textScaler: const TextScaler.linear(1.5)),
+              child: child!,
+            ),
+            home: Scaffold(
+              body: SingleChildScrollView(
+                child: Padding(padding: const EdgeInsets.all(16), child: card),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      await pump(
+        LoanPaymentDetailsCard(
+          loan: interest,
+          date: event.date,
+          event: event,
+          principal: event.principal,
+          interest: event.interest,
+          fee: event.fee,
+          balanceAfter: 7900000,
+          account: event.accountName,
+        ),
+      );
+      expect(
+        find.text(loanMoney(interest.terms, event.amount)),
+        findsOneWidget,
+      );
+      expect(find.text('Fees'), findsOneWidget);
+      expect(find.text('Paid from Demo bank'), findsOneWidget);
+      expect(find.text('Unpaid interest'), findsOneWidget);
+      expect(find.text(loanMoney(interest.terms, 50000)), findsOneWidget);
+      expect(find.text(loanMoney(interest.terms, 30000)), findsOneWidget);
+      expect(
+        find.textContaining('confirmed against the lender'),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+      final unknown = LoanEvent(
+        id: 9,
+        kind: LoanEventKind.emi,
+        date: event.date,
+        principal: 100000,
+        principalBefore: 8000000,
+        offLedger: true,
+      );
+      await pump(
+        LoanPaymentDetailsCard(
+          loan: interest,
+          event: unknown,
+          principal: unknown.principal,
+          interest: 0,
+          fee: 0,
+          balanceAfter: 7900000,
+        ),
+      );
+      expect(find.text('Unpaid interest'), findsOneWidget);
+      expect(find.text('Unknown'), findsOneWidget);
+      await pump(
+        LoanPaymentDetailsCard(
+          loan: interest,
+          principal: 100000,
+          interest: 40000,
+          fee: 0,
+          balanceAfter: 7900000,
+          estimated: true,
+          date: event.date,
+        ),
+      );
+      expect(find.text('Estimated payment'), findsOneWidget);
+      expect(find.text('Due 2 Oct 2026'), findsOneWidget);
+      expect(find.text('Loan history only'), findsNothing);
+      expect(find.text('Unpaid interest'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   test('remaining scheduled payments include the full scheduled interest; milestones sort', () {
     final payoff = LoanPayoff([interest, zero, flexible]);

@@ -23,6 +23,7 @@ import '../debts/debt_widgets.dart';
 import 'loan_action_sheet.dart';
 import 'loan_flow_screen.dart';
 import 'loan_payoff_chart.dart';
+import 'loan_payment_details.dart';
 import 'loan_review_card.dart';
 import 'loan_widgets.dart';
 
@@ -613,10 +614,16 @@ class _LoanDetailScreenState extends State<LoanDetailScreen>
                     event.fee,
                     date: event.date,
                     account: event.accountName,
-                    description: loanActionLabel(event.kind),
+                    description: switch (event.kind) {
+                      LoanEventKind.emi =>
+                        '${loan.terms.mode.paymentNoun} paid',
+                      LoanEventKind.partPayment => 'Part-payment made',
+                      LoanEventKind.closure => 'Final payment',
+                      LoanEventKind.rateChange => 'Rate change',
+                    },
                     event: event,
                     balance: event.principalBefore == null
-                        ? null
+                        ? left[event.id]
                         : event.principalBefore! - event.principal,
                   ),
           ),
@@ -786,68 +793,17 @@ class _LoanDetailScreenState extends State<LoanDetailScreen>
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             LoanIdentity(loan),
-            LoanSection(
-              children: [
-                Text(
-                  estimated
-                      ? 'Estimated payment'
-                      : description ?? 'Recorded payment',
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-                const SizedBox(height: 6),
-                MoneyAmountText(
-                  loanMoney(loan.terms, principal + interest + fee),
-                  style: Theme.of(context).textTheme.headlineMedium,
-                ),
-                const SizedBox(height: 16),
-                if (date != null)
-                  LoanValue(
-                    estimated ? 'Due date' : 'Payment date',
-                    loanDate(date),
-                  ),
-                if (account != null) LoanValue('Paid from', account),
-                if (event?.offLedger == true)
-                  const LoanNote(
-                    'Recorded in this loan only. No account or spending entry.',
-                  ),
-                const Divider(height: 24),
-                LoanValue('Principal', loanMoney(loan.terms, principal)),
-                LoanValue('Interest', loanMoney(loan.terms, interest)),
-                if (fee > 0) LoanValue('Fees', loanMoney(loan.terms, fee)),
-                if (balance != null) ...[
-                  const Divider(height: 24),
-                  if (event?.principalBefore != null)
-                    LoanValue(
-                      'Principal before payment',
-                      loanMoney(loan.terms, event!.principalBefore!),
-                    ),
-                  LoanValue(
-                    'Principal after payment',
-                    loanMoney(loan.terms, balance),
-                  ),
-                ],
-                if (event?.principalBefore != null) ...[
-                  LoanValue(
-                    'Unpaid interest before',
-                    event!.interestBefore == null
-                        ? 'Unknown'
-                        : loanMoney(loan.terms, event.interestBefore!),
-                  ),
-                  LoanValue(
-                    'Unpaid interest after',
-                    event.interestAfter == null
-                        ? 'Unknown'
-                        : loanMoney(loan.terms, event.interestAfter!),
-                  ),
-                  if (event.interestBefore != null &&
-                      event.interestAfter != null &&
-                      event.interestAfter !=
-                          event.interestBefore! - event.interest)
-                    const LoanNote(
-                      'The unpaid interest balance was confirmed against the lender’s statement.',
-                    ),
-                ],
-              ],
+            LoanPaymentDetailsCard(
+              loan: loan,
+              principal: principal,
+              interest: interest,
+              fee: fee,
+              date: date,
+              account: account,
+              description: description,
+              balanceAfter: balance,
+              event: event,
+              estimated: estimated,
             ),
             if (estimated)
               const LoanNote(
