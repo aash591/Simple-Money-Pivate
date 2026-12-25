@@ -1,10 +1,7 @@
 import 'package:flutter/material.dart';
 
-import '../../components/app_toggle.dart';
+import '../../components/aurora_background_picker.dart';
 
-import 'dart:io';
-
-import '../../../data/aurora_wallpaper.dart';
 import '../../../state/appearance_controller.dart';
 import '../../../state/pro_controller.dart';
 import '../../components/action_buttons.dart';
@@ -91,7 +88,7 @@ class ThemeScreen extends StatelessWidget {
               ),
               if (settings.style == AppStyle.aurora) ...[
                 const SizedBox(height: appCardGap),
-                _AuroraBackground(settings: settings),
+                AuroraBackgroundPicker(settings: settings),
               ],
               const SizedBox(height: appCardGap),
               const _SectionHeader('Theme', ''),
@@ -604,121 +601,6 @@ class _AccentPickerState extends State<_AccentPicker> {
         primaryLabel: 'Use this color',
         onPrimary: () => Navigator.pop(context, _color),
       ),
-    );
-  }
-}
-
-/// What sits behind the Aurora style: its own glow, or a picture of the
-/// user's choosing, such as the wallpaper from their home screen.
-class _AuroraBackground extends StatelessWidget {
-  const _AuroraBackground({required this.settings});
-  final AppearanceController settings;
-
-  Future<void> _choose(BuildContext context) async {
-    final previous = settings.wallpaperPath;
-    final path = await AuroraWallpaper.choose();
-    if (path == null || !context.mounted) return;
-    await settings.setWallpaper(
-      path,
-      preview: !ProController.instance.featuresUnlocked,
-    );
-    if (previous != null) await AuroraWallpaper.tidy(keep: path);
-  }
-
-  Future<void> _useGlow() async {
-    await settings.setWallpaper(null);
-    await AuroraWallpaper.tidy();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    final picture = settings.wallpaperPath;
-    Widget check(bool on) => Icon(
-      on ? Icons.check_circle_rounded : Icons.circle_outlined,
-      color: on ? scheme.primary : scheme.onSurfaceVariant,
-    );
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        const _SectionHeader(
-          'Aurora background',
-          'Use the glow, or a picture such as your home screen wallpaper.',
-        ),
-        MenuGroup(
-          children: [
-            Semantics(
-              selected: picture == null,
-              button: true,
-              child: MenuRow(
-                icon: Icons.auto_awesome_outlined,
-                title: 'Aurora glow',
-                subtitle: 'Pools of your accent color',
-                onTap: picture == null ? null : _useGlow,
-                trailing: check(picture == null),
-              ),
-            ),
-            Semantics(
-              selected: picture != null,
-              button: true,
-              child: MenuRow(
-                icon: Icons.wallpaper_outlined,
-                title: picture == null ? 'Choose a picture' : 'Change picture',
-                subtitle: 'Pick your wallpaper or any photo from your phone',
-                onTap: () => _choose(context),
-                trailing: picture == null
-                    ? check(false)
-                    : ClipRRect(
-                        borderRadius: BorderRadius.circular(8),
-                        child: Image.file(
-                          File(picture),
-                          width: 36,
-                          height: 36,
-                          fit: BoxFit.cover,
-                          cacheWidth: 108,
-                          errorBuilder: (_, _, _) => check(true),
-                        ),
-                      ),
-              ),
-            ),
-            if (picture != null)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(18, 12, 18, 12),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            'Dim the picture',
-                            style: theme.textTheme.titleSmall,
-                          ),
-                        ),
-                        Text(
-                          '${(settings.wallpaperDim * 100).round()}%',
-                          style: theme.textTheme.bodySmall,
-                        ),
-                      ],
-                    ),
-                    AppDimSlider(
-                      value: settings.wallpaperDim,
-                      max: .85,
-                      divisions: 17,
-                      label: '${(settings.wallpaperDim * 100).round()}%',
-                      onChanged: settings.setWallpaperDim,
-                    ),
-                    Text(
-                      'Darker (or lighter, in light mode) keeps text easy to read.',
-                      style: theme.textTheme.bodySmall,
-                    ),
-                  ],
-                ),
-              ),
-          ],
-        ),
-      ],
     );
   }
 }

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../state/appearance_controller.dart';
 import '../../state/pro_controller.dart';
+import '../components/aurora_background_picker.dart';
 import '../components/common.dart';
 import '../components/glass_surface.dart';
 import '../theme/app_theme.dart';
@@ -85,7 +86,9 @@ class _OnboardingAppearanceState extends State<OnboardingAppearance> {
                       style: style,
                       selected: settings.style == style,
                       paid:
-                          !unlocked && style != AppearanceController.freeStyle,
+                          !pro.isPro &&
+                          ProController.enforceLimits &&
+                          style != AppearanceController.freeStyle,
                       accentColor: settings.accentColor,
                       onTap: _changing
                           ? null
@@ -146,6 +149,10 @@ class _OnboardingAppearanceState extends State<OnboardingAppearance> {
                 ],
               ),
             ),
+            if (settings.style == AppStyle.aurora) ...[
+              const SizedBox(height: 16),
+              AuroraBackgroundPicker(settings: settings, onboarding: true),
+            ],
             if (_error != null) ...[
               const SizedBox(height: 10),
               Text(
@@ -193,7 +200,7 @@ class _OnboardingAppearanceState extends State<OnboardingAppearance> {
             ),
             const SizedBox(height: 10),
             Text(
-              pro.isPro ? 'Already included with your Pro plan.' : 'Explore Pro later. If a trial is available for your account, you can choose it then. No subscription starts here.',
+              pro.isPro ? 'Already included with your Pro plan.' : 'Sign in to try all Pro features for 48 hours. No subscription starts here.',
               style: text.bodySmall?.copyWith(height: 1.35),
             ),
             const SizedBox(height: 16),
@@ -247,7 +254,7 @@ class _LookTile extends StatelessWidget {
     return Semantics(
       button: true,
       selected: selected,
-      label: '$label${paid ? ', Pro look, one-hour preview' : ''}',
+      label: '$label${paid ? ', Pro look' : ''}',
       child: Material(
         color: Colors.transparent,
         child: InkWell(
