@@ -440,6 +440,7 @@ class _SplitBillScreenState extends State<SplitBillScreen> {
               const SizedBox(width: 10),
             ],
             Expanded(
+              flex: 3,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -466,7 +467,8 @@ class _SplitBillScreenState extends State<SplitBillScreen> {
               ),
             ),
             const SizedBox(width: 6),
-            Flexible(
+            Expanded(
+              flex: 2,
               child: FittedBox(
                 fit: BoxFit.scaleDown,
                 alignment: Alignment.centerRight,
@@ -612,7 +614,6 @@ class _SplitBillScreenState extends State<SplitBillScreen> {
         });
       }
       await store.load();
-      if (mounted) showAppToast(context, 'Debt recorded');
     } catch (_) {
       if (mounted)
         showAppToast(
