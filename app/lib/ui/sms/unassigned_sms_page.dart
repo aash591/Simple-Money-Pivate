@@ -3,6 +3,8 @@ import '../components/app_icon.dart';
 
 import 'package:flutter/material.dart';
 
+import '../components/money_amount_text.dart';
+
 import '../../data/repositories/sms_import_repository.dart';
 import '../../domain/account.dart';
 import '../../state/account_store.dart';
@@ -257,7 +259,7 @@ class _UnassignedSmsPageState extends State<UnassignedSmsPage> {
                                           selected.remove(sms.id);
                                         }
                                       }),
-                                title: Text(
+                                title: MoneyAmountText(
                                   '${sms.credit ? '+' : '-'}${formatAccountMoney(sms.amountMinor, currency: sms.currency, digits: sms.digits)}',
                                 ),
                                 subtitle: Text(

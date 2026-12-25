@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'money_amount_text.dart';
+
 import '../theme/sheet_colors.dart';
 import '../theme/app_typography.dart';
 import 'common.dart';
@@ -68,7 +70,7 @@ class DetailHero extends StatelessWidget {
           const SizedBox(height: 16),
           FittedBox(
             fit: BoxFit.scaleDown,
-            child: Text(
+            child: MoneyAmountText(
               amount,
               style: AppTypography.amount.copyWith(color: amountColor),
             ),
@@ -288,7 +290,7 @@ class DetailFacts extends StatelessWidget {
                               const SizedBox(width: 8),
                             ],
                             Flexible(
-                              child: Text(
+                              child: MoneyAmountText(
                                 fact.value,
                                 textAlign: TextAlign.end,
                                 style: bodyMedium?.copyWith(
@@ -540,7 +542,7 @@ class DetailHistoryTile extends StatelessWidget {
                     FittedBox(
                       fit: BoxFit.scaleDown,
                       alignment: Alignment.centerRight,
-                      child: Text(
+                      child: MoneyAmountText(
                         entry.amount,
                         maxLines: 1,
                         style: TextStyle(

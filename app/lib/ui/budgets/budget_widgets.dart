@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../components/money_amount_text.dart';
+
 import '../../domain/budget.dart';
 import '../../domain/category.dart';
 import '../components/app_icon.dart';
@@ -287,7 +289,7 @@ class BudgetRow extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(width: 8),
-                      Text(
+                      MoneyAmountText(
                         format(line.limit),
                         style: const TextStyle(
                           fontSize: 14,

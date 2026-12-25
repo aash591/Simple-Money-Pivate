@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../components/money_amount_text.dart';
+
 import '../../theme/sheet_colors.dart';
 
 /// A short label and a prominent value for the effect of a renewal action.
@@ -45,7 +47,7 @@ class RenewalOutcome extends StatelessWidget {
                   style: TextStyle(fontSize: 13, color: colors.muted),
                 ),
                 const SizedBox(height: 3),
-                Text(
+                MoneyAmountText(
                   value,
                   style: TextStyle(
                     fontSize: 16,

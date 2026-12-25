@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+
+import '../../components/money_amount_text.dart';
+
 import 'package:intl/intl.dart';
 
 import '../../../domain/account.dart';
@@ -50,7 +53,11 @@ class LoanValue extends StatelessWidget {
             children: [
               labelWidget,
               const SizedBox(height: 5),
-              Text(value, textAlign: TextAlign.end, style: valueStyle),
+              MoneyAmountText(
+                value,
+                textAlign: TextAlign.end,
+                style: valueStyle,
+              ),
             ],
           );
         }
@@ -60,7 +67,11 @@ class LoanValue extends StatelessWidget {
             Expanded(child: labelWidget),
             const SizedBox(width: 16),
             Expanded(
-              child: Text(value, textAlign: TextAlign.end, style: valueStyle),
+              child: MoneyAmountText(
+                value,
+                textAlign: TextAlign.end,
+                style: valueStyle,
+              ),
             ),
           ],
         );

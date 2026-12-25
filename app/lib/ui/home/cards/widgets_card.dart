@@ -3,6 +3,8 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import '../../components/money_amount_text.dart';
+
 import '../../../data/spend_widgets.dart';
 import '../../../data/widget_theme.dart';
 import '../../../domain/account.dart';
@@ -194,7 +196,7 @@ class WidgetPreview extends StatelessWidget {
 
   Widget _amountText(WidgetColors colors, double size) => FittedBox(
     fit: BoxFit.scaleDown,
-    child: Text(
+    child: MoneyAmountText(
       amount,
       style: TextStyle(
         fontSize: size,

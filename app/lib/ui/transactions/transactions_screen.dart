@@ -9,6 +9,8 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 
+import '../components/money_amount_text.dart';
+
 import '../components/empty_art.dart';
 import '../components/app_back_button.dart';
 
@@ -2471,7 +2473,7 @@ class TransactionsScreenState extends State<TransactionsScreen>
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
                         if (income != null)
-                          Text(
+                          MoneyAmountText(
                             '+ $income',
                             textAlign: TextAlign.end,
                             style: const TextStyle(
@@ -2481,7 +2483,7 @@ class TransactionsScreenState extends State<TransactionsScreen>
                             ),
                           ),
                         if (expenses != null)
-                          Text(
+                          MoneyAmountText(
                             '- $expenses',
                             textAlign: TextAlign.end,
                             style: const TextStyle(

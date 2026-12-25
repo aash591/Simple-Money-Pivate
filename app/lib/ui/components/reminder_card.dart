@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'money_amount_text.dart';
+
 import '../more/debts/debt_widgets.dart';
 import '../theme/sheet_colors.dart';
 import 'app_icon.dart';
@@ -141,17 +143,9 @@ class ReminderCard extends StatelessWidget {
                                   child: FittedBox(
                                     fit: BoxFit.scaleDown,
                                     alignment: Alignment.centerRight,
-                                    child: Text.rich(
-                                      TextSpan(
-                                        text: amount,
-                                        children: [
-                                          if (per != null)
-                                            TextSpan(
-                                              text: '/$per',
-                                              style: theme.textTheme.bodySmall,
-                                            ),
-                                        ],
-                                      ),
+                                    child: MoneyAmountText(
+                                      '$amount${per == null ? '' : '/$per'}',
+                                      suffixStyle: theme.textTheme.bodySmall,
                                       maxLines: 1,
                                       style: const TextStyle(
                                         fontSize: 16,

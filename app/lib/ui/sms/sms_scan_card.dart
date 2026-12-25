@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+
+import '../components/money_amount_text.dart';
+
 import 'package:intl/intl.dart';
 
 import '../../state/sms_import_store.dart';
@@ -278,7 +281,7 @@ class _FigureTile extends StatelessWidget {
             child: Center(
               child: figure.icon != null
                   ? Icon(figure.icon, size: 22, color: tint)
-                  : Text(
+                  : MoneyAmountText(
                       figure.value!,
                       maxLines: 1,
                       style: theme.textTheme.titleLarge?.copyWith(

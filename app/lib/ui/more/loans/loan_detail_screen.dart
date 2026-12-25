@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../components/money_amount_text.dart';
+
 import '../../components/advance_payment_notice.dart';
 
 import 'package:intl/intl.dart';
@@ -170,7 +172,7 @@ class _LoanDetailScreenState extends State<LoanDetailScreen>
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(
+                MoneyAmountText(
                   money(schedule.first.amount),
                   style: theme.textTheme.headlineMedium,
                 ),
@@ -672,7 +674,7 @@ class _LoanDetailScreenState extends State<LoanDetailScreen>
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
                 const SizedBox(height: 6),
-                Text(
+                MoneyAmountText(
                   loanMoney(loan.terms, principal + interest + fee),
                   style: Theme.of(context).textTheme.headlineMedium,
                 ),

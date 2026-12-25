@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../components/money_amount_text.dart';
+
 import '../../../data/agent/agent_portfolio.dart';
 import '../../../domain/account.dart';
 import '../../../domain/currency_digits.dart';
@@ -133,7 +135,7 @@ class PortfolioSuggestionPreview extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           if (value != null || cost > 0)
-            Text(
+            MoneyAmountText(
               money(value ?? cost, value == null ? brokerCurrency : code),
               style: text.titleSmall,
             ),

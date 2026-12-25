@@ -18,7 +18,7 @@ class _BalanceMetric extends StatelessWidget {
             ?.copyWith(fontSize: 11, height: 1),
       ),
       const SizedBox(height: 3),
-      Text(
+      MoneyAmountText(
         value,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
@@ -68,7 +68,7 @@ class _FlowMetric extends StatelessWidget {
                 style: Theme.of(context).textTheme.bodySmall
                     ?.copyWith(fontSize: 10, height: 1),
               ),
-              Text(
+              MoneyAmountText(
                 value,
                 textAlign: alignEnd ? TextAlign.end : TextAlign.start,
                 maxLines: 1,
@@ -181,7 +181,7 @@ class _CategoryGroup extends StatelessWidget {
   Widget _headerTotal(String amount, Color color) => FittedBox(
     fit: BoxFit.scaleDown,
     alignment: Alignment.centerRight,
-    child: Text(
+    child: MoneyAmountText(
       amount,
       maxLines: 1,
       textAlign: TextAlign.end,

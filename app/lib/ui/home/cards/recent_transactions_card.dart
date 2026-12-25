@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+
+import '../../components/money_amount_text.dart';
+
 import 'package:intl/intl.dart';
 
 import '../../../domain/currency_scope.dart';
@@ -169,7 +172,7 @@ class _SampleRows extends StatelessWidget {
                     ],
                   ),
                 ),
-                Text(
+                MoneyAmountText(
                   amount,
                   style: theme.textTheme.bodyMedium?.copyWith(
                     color: income ? green : null,

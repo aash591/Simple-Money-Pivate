@@ -1,6 +1,9 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+
+import '../../components/money_amount_text.dart';
+
 import 'package:intl/intl.dart';
 
 import '../../../domain/account.dart';
@@ -709,8 +712,8 @@ class _EditAccountScreenState extends State<EditAccountScreen> {
           FittedBox(
             fit: BoxFit.scaleDown,
             alignment: AlignmentDirectional.centerStart,
-            child: Text(
-              account.formattedBalance,
+            child: MoneyAmountText(
+              _money(account),
               maxLines: 1,
               style: theme.textTheme.headlineLarge?.copyWith(
                 fontWeight: FontWeight.w700,
@@ -720,7 +723,7 @@ class _EditAccountScreenState extends State<EditAccountScreen> {
           ),
           if (showEquivalent) ...[
             const SizedBox(height: 6),
-            Text(
+            MoneyAmountText(
               equivalent == null ? 'Rate unavailable' : '≈ $equivalent',
               semanticsLabel: equivalent == null
                   ? null

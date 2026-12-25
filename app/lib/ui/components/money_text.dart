@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../theme/app_typography.dart';
+import 'money_amount_text.dart';
 
 /// The large hero figure on a stat card — total income, budget left, an
 /// account's balance, and so on. Every such figure shares this size and
@@ -25,8 +26,9 @@ class MoneyText extends StatelessWidget {
       AppTypography.amount.copyWith(color: color);
 
   @override
-  Widget build(BuildContext context) => Text(
+  Widget build(BuildContext context) => MoneyAmountText(
     value,
+    allowBare: true,
     textAlign: textAlign,
     maxLines: maxLines,
     overflow: overflow,

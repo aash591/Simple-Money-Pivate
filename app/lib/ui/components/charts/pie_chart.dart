@@ -3,6 +3,8 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import '../money_amount_text.dart';
+
 import 'chart_data.dart';
 import 'chart_palette.dart';
 import 'chart_motion.dart';
@@ -60,7 +62,7 @@ class PieChart extends StatelessWidget {
             children: [
               FittedBox(
                 fit: BoxFit.scaleDown,
-                child: Text(
+                child: MoneyAmountText(
                   centerLabel!,
                   style: Theme.of(context).textTheme.titleMedium,
                 ),

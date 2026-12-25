@@ -332,7 +332,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('1,050'), findsOneWidget);
+      expect(find.text('\u20b91,050'), findsOneWidget);
       await choose(tester, 'Edit');
       expect(find.text('Edit account'), findsOneWidget);
       await tester.scrollUntilVisible(

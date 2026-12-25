@@ -2,6 +2,9 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+
+import '../../components/money_amount_text.dart';
+
 import 'package:intl/intl.dart';
 
 import '../../../data/prices/price_sources.dart';
@@ -1017,7 +1020,10 @@ class _AddHoldingScreenState extends State<AddHoldingScreen> {
       ),
       trailing: rate == null
           ? null
-          : Text(_priceText(rate), style: theme.textTheme.titleSmall),
+          : MoneyAmountText(
+              _priceText(rate),
+              style: theme.textTheme.titleSmall,
+            ),
       onTap: () => _pickCurrency(code),
     );
   }
@@ -1670,7 +1676,7 @@ class HoldingFormRow extends StatelessWidget {
     final value = controller == null
         ? Padding(
             padding: const EdgeInsets.symmetric(vertical: 8),
-            child: Text(this.value ?? '', style: valueStyle),
+            child: MoneyAmountText(this.value ?? '', style: valueStyle),
           )
         : TextField(
             key: fieldKey,

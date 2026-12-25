@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../money_amount_text.dart';
+
 import '../../theme/sheet_colors.dart';
 import '../adaptive_sheet.dart';
 import '../../transactions/transaction_widgets.dart' show SuggestionChips;
@@ -211,7 +213,7 @@ class ReviewChoiceRow extends StatelessWidget {
       subtitle: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
+          MoneyAmountText(
             value,
             style: TextStyle(
               color: colors.text,
@@ -562,5 +564,5 @@ class _InlineTitleState extends State<_InlineTitle> {
 Widget _centeredAmount(BuildContext context, String amount, TextStyle? style) {
   // Centred as a whole (symbol included), so it lines up with the badge,
   // title and date above and below it.
-  return Text(amount, style: style, textAlign: TextAlign.center);
+  return MoneyAmountText(amount, style: style, textAlign: TextAlign.center);
 }

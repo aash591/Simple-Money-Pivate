@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+
+import '../../components/money_amount_text.dart';
+
 import 'package:intl/intl.dart';
 
 import '../../../domain/account.dart';
@@ -306,7 +309,7 @@ class _Summary extends StatelessWidget {
             const SizedBox(height: 4),
             FittedBox(
               fit: BoxFit.scaleDown,
-              child: Text(
+              child: MoneyAmountText(
                 amount,
                 maxLines: 1,
                 style: TextStyle(

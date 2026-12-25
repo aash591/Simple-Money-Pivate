@@ -1,6 +1,9 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+
+import '../components/money_amount_text.dart';
+
 import 'package:intl/intl.dart';
 
 import '../../domain/account.dart';
@@ -593,7 +596,7 @@ class _BudgetSummaryScreenState extends State<BudgetSummaryScreen> {
                               ),
                             ),
                             const SizedBox(width: 10),
-                            Text(
+                            MoneyAmountText(
                               _money(spent[category.id] ?? 0),
                               style: TextStyle(
                                 fontSize: 14,
@@ -1243,7 +1246,7 @@ class _Stat extends StatelessWidget {
         FittedBox(
           fit: BoxFit.scaleDown,
           alignment: Alignment.centerLeft,
-          child: Text(
+          child: MoneyAmountText(
             value,
             maxLines: 1,
             style: const TextStyle(
@@ -1319,7 +1322,7 @@ class _SpendingRow extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 10),
-            Text(
+            MoneyAmountText(
               amount,
               style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
             ),

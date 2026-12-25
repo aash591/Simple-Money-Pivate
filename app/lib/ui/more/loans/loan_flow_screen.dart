@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../components/money_amount_text.dart';
+
 import '../../components/app_toggle.dart';
 
 import '../../components/glass_surface.dart';
@@ -1000,7 +1002,7 @@ class _LoanFlowScreenState extends State<LoanFlowScreen> {
                     style: Theme.of(context).textTheme.titleSmall,
                   ),
                   if (_principal > 0)
-                    Text(
+                    MoneyAmountText(
                       _money(_principal),
                       style: Theme.of(context).textTheme.titleLarge,
                     ),

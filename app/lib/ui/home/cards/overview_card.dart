@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../components/money_amount_text.dart';
+
 import '../../../data/repositories/home_repository.dart';
 import '../../../domain/budget.dart';
 import '../../../domain/currency_scope.dart';
@@ -141,7 +143,7 @@ class OverviewCard extends StatelessWidget {
       // Quiet grey while on track; only an overspend gets a colour.
       color = net >= 0 ? theme.colorScheme.onSurfaceVariant : coral;
     }
-    return Text(
+    return MoneyAmountText(
       text,
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
@@ -286,20 +288,25 @@ class OverviewCard extends StatelessWidget {
                 child: Text.rich(
                   TextSpan(
                     children: [
-                      TextSpan(
-                        text: _amount(budget.left.abs()),
-                        style: TextStyle(
+                      ...MoneyAmountText.styledSpans(
+                        context,
+                        _amount(budget.left.abs()),
+                        style: theme.textTheme.titleSmall?.copyWith(
                           color: color,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
-                      TextSpan(
-                        text: '  of ${_amount(budget.limit)}',
+                      TextSpan(text: '  of ', style: theme.textTheme.bodySmall),
+                      ...MoneyAmountText.styledSpans(
+                        context,
+                        _amount(budget.limit),
                         style: theme.textTheme.bodySmall,
                       ),
                     ],
                   ),
                   maxLines: 1,
+                  semanticsLabel:
+                      '${_amount(budget.left.abs())} of ${_amount(budget.limit)}',
                   style: theme.textTheme.titleSmall,
                 ),
               ),

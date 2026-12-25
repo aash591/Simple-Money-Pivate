@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../components/money_amount_text.dart';
+
 import '../../components/glass_surface.dart';
 
 import '../../components/app_back_button.dart';
@@ -455,7 +457,7 @@ class _TotalCard extends StatelessWidget {
                   FittedBox(
                     fit: BoxFit.scaleDown,
                     alignment: Alignment.centerLeft,
-                    child: Text(
+                    child: MoneyAmountText(
                       amount,
                       maxLines: 1,
                       style: theme.textTheme.titleLarge?.copyWith(

@@ -3,6 +3,9 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart' hide Category;
 import 'package:flutter/material.dart';
+
+import '../components/money_amount_text.dart';
+
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:intl/intl.dart';
 
@@ -1437,7 +1440,10 @@ class _UpiPaymentFlowState extends State<UpiPaymentFlow> {
       _directScan ? 'Scan in your UPI app' : 'Opening Google Pay',
       [
         _recipientCard(),
-        Text('₹$_amount', style: Theme.of(context).textTheme.headlineMedium),
+        MoneyAmountText(
+          '₹$_amount',
+          style: Theme.of(context).textTheme.headlineMedium,
+        ),
         const Text('Pay in Google Pay, then come back to save it.'),
         if (_directScan)
           const Padding(

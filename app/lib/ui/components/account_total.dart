@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'money_amount_text.dart';
+
 import '../../domain/account.dart';
 import '../../domain/currency_scope.dart';
 import '../../state/account_store.dart';
@@ -228,7 +230,7 @@ class AccountTotal extends StatelessWidget {
         body: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(
+            MoneyAmountText(
               formatted,
               style: Theme.of(context).textTheme.headlineMedium?.copyWith(
                 fontWeight: FontWeight.w700,
@@ -316,7 +318,7 @@ class _GroupRow extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
-                Text(
+                MoneyAmountText(
                   formatAccountMoney(balance, currency: code, digits: digits),
                   textAlign: TextAlign.end,
                   style: TextStyle(
@@ -325,7 +327,7 @@ class _GroupRow extends StatelessWidget {
                   ),
                 ),
                 if (showsConversion)
-                  Text(
+                  MoneyAmountText(
                     converted == null
                         ? 'Rate unavailable'
                         : '≈ ${formatAccountMoney(converted, currency: scope.code, digits: scope.digits)}',

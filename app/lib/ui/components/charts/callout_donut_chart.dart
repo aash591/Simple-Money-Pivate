@@ -6,6 +6,8 @@ import 'dart:ui' show lerpDouble;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import '../money_amount_text.dart';
+
 import 'chart_data.dart';
 import 'chart_frame.dart';
 import 'chart_palette.dart';
@@ -294,7 +296,7 @@ class _CalloutDonutChartState extends State<CalloutDonutChart>
           ),
           FittedBox(
             fit: BoxFit.scaleDown,
-            child: Text(
+            child: MoneyAmountText(
               format == null
                   ? _share(slice.value, g.total)
                   : format(slice.value),
@@ -319,7 +321,7 @@ class _CalloutDonutChartState extends State<CalloutDonutChart>
           if (widget.centerLabel != null)
             FittedBox(
               fit: BoxFit.scaleDown,
-              child: Text(
+              child: MoneyAmountText(
                 widget.centerLabel!,
                 style: text.titleMedium?.copyWith(fontWeight: FontWeight.w700),
               ),

@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+
+import '../money_amount_text.dart';
+
 import 'package:intl/intl.dart';
 
 import '../../theme/app_theme.dart';
@@ -70,7 +73,7 @@ class TransactionDayHeader extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   if (income != null)
-                    Text(
+                    MoneyAmountText(
                       '+ $income',
                       style: const TextStyle(
                         fontSize: 13,
@@ -80,7 +83,7 @@ class TransactionDayHeader extends StatelessWidget {
                     ),
                   if (expenses != null) ...[
                     if (income != null) const SizedBox(width: 10),
-                    Text(
+                    MoneyAmountText(
                       '- $expenses',
                       style: const TextStyle(
                         fontSize: 13,

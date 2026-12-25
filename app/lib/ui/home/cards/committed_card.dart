@@ -2,6 +2,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../../components/money_amount_text.dart';
+
 import '../../../domain/currency_scope.dart';
 import '../../../domain/debt.dart';
 import '../../../domain/loan.dart';
@@ -352,7 +354,7 @@ class _Key extends StatelessWidget {
         ),
         FittedBox(
           fit: BoxFit.scaleDown,
-          child: Text(
+          child: MoneyAmountText(
             amount,
             style: theme.textTheme.titleMedium?.copyWith(
               fontWeight: FontWeight.w700,
@@ -406,7 +408,7 @@ class _DayInfo extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 8),
-                Text(
+                MoneyAmountText(
                   '${f.incoming ? '+' : '-'} ${money(f.amount)}',
                   style: theme.textTheme.bodyMedium?.copyWith(
                     fontWeight: FontWeight.w600,

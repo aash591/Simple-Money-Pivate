@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:simple_money/ui/components/animated_amount.dart';
+import 'package:simple_money/ui/components/money_amount_text.dart';
 import 'package:simple_money/ui/components/private_amount.dart';
 
 Widget host(int value, {bool reduced = false, bool private = false}) {
@@ -15,15 +16,21 @@ Widget host(int value, {bool reduced = false, bool private = false}) {
 }
 
 void main() {
-  String displayed(WidgetTester tester) => tester
-      .widgetList<Text>(
-        find.descendant(
-          of: find.byType(AnimatedAmount),
-          matching: find.byType(Text),
-        ),
-      )
-      .map((text) => text.data ?? '')
-      .join();
+  String displayed(WidgetTester tester) {
+    final staticAmount = find.byType(MoneyAmountText);
+    if (staticAmount.evaluate().isNotEmpty) {
+      return tester.widget<MoneyAmountText>(staticAmount).data!;
+    }
+    return tester
+        .widgetList<Text>(
+          find.descendant(
+            of: find.byType(AnimatedAmount),
+            matching: find.byType(Text),
+          ),
+        )
+        .map((text) => text.data ?? '')
+        .join();
+  }
 
   testWidgets('A newly shown or changed amount does not roll', (tester) async {
     await tester.pumpWidget(host(1500));
@@ -46,7 +53,7 @@ void main() {
       semantics.dispose();
       final currency = find.descendant(
         of: find.byType(AnimatedAmount),
-        matching: find.text('I'),
+        matching: find.text('INR '),
       );
       final currencyPosition = tester.getTopLeft(currency);
       await tester.pump(const Duration(milliseconds: 180));

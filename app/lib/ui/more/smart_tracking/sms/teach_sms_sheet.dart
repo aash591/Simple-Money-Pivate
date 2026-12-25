@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+
+import '../../../components/money_amount_text.dart';
+
 import 'package:universal_bank_sms_parser/universal_bank_sms_parser.dart';
 
 import '../../../../data/bank_sms_parser.dart';
@@ -561,7 +564,7 @@ class _TeachSmsSheetState extends State<TeachSmsSheet> {
                     child: FittedBox(
                       fit: BoxFit.scaleDown,
                       alignment: Alignment.centerRight,
-                      child: Text(
+                      child: MoneyAmountText(
                         amount == null
                             ? 'Tap it in the message'
                             : '${currencyPrefix(currency)}$amount',
@@ -693,7 +696,7 @@ class _TeachSmsSheetState extends State<TeachSmsSheet> {
               label: 'Balance',
               active: false,
               onTap: () {},
-              child: Text(
+              child: MoneyAmountText(
                 balance,
                 textAlign: TextAlign.end,
                 style: _valueStyle(colors, true),

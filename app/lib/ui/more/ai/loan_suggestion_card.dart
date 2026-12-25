@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../components/money_amount_text.dart';
+
 import '../../../domain/account.dart';
 import '../../../domain/loan.dart';
 import '../../components/app_icon.dart';
@@ -371,7 +373,7 @@ class _Progress extends StatelessWidget {
       children: [
         Text(name, style: label),
         const SizedBox(height: 2),
-        Text(
+        MoneyAmountText(
           loanMoney(terms, value),
           style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
         ),

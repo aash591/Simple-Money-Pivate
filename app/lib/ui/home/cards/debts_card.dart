@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../components/money_amount_text.dart';
+
 import '../../../domain/account.dart';
 import '../../../domain/currency_scope.dart';
 import '../../../state/debt_store.dart';
@@ -127,7 +129,7 @@ class _Side extends StatelessWidget {
         FittedBox(
           fit: BoxFit.scaleDown,
           alignment: alignEnd ? Alignment.centerRight : Alignment.centerLeft,
-          child: Text(
+          child: MoneyAmountText(
             formatAccountMoney(
               amount,
               digits: currency.digits,

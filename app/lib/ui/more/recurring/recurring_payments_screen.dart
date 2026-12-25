@@ -3,6 +3,8 @@ import 'dart:math' as math;
 import 'package:intl/intl.dart';
 import 'package:flutter/material.dart';
 
+import '../../components/money_amount_text.dart';
+
 import '../../components/app_back_button.dart';
 
 import '../../theme/app_typography.dart';
@@ -312,7 +314,10 @@ class _ChartCardState extends State<_ChartCard> {
           FittedBox(
             fit: BoxFit.scaleDown,
             alignment: Alignment.centerLeft,
-            child: Text(_money(minor, currency), style: AppTypography.amount),
+            child: MoneyAmountText(
+              _money(minor, currency),
+              style: AppTypography.amount,
+            ),
           ),
         ],
       ),

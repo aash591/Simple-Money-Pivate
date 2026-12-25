@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../money_amount_text.dart';
+
 import 'chart_data.dart';
 
 /// The identity channel every multi-series chart ships with, so a reader never
@@ -81,7 +83,7 @@ class ChartLegend extends StatelessWidget {
           ),
           if (format != null) ...[
             const SizedBox(width: 6),
-            Text(
+            MoneyAmountText(
               format(entry.value),
               style: _labelStyle(
                 context,
@@ -132,7 +134,7 @@ class ChartLegend extends StatelessWidget {
                 child: FittedBox(
                   fit: BoxFit.scaleDown,
                   alignment: Alignment.centerRight,
-                  child: Text(
+                  child: MoneyAmountText(
                     format(entry.value),
                     maxLines: 1,
                     style: _labelStyle(

@@ -102,7 +102,7 @@ void main() {
       semantics.dispose();
       expect(find.textContaining('Incomplete · Excludes JPY'), findsOneWidget);
       expect(find.textContaining('more than 7 days old'), findsOneWidget);
-      expect(find.text('10'), findsOneWidget);
+      expect(find.text(r'$10'), findsOneWidget);
       expect(find.text('≈ ₹800'), findsOneWidget);
       expect(find.text('≈ ₹1,000'), findsNothing);
       expect(find.text('Rate unavailable'), findsOneWidget);

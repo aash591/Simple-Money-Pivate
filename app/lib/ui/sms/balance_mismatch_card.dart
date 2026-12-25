@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../components/money_amount_text.dart';
+
 import '../../data/repositories/balance_report_repository.dart';
 import '../../domain/account.dart';
 import '../../state/account_store.dart';
@@ -83,9 +85,7 @@ class _BalanceMismatchCardsState extends State<BalanceMismatchCards> {
   Future<void> _answer(BalanceMismatch mismatch, {required bool update}) async {
     if (_saving) return;
     setState(() => _saving = true);
-    var message = update
-        ? 'Balance updated'
-        : 'Balance not updated';
+    var message = update ? 'Balance updated' : 'Balance not updated';
     try {
       if (update) {
         await _reports.adjust(mismatch);
@@ -171,14 +171,20 @@ class _BalanceMismatchCardsState extends State<BalanceMismatchCards> {
             child: Text.rich(
               TextSpan(
                 children: [
-                  TextSpan(
-                    text: '${money(mismatch.appMinor)}  →  ',
-                    style: TextStyle(
+                  ...MoneyAmountText.styledSpans(
+                    context,
+                    money(mismatch.appMinor),
+                    style: figure.copyWith(
                       color: colors.muted,
                       fontWeight: FontWeight.w500,
                     ),
                   ),
-                  TextSpan(text: money(mismatch.reportedMinor)),
+                  const TextSpan(text: '  \u2192  '),
+                  ...MoneyAmountText.styledSpans(
+                    context,
+                    money(mismatch.reportedMinor),
+                    style: figure,
+                  ),
                 ],
               ),
               style: figure,

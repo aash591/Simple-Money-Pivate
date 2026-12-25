@@ -2,6 +2,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../components/money_amount_text.dart';
+
 import '../components/app_toggle.dart';
 
 import 'package:flutter/rendering.dart';
@@ -583,7 +585,7 @@ class AmountHero extends StatelessWidget {
     children: [
       FittedBox(
         fit: BoxFit.scaleDown,
-        child: Text(
+        child: MoneyAmountText(
           amount,
           maxLines: 1,
           style: AppTypography.amount.copyWith(color: color),
@@ -706,7 +708,7 @@ class _TransactionDetailRowState extends State<TransactionDetailRow> {
                     ),
                   ),
                   const SizedBox(height: 4),
-                  Text(
+                  MoneyAmountText(
                     value,
                     maxLines: _expanded ? null : maxLines,
                     overflow: _expanded ? null : TextOverflow.ellipsis,
@@ -823,7 +825,7 @@ class TransactionSwitchRow extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 2),
-                    Text(
+                    MoneyAmountText(
                       value,
                       style: TextStyle(fontSize: 12.5, color: colors.muted),
                     ),
@@ -1131,7 +1133,7 @@ class SuggestionChips extends StatelessWidget {
                               color: colors.primary,
                             ),
                             const SizedBox(width: 5),
-                            Text(
+                            MoneyAmountText(
                               value,
                               maxLines: 1,
                               style: TextStyle(

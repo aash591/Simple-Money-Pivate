@@ -3,6 +3,8 @@ library;
 
 import 'package:flutter/material.dart';
 
+import '../../components/money_amount_text.dart';
+
 import '../../theme/app_theme.dart';
 
 class StatementSectionLabel extends StatelessWidget {
@@ -81,7 +83,7 @@ class StatementPickerRow extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                     ),
                     const SizedBox(height: 3),
-                    Text(
+                    MoneyAmountText(
                       value,
                       style: theme.textTheme.titleMedium?.copyWith(
                         fontSize: 15,

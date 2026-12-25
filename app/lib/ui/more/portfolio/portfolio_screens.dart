@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+
+import '../../components/money_amount_text.dart';
+
 import 'package:intl/intl.dart';
 
 import '../../../domain/account.dart';
@@ -381,7 +384,7 @@ class _BrokerTile extends StatelessWidget {
                 FittedBox(
                   fit: BoxFit.scaleDown,
                   alignment: Alignment.centerLeft,
-                  child: Text(
+                  child: MoneyAmountText(
                     _money(value, broker),
                     style: text.headlineSmall?.copyWith(
                       fontWeight: FontWeight.w700,
@@ -391,7 +394,7 @@ class _BrokerTile extends StatelessWidget {
                 ),
                 const SizedBox(height: 6),
                 if (cost > 0)
-                  Text(
+                  MoneyAmountText(
                     '${_signed(gain, broker)} (${_percent(gain / cost)})',
                     overflow: TextOverflow.ellipsis,
                     style: text.bodySmall?.copyWith(
@@ -792,14 +795,14 @@ class _HoldingRow extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.end,
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(
+          MoneyAmountText(
             own != null
                 ? _moneyIn(own, code)
                 : _money(value ?? position.costMinor, broker),
             style: text.titleSmall,
           ),
           if (own != null)
-            Text(
+            MoneyAmountText(
               value == null ? 'no rate yet' : '≈ ${_money(value, broker)}',
               style: text.bodySmall,
             ),
@@ -951,14 +954,14 @@ class HoldingScreen extends StatelessWidget {
                           ),
                           const SizedBox(height: 6),
                         ],
-                        Text(
+                        MoneyAmountText(
                           value == null ? '—' : _money(value, broker),
                           style: text.headlineMedium?.copyWith(
                             fontWeight: FontWeight.w800,
                           ),
                         ),
                         if (own != null)
-                          Text(
+                          MoneyAmountText(
                             '${_heldIn(own, code)}'
                             '${value == null ? ' · no rate yet' : ''}',
                             style: text.bodyMedium?.copyWith(
@@ -966,7 +969,7 @@ class HoldingScreen extends StatelessWidget {
                             ),
                           ),
                         if (gain != null && fraction != null)
-                          Text(
+                          MoneyAmountText(
                             '${_signed(gain, broker)} (${_percent(fraction)})',
                             style: text.bodyMedium?.copyWith(
                               color: _gainColor(context, gain),
@@ -1039,7 +1042,7 @@ class HoldingScreen extends StatelessWidget {
                             subtitle:
                                 '${DateFormat('d MMM y').format(t.date)}'
                                 '${t.feesMinor > 0 ? ' · fees ${_money(t.feesMinor, broker)}' : ''}',
-                            trailing: Text(
+                            trailing: MoneyAmountText(
                               _signed(t.cashEffectMinor, broker),
                               style: text.titleSmall?.copyWith(
                                 color: _gainColor(context, t.cashEffectMinor),
@@ -1168,7 +1171,7 @@ class _BrokerCard extends StatelessWidget {
             ),
             for (final MapEntry(key: code, value: part) in foreign.entries) ...[
               const SizedBox(height: 6),
-              Text(
+              MoneyAmountText(
                 part.converted == null
                     ? '${_heldIn(part.own, code)} · no rate yet, '
                           'counted at cost'
@@ -1217,7 +1220,7 @@ class _StatRow extends StatelessWidget {
             child: FittedBox(
               fit: BoxFit.scaleDown,
               alignment: Alignment.centerRight,
-              child: Text(
+              child: MoneyAmountText(
                 value,
                 style: text.titleMedium?.copyWith(
                   fontWeight: FontWeight.w700,

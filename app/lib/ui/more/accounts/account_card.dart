@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../components/money_amount_text.dart';
+
 import '../../../domain/account.dart';
 import '../../../domain/currency_scope.dart';
 import '../../components/account_tile.dart';
@@ -189,11 +191,11 @@ class _AccountCardState extends State<AccountCard> {
                       ),
                       const SizedBox(height: 5),
                       balanceEditor ??
-                          Text(
+                          MoneyAmountText(
                             card
                                 ? money(account.availableCreditLimitMinor)
                                 : balanceKnown
-                                ? account.formattedBalance
+                                ? money(account.balanceMinor)
                                 : 'Set balance',
                             style: text.headlineSmall?.copyWith(
                               color: !card && !balanceKnown
@@ -214,7 +216,7 @@ class _AccountCardState extends State<AccountCard> {
                             Expanded(
                               child:
                                   creditLimitEditor ??
-                                  Text(
+                                  MoneyAmountText(
                                     money(account.creditLimitMinor),
                                     textAlign: TextAlign.end,
                                     style: text.labelLarge,
@@ -312,7 +314,7 @@ class _AccountEquivalent extends StatelessWidget {
           );
     return Padding(
       padding: const EdgeInsets.only(top: 4),
-      child: Text(
+      child: MoneyAmountText(
         amount == null ? 'Rate unavailable' : '≈ $amount',
         semanticsLabel: amount == null ? null : 'Approximately $amount',
         textAlign: TextAlign.end,

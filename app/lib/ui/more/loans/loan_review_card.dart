@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../components/money_amount_text.dart';
+
 import '../../components/adaptive_sheet.dart';
 import '../../theme/sheet_colors.dart';
 import '../../components/settled_progress.dart';
@@ -48,7 +50,7 @@ class LoanReviewFact extends StatelessWidget {
     final align = end ? TextAlign.end : TextAlign.start;
     // The tile's chevron sits top right; keep a right-aligned label clear.
     final inset = EdgeInsets.only(right: chevron ? 22 : 0);
-    final valueText = Text(
+    final valueText = MoneyAmountText(
       value,
       textAlign: align,
       style: TextStyle(
@@ -291,7 +293,7 @@ class LoanSummaryCard extends StatelessWidget {
                       FittedBox(
                         fit: BoxFit.scaleDown,
                         alignment: Alignment.centerLeft,
-                        child: Text(
+                        child: MoneyAmountText(
                           amount,
                           maxLines: 1,
                           style: TextStyle(

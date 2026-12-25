@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../theme/app_motion.dart';
 
 import 'private_amount.dart';
+import 'money_amount_text.dart';
 
 /// A money amount whose digits roll like an odometer. Currency symbols, signs
 /// and separators stay still; each digit reel turns on its own.
@@ -42,56 +43,118 @@ class AnimatedAmount extends StatefulWidget {
 
 class _AnimatedAmountState extends State<AnimatedAmount> {
   late final bool _rollOnMount = PrivateAmount.revealing(context);
+  bool _updated = false;
+
+  @override
+  void didUpdateWidget(AnimatedAmount oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.value != widget.value) _updated = true;
+  }
 
   @override
   Widget build(BuildContext context) {
     final formatted = widget.format(widget.value);
-    if (MediaQuery.disableAnimationsOf(context)) {
-      return Text(formatted, style: widget.style, maxLines: 1);
+    final parts = MoneyAmountParts.parse(formatted, allowBare: true);
+    final textStyle = MoneyAmountTypography.whole(
+      DefaultTextStyle.of(context).style
+          .merge(widget.style)
+          .copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
+    );
+    // No individual digit widgets or text measurement at rest. Preserve the
+    // odometer only when the user actually reveals a hidden amount.
+    if (!_rollOnMount ||
+        _updated ||
+        parts == null ||
+        MediaQuery.disableAnimationsOf(context)) {
+      return MoneyAmountText(
+        formatted,
+        style: textStyle,
+        maxLines: 1,
+        allowBare: true,
+      );
     }
-    final textStyle = DefaultTextStyle.of(context).style
-        .merge(widget.style)
-        .copyWith(fontFeatures: const [FontFeature.tabularFigures()]);
+    final fractionStyle = MoneyAmountTypography.fraction(textStyle);
+    final prefixStyle = MoneyAmountTypography.prefix(textStyle);
     final scaler = MediaQuery.textScalerOf(context);
     final direction = Directionality.of(context);
-    var width = 0.0, height = 0.0;
-    for (var digit = 0; digit < 10; digit++) {
-      final painter = TextPainter(
-        text: TextSpan(text: '$digit', style: textStyle),
-        textDirection: direction,
-        textScaler: scaler,
-        maxLines: 1,
-      )..layout();
-      width = math.max(width, painter.width);
-      height = math.max(height, painter.height);
-      painter.dispose();
+
+    (double width, double height, double baseline) metrics(TextStyle style) {
+      var width = 0.0, height = 0.0, baseline = 0.0;
+      for (var digit = 0; digit < 10; digit++) {
+        final painter = TextPainter(
+          text: TextSpan(text: '$digit', style: style),
+          textDirection: direction,
+          textScaler: scaler,
+          maxLines: 1,
+        )..layout();
+        width = math.max(width, painter.width);
+        height = math.max(height, painter.height);
+        baseline = math.max(
+          baseline,
+          painter.computeDistanceToActualBaseline(TextBaseline.alphabetic),
+        );
+        painter.dispose();
+      }
+      return (width, height, baseline);
     }
-    final characters = formatted.characters.toList();
-    var place = characters.where((c) => int.tryParse(c) != null).length;
+
+    final whole = metrics(textStyle);
+    final fraction = metrics(fractionStyle);
+    final prefix = parts.displayPrefix(context);
+    var place = ('${parts.whole}${parts.fraction}').characters
+        .where((c) => int.tryParse(c) != null)
+        .length;
+    List<Widget> reels(
+      String value,
+      TextStyle style,
+      (double, double, double) size,
+    ) => [
+      for (final character in value.characters)
+        if (int.tryParse(character) case final digit?)
+          _DigitReel(
+            key: ValueKey(--place),
+            digit: digit,
+            place: place,
+            roll: true,
+            width: size.$1,
+            height: size.$2,
+            style: style,
+          )
+        else
+          Text(character, style: style, maxLines: 1),
+    ];
+
     return Semantics(
       label: formatted,
       child: ExcludeSemantics(
-        // Its own layer: while the digits roll, only they repaint, not the
-        // card (and its charts) around them.
         child: RepaintBoundary(
           child: Row(
             mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              for (final character in characters)
-                if (int.tryParse(character) case final digit?)
-                  _DigitReel(
-                    // Keep decimal places aligned when the number
-                    // grows/shrinks.
-                    key: ValueKey(--place),
-                    digit: digit,
-                    place: place,
-                    roll: _rollOnMount,
-                    width: width,
-                    height: height,
-                    style: textStyle,
-                  )
-                else
-                  Text(character, style: textStyle, maxLines: 1),
+              if (parts.sign.isNotEmpty)
+                Text(parts.sign, style: textStyle, maxLines: 1),
+              if (prefix.isNotEmpty)
+                Padding(
+                  padding: EdgeInsets.only(
+                    top: scaler.scale(
+                      MoneyAmountTypography.prefixTop(textStyle),
+                    ),
+                    right: prefix.endsWith(' ') ? 0 : 1,
+                  ),
+                  child: Text(prefix, style: prefixStyle, maxLines: 1),
+                ),
+              ...reels(parts.whole, textStyle, whole),
+              if (parts.fraction.isNotEmpty)
+                Padding(
+                  padding: EdgeInsets.only(
+                    top: math.max(0.0, whole.$3 - fraction.$3),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: reels(parts.fraction, fractionStyle, fraction),
+                  ),
+                ),
             ],
           ),
         ),

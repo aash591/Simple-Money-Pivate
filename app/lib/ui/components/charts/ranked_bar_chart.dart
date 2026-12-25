@@ -3,6 +3,8 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 
+import '../money_amount_text.dart';
+
 import 'chart_data.dart';
 import 'chart_motion.dart';
 import 'chart_palette.dart';
@@ -145,7 +147,7 @@ class _RankedBarChartState extends State<RankedBarChart>
                               child: FittedBox(
                                 fit: BoxFit.scaleDown,
                                 alignment: Alignment.centerRight,
-                                child: Text(
+                                child: MoneyAmountText(
                                   format(entries[i].value),
                                   style: const TextStyle(
                                     fontSize: 13,
@@ -184,7 +186,7 @@ class _RankedBarChartState extends State<RankedBarChart>
                             child: FittedBox(
                               fit: BoxFit.scaleDown,
                               alignment: Alignment.centerRight,
-                              child: Text(
+                              child: MoneyAmountText(
                                 format(entries[i].value),
                                 maxLines: 1,
                                 style: const TextStyle(

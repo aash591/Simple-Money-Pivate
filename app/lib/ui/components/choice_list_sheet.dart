@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+
+import 'money_amount_text.dart';
+
 import 'package:flutter/rendering.dart' show RenderAbstractViewport;
 
 import '../theme/sheet_colors.dart';
@@ -480,7 +483,7 @@ class _ChoiceRow<T> extends StatelessWidget {
           ? null
           : Padding(
               padding: const EdgeInsets.only(top: 2),
-              child: Text(
+              child: MoneyAmountText(
                 item.subtitle!,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,

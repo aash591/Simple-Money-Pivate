@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../money_amount_text.dart';
+
 import '../../theme/app_typography.dart';
 
 /// The checkbox and icon, with their padding: where a tap selects the row.
@@ -84,7 +86,7 @@ class TransactionRow extends StatelessWidget {
           final details = Column(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              Text(
+              MoneyAmountText(
                 amount,
                 textAlign: TextAlign.end,
                 style: AppTypography.rowAmount.copyWith(color: amountColor),

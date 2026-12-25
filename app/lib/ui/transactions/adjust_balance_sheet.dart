@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../components/money_amount_text.dart';
+
 import '../components/adaptive_sheet.dart';
 
 import '../../domain/account.dart';
@@ -425,7 +427,7 @@ class _BalancePreview extends StatelessWidget {
           const SizedBox(height: 3),
           FittedBox(
             fit: BoxFit.scaleDown,
-            child: Text(
+            child: MoneyAmountText(
               value,
               style: TextStyle(
                 fontSize: 16,

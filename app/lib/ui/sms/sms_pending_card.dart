@@ -9,6 +9,8 @@ import 'sms_amount_style.dart';
 
 import 'package:flutter/material.dart';
 
+import '../components/money_amount_text.dart';
+
 import '../../data/repositories/sms_import_repository.dart';
 import '../../domain/account.dart';
 import '../../state/sms_import_store.dart';
@@ -85,7 +87,7 @@ class SmsCompactTile extends StatelessWidget {
               constraints: const BoxConstraints(maxWidth: 110),
               child: FittedBox(
                 fit: BoxFit.scaleDown,
-                child: Text(
+                child: MoneyAmountText(
                   '${sms.credit ? '+' : '−'}'
                   '${formatAccountMoney(sms.amountMinor, currency: sms.currency, digits: sms.digits)}',
                   style: theme.textTheme.bodyMedium?.copyWith(
