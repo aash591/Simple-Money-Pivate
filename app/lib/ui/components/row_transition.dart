@@ -1,13 +1,10 @@
 import 'package:flutter/material.dart';
 
-/// A list row that unfolds when it is new and folds away when it leaves, so
-/// an entry arriving (added here, or from another phone) or being deleted is
-/// seen happening rather than popping in or out. A new row also glows with
-/// the accent for a moment, to show where it landed.
-///
-/// Give it a key from the row's identity (e.g. `ValueKey(transaction.id)`),
-/// so the same row keeps its state across rebuilds. With animations turned
-/// off on the phone, rows just appear and disappear.
+import 'row_reveal.dart';
+
+/// A list row that uses the same reveal as conditional form rows. A newly
+/// arrived transaction also glows with the accent for a moment to show where
+/// it landed; an existing row never replays merely because it was rebuilt.
 class RowTransition extends StatefulWidget {
   const RowTransition({
     super.key,
@@ -17,13 +14,13 @@ class RowTransition extends StatefulWidget {
   });
   final Widget child;
 
-  /// New since the list was last shown: unfolds when first built.
+  /// True only for the first presentation of a newly arrived transaction.
   final bool entering;
 
   /// Deleted: folds away (and can't be tapped meanwhile).
   final bool leaving;
 
-  static const duration = Duration(milliseconds: 320);
+  static const duration = RowReveal.duration;
   static const glow = Duration(milliseconds: 1400);
 
   @override
@@ -31,57 +28,27 @@ class RowTransition extends StatefulWidget {
 }
 
 class _RowTransitionState extends State<RowTransition>
-    with TickerProviderStateMixin {
-  late final _size = AnimationController(
-    vsync: this,
-    duration: RowTransition.duration,
-    value: widget.entering && !widget.leaving ? 0 : 1,
-  );
+    with SingleTickerProviderStateMixin {
   late final _glow = AnimationController(
     vsync: this,
     duration: RowTransition.glow,
-    value: widget.entering ? 1 : 0,
   );
-  late final _curve = CurvedAnimation(
-    parent: _size,
-    curve: Curves.easeOutCubic,
-    reverseCurve: Curves.easeInCubic,
-  );
+  bool _initialized = false;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (MediaQuery.disableAnimationsOf(context)) {
-      _size.duration = Duration.zero;
-      _glow.duration = Duration.zero;
+    final reduced = MediaQuery.disableAnimationsOf(context);
+    if (reduced) {
+      _glow.value = 0;
+    } else if (!_initialized && widget.entering && !widget.leaving) {
+      _glow.reverse(from: 1);
     }
-  }
-
-  @override
-  void initState() {
-    super.initState();
-    if (widget.leaving) {
-      _size.reverse();
-    } else if (widget.entering) {
-      _size.forward();
-      _glow.reverse();
-    }
-  }
-
-  @override
-  void didUpdateWidget(RowTransition old) {
-    super.didUpdateWidget(old);
-    if (widget.leaving && !old.leaving) {
-      _size.reverse();
-    } else if (!widget.leaving && old.leaving) {
-      _size.forward(); // Back again (e.g. the deletion was undone).
-    }
+    _initialized = true;
   }
 
   @override
   void dispose() {
-    _curve.dispose();
-    _size.dispose();
     _glow.dispose();
     super.dispose();
   }
@@ -89,27 +56,22 @@ class _RowTransitionState extends State<RowTransition>
   @override
   Widget build(BuildContext context) {
     final accent = Theme.of(context).colorScheme.primary;
-    return SizeTransition(
-      sizeFactor: _curve,
-      axisAlignment: -1,
-      child: FadeTransition(
-        opacity: _curve,
-        child: IgnorePointer(
-          ignoring: widget.leaving,
-          child: AnimatedBuilder(
-            animation: _glow,
-            builder: (context, child) => DecoratedBox(
-              decoration: BoxDecoration(
-                color: accent.withValues(
-                  alpha: .14 * Curves.easeIn.transform(_glow.value),
+    return RowReveal(
+      animateInitial: widget.entering && !widget.leaving,
+      child: widget.leaving
+          ? null
+          : AnimatedBuilder(
+              animation: _glow,
+              builder: (context, child) => DecoratedBox(
+                decoration: BoxDecoration(
+                  color: accent.withValues(
+                    alpha: .14 * Curves.easeIn.transform(_glow.value),
+                  ),
                 ),
+                child: child,
               ),
-              child: child,
+              child: widget.child,
             ),
-            child: widget.child,
-          ),
-        ),
-      ),
     );
   }
 }

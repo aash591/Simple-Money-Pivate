@@ -17,6 +17,7 @@ import '../components/adaptive_sheet.dart';
 import '../components/app_icon.dart';
 import '../components/modal_transition.dart';
 import '../components/page_motion.dart';
+import '../components/row_reveal.dart';
 import '../theme/sheet_colors.dart';
 
 /// "Mar 18, 2026".
@@ -616,14 +617,42 @@ class TransactionDetailsCard extends StatelessWidget {
       child: Column(
         children: [
           for (var i = 0; i < rows.length; i++) ...[
-            if (i > 0)
-              Divider(height: 1, thickness: 1, indent: 66, color: divider),
-            rows[i],
+            if (rows[i] case final TransactionDetailReveal reveal)
+              reveal.withDivider(i > 0 ? divider : null)
+            else ...[
+              if (i > 0)
+                Divider(height: 1, thickness: 1, indent: 66, color: divider),
+              rows[i],
+            ],
           ],
         ],
       ),
     );
   }
+}
+
+/// An optional detail row that keeps the surrounding card's dividers in
+/// step with its visibility. Keep this slot mounted, passing null when
+/// hidden, rather than conditionally inserting the wrapper itself.
+class TransactionDetailReveal extends StatelessWidget {
+  const TransactionDetailReveal({super.key, required this.child});
+  final Widget? child;
+
+  Widget withDivider(Color? divider) => RowReveal(
+    key: key,
+    child: child == null
+        ? null
+        : Column(
+            children: [
+              if (divider != null)
+                Divider(height: 1, thickness: 1, indent: 66, color: divider),
+              child!,
+            ],
+          ),
+  );
+
+  @override
+  Widget build(BuildContext context) => withDivider(null);
 }
 
 /// One row of a details card: a 42dp circular icon, a small muted label

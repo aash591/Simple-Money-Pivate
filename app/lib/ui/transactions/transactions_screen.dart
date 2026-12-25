@@ -247,15 +247,41 @@ class TransactionsScreenState extends State<TransactionsScreen>
   /// are new and which were deleted when it reloads (see [RowTransition]).
   Map<int, MoneyTransaction>? _lastShown;
 
-  /// When each new transaction arrived: built soon after, its row unfolds.
+  /// New ledger ids eligible for exactly one reveal in the current view.
+  /// Filtering, switching periods, or remounting a row is not a new arrival.
   final _arrived = <int, DateTime>{};
+  Object? _arrivedInView;
 
   /// Deleted transactions, still drawn while their rows fold away.
   final _leaving = <int, MoneyTransaction>{};
   List<MoneyTransaction>? _withLeaving;
+  final _leavingTimers = <Timer>{};
 
-  bool _isNew(int id) {
-    final at = _arrived[id];
+  Object get _arrivalView => (
+    _activeRange,
+    _query,
+    _filter,
+    _accountId,
+    _categoryId,
+    _linked?.ids,
+    _grouping,
+    _chosenCurrency,
+    _needsAttentionOnly,
+    _readyToSaveOnly,
+    BalanceAdjustmentSettings.instance.historyOnly,
+  );
+
+  void _discardArrivalsForChangedView() {
+    final view = _arrivalView;
+    if (view != _arrivedInView) {
+      _arrived.clear();
+      _arrivedInView = view;
+    }
+  }
+
+  bool _takeArrival(int id) {
+    _discardArrivalsForChangedView();
+    final at = _arrived.remove(id);
     return at != null &&
         DateTime.now().difference(at) < const Duration(seconds: 2);
   }
@@ -264,7 +290,8 @@ class TransactionsScreenState extends State<TransactionsScreen>
   /// first load animates nothing.
   void _trackChanges() {
     final store = widget.transactionStore;
-    if (store.loading) return;
+    if (store.loading || store.loadError != null) return;
+    _discardArrivalsForChangedView();
     final now = {for (final t in store.transactions) t.id: t};
     final before = _lastShown;
     _lastShown = now;
@@ -284,16 +311,24 @@ class TransactionsScreenState extends State<TransactionsScreen>
     ];
     if (gone.isEmpty) return;
     for (final (id, transaction) in gone) {
+      _arrived.remove(id);
       _leaving[id] = transaction;
     }
-    Timer(RowTransition.duration + const Duration(milliseconds: 40), () {
-      if (!mounted) return;
-      for (final (id, _) in gone) {
-        _leaving.remove(id);
-      }
-      _withLeaving = null;
-      _onStoreChanged();
-    });
+    late final Timer timer;
+    timer = Timer(
+      RowTransition.duration + const Duration(milliseconds: 40),
+      () {
+        _leavingTimers.remove(timer);
+        if (!mounted) return;
+        for (final (id, transaction) in gone) {
+          // An older removal must not finish a later one after an undo.
+          if (identical(_leaving[id], transaction)) _leaving.remove(id);
+        }
+        _withLeaving = null;
+        _onStoreChanged();
+      },
+    );
+    _leavingTimers.add(timer);
   }
 
   List<MoneyTransaction> get _transactions {
@@ -426,6 +461,9 @@ class TransactionsScreenState extends State<TransactionsScreen>
     } else {
       _restoreSavedRange();
     }
+    // Stores are often already loaded when this tab is first opened. Use
+    // that snapshot as the baseline before the first background sync.
+    if (widget.preview == null) _trackChanges();
   }
 
   void _showCategoryIn(int categoryId) {
@@ -451,6 +489,7 @@ class TransactionsScreenState extends State<TransactionsScreen>
   }
 
   void _onPeriodChanged() {
+    _arrived.clear();
     if (mounted) setState(() {});
   }
 
@@ -557,6 +596,9 @@ class TransactionsScreenState extends State<TransactionsScreen>
     BalanceAdjustmentSettings.instance.removeListener(_onStoreChanged);
     widget.categoryStore.removeListener(_onStoreChanged);
     widget.transactionStore.removeListener(_onTransactionStoreChanged);
+    for (final timer in _leavingTimers) {
+      timer.cancel();
+    }
     _settle.dispose();
     _fold.dispose();
     _searchController.dispose();
@@ -1642,6 +1684,14 @@ class TransactionsScreenState extends State<TransactionsScreen>
         ? _visibleFrom(periodTransactions)
         : periodTransactions;
     final currency = _currencyFor(range);
+    final animateArrivals =
+        widget.preview == null &&
+        range == _activeRange &&
+        TickerMode.of(context);
+    if (range == _activeRange) {
+      _discardArrivalsForChangedView();
+      if (!animateArrivals) _arrived.clear();
+    }
     // The list itself shows the newest transactions first and takes more as
     // it is scrolled, so a wide range such as All time never lays out (or
     // even groups) thousands of rows at once. Totals above it still cover the
@@ -1714,6 +1764,7 @@ class TransactionsScreenState extends State<TransactionsScreen>
     }
     _TransactionGroup groupAt(int index) {
       return _TransactionGroup(
+        key: ValueKey(byDate[index].date),
         date: byDate[index].date,
         transactions: byDate[index].transactions,
         // A day whose only activity was in another currency — or
@@ -1736,7 +1787,7 @@ class TransactionsScreenState extends State<TransactionsScreen>
         onOpen: _openTransaction,
         selection: _selection,
         onToggle: widget.preview == null ? _toggleSelected : null,
-        entering: _isNew,
+        entering: animateArrivals ? _takeArrival : null,
         leaving: _leaving.keys.toSet(),
       );
     }
@@ -1752,14 +1803,24 @@ class TransactionsScreenState extends State<TransactionsScreen>
       }
     }
 
-    Widget dayRun(int first, int end) => SliverList.builder(
-      itemCount: end - first,
-      itemBuilder: (context, local) {
-        final index = first + local;
-        maybeLoad(starts[index] + byDate[index].transactions.length - 1);
-        return groupAt(index);
-      },
-    );
+    Widget dayRun(int first, int end) {
+      final indices = {
+        for (var index = first; index < end; index++)
+          ValueKey(byDate[index].date): index - first,
+      };
+      return SliverList.builder(
+        // Runs adjacent to a large day keep the same identity even when a
+        // new date is inserted before them.
+        key: ValueKey(('day-run', first == 0 ? null : byDate[first - 1].date)),
+        itemCount: end - first,
+        findChildIndexCallback: (key) => indices[key],
+        itemBuilder: (context, local) {
+          final index = first + local;
+          maybeLoad(starts[index] + byDate[index].transactions.length - 1);
+          return groupAt(index);
+        },
+      );
+    }
 
     Widget datedSliver() {
       if (!byDate.indexed.any((entry) => isLarge(entry.$1))) {
@@ -1781,6 +1842,10 @@ class TransactionsScreenState extends State<TransactionsScreen>
       return SliverMainAxisGroup(slivers: slivers);
     }
 
+    final categoryIndices = {
+      for (final (index, group) in byCategory.indexed)
+        ValueKey(group.key): index,
+    };
     return RefreshIndicator(
       onRefresh: _refresh,
       child: SheetScrollIndicator(
@@ -1855,8 +1920,13 @@ class TransactionsScreenState extends State<TransactionsScreen>
                 ),
                 sliver: SliverList.builder(
                   itemCount: byCategory.length,
-                  itemBuilder: (context, index) =>
-                      _buildCategoryGroup(context, byCategory[index], currency),
+                  findChildIndexCallback: (key) => categoryIndices[key],
+                  itemBuilder: (context, index) => _buildCategoryGroup(
+                    context,
+                    byCategory[index],
+                    currency,
+                    animateArrivals: animateArrivals,
+                  ),
                 ),
               )
             else
@@ -2511,11 +2581,13 @@ class TransactionsScreenState extends State<TransactionsScreen>
   Widget _buildCategoryGroup(
     BuildContext context,
     _CategorizedTransactions group,
-    TransactionCurrency currency,
-  ) {
+    TransactionCurrency currency, {
+    required bool animateArrivals,
+  }) {
     final category = group.category;
     final expanded = _expandedGroups.contains(group.key);
     return _CategoryGroup(
+      key: ValueKey(group.key),
       title: group.label,
       showHeader: _categoryId == null || group.category?.id != _categoryId,
       icon: category == null
@@ -2541,7 +2613,7 @@ class TransactionsScreenState extends State<TransactionsScreen>
       onOpen: _openTransaction,
       selection: _selection,
       onToggle: widget.preview == null ? _toggleSelected : null,
-      entering: _isNew,
+      entering: animateArrivals ? _takeArrival : null,
       leaving: _leaving.keys.toSet(),
     );
   }

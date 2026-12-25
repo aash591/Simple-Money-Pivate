@@ -27,6 +27,11 @@ import 'package:simple_money/ui/components/glass_button.dart';
 import 'package:simple_money/ui/components/number_keypad.dart';
 import 'package:simple_money/ui/components/popup_zoom.dart';
 import 'package:simple_money/ui/components/app_back_button.dart';
+import 'package:simple_money/ui/components/row_reveal.dart';
+import 'package:simple_money/ui/components/row_transition.dart';
+import 'package:simple_money/ui/components/accent_glow.dart';
+import 'package:simple_money/ui/transactions/transactions_screen.dart';
+import 'package:simple_money/domain/transaction.dart';
 import 'package:simple_money/ui/theme/app_theme.dart';
 import 'package:simple_money/ui/transactions/transaction_sheet.dart';
 import 'package:simple_money/ui/transactions/transaction_widgets.dart';
@@ -269,12 +274,100 @@ void main() {
     await shot('debt_confirm_mid');
     await tester.pumpAndSettle();
     await shot('debt_confirm');
+    final accountRow = find.byKey(const ValueKey('debt-account-reveal'));
+    expect(find.byType(RowReveal), findsWidgets);
+    final full = tester.getSize(accountRow).height;
+    await tester.tap(find.text('Update account balance'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(tester.getSize(accountRow).height, inExclusiveRange(0, full));
+    await shot('debt_row_hiding');
+    await tester.pumpAndSettle();
+    expect(find.text('Paid from'), findsNothing);
+    await tester.tap(find.text('Update account balance'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(tester.getSize(accountRow).height, inExclusiveRange(0, full));
+    await shot('debt_row_reveal');
+    await tester.pumpAndSettle();
+    expect(tester.getSize(accountRow).height, closeTo(full, 1));
+    expect(find.text('Paid from'), findsOneWidget);
+
     await tester.tap(find.byType(AppBackButton).hitTestable().first);
     await tester.pumpAndSettle();
     expect(find.byType(NumberKeypad), findsOneWidget);
     await tester.tap(find.text('Cancel').hitTestable());
     await tester.pumpAndSettle();
     expect(find.byType(DebtSheet), findsNothing);
+    // The same repository reload a Drive peer merge triggers. Use only
+    // synthetic in-memory rows: this does not contact the sync service.
+    final now = DateTime.now();
+    final cafe = categories.categories.firstWhere((c) => c.name == 'Cafe');
+    Future<int> insert(String title, DateTime date) =>
+        transactions.repository.addExpenseOrIncome(
+          type: TransactionType.expense,
+          amountMinor: 123456,
+          accountId: accounts.accounts.single.id,
+          categoryId: cafe.id,
+          title: title,
+          date: date,
+        );
+    await insert(
+      'Existing demo purchase',
+      DateTime(now.year, now.month, 1, 10),
+    );
+    await transactions.load();
+    await tester.pumpWidget(
+      RepaintBoundary(
+        key: boundary,
+        child: MaterialApp(
+          key: const ValueKey('sync-fixture'),
+          debugShowCheckedModeBanner: false,
+          theme: appTheme(Brightness.dark, style: AppStyle.aurora),
+          home: Scaffold(
+            body: AccentGlowScope(
+              child: TransactionsScreen(
+                accountStore: accounts,
+                categoryStore: categories,
+                transactionStore: transactions,
+                initialMonth: DateTime(now.year, now.month),
+                onAddTransaction: () {},
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final existing = find
+        .ancestor(
+          of: find.text('Existing demo purchase'),
+          matching: find.byType(RowTransition),
+        )
+        .first;
+    expect(tester.widget<RowTransition>(existing).entering, isFalse);
+    await insert('Synced demo purchase', DateTime(now.year, now.month, 2, 10));
+    await transactions.load();
+    await tester.pump();
+    final synced = find
+        .ancestor(
+          of: find.text('Synced demo purchase'),
+          matching: find.byType(RowTransition),
+        )
+        .first;
+    final transition = find.descendant(
+      of: synced,
+      matching: find.byType(SizeTransition),
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(
+      tester.widget<SizeTransition>(transition).sizeFactor.value,
+      inExclusiveRange(0, 1),
+    );
+    await shot('sync_row_reveal');
+    await tester.pumpAndSettle();
+    expect(tester.widget<SizeTransition>(transition).sizeFactor.value, 1);
+    await shot('sync_row_settled');
     expect(frames, isNotEmpty);
     expect(tester.takeException(), isNull);
     binding.reportData = report;

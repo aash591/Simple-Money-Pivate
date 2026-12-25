@@ -114,7 +114,10 @@ void main() {
       );
       String summaryText() => tester
           .widgetList<Text>(
-            find.descendant(of: summary, matching: find.byType(Text)),
+            find.descendant(
+              of: summary,
+              matching: find.byWidgetPredicate((w) => w is Text),
+            ),
           )
           .map((text) => text.data ?? '')
           .join(' ');

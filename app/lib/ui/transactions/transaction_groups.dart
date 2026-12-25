@@ -130,6 +130,7 @@ class _CategorizedTransactions {
 /// and expands in place.
 class _CategoryGroup extends StatelessWidget {
   const _CategoryGroup({
+    super.key,
     required this.title,
     required this.showHeader,
     required this.icon,
@@ -362,6 +363,7 @@ class _CategoryGroup extends StatelessWidget {
 
 class _TransactionGroup extends StatelessWidget {
   const _TransactionGroup({
+    super.key,
     required this.date,
     required this.transactions,
     required this.income,
@@ -432,6 +434,7 @@ class _TransactionGroup extends StatelessWidget {
         ValueKey(transaction.id): index,
     };
     return SliverPadding(
+      key: ValueKey(('large-day', date)),
       padding: const EdgeInsets.fromLTRB(18, 0, 18, 22),
       sliver: SliverMainAxisGroup(
         slivers: [

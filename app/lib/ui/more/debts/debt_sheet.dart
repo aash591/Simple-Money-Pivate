@@ -759,17 +759,21 @@ class _DebtSheetState extends State<DebtSheet> {
                 on: account != null,
                 onChanged: _saving ? null : _setUpdatesBalance,
               ),
-              if (account != null)
-                TransactionDetailRow(
-                  leading: EntityIconTile(
-                    chosen: true,
-                    iconKey: account.icon,
-                    fallback: Icons.account_balance_wallet_outlined,
-                  ),
-                  label: kind.paysOut ? 'Paid from' : 'Received in',
-                  value: account.name,
-                  onTap: edit(_pickAccount),
-                ),
+              TransactionDetailReveal(
+                key: const ValueKey('debt-account-reveal'),
+                child: account == null
+                    ? null
+                    : TransactionDetailRow(
+                        leading: EntityIconTile(
+                          chosen: true,
+                          iconKey: account.icon,
+                          fallback: Icons.account_balance_wallet_outlined,
+                        ),
+                        label: kind.paysOut ? 'Paid from' : 'Received in',
+                        value: account.name,
+                        onTap: edit(_pickAccount),
+                      ),
+              ),
             ],
           ),
           if (_looksOld)

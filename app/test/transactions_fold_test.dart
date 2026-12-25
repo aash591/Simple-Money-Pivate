@@ -1,4 +1,6 @@
 import 'package:simple_money/ui/components/transactions/transaction_list_row.dart';
+import 'package:simple_money/ui/components/row_transition.dart';
+import 'package:simple_money/ui/components/money_amount_text.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -81,6 +83,77 @@ Future<Finder> mount(
 }
 
 void main() {
+  testWidgets(
+    'First sync insertion reveals once; initial rows and filters do not replay',
+    (tester) async {
+      await mount(tester, 2);
+      final screen = tester.widget<TransactionsScreen>(
+        find.byType(TransactionsScreen),
+      );
+      final store = screen.transactionStore;
+      Finder row(String title) => find
+          .ancestor(of: find.text(title), matching: find.byType(RowTransition))
+          .first;
+      double factor(String title) => tester
+          .widget<SizeTransition>(
+            find.descendant(
+              of: row(title),
+              matching: find.byType(SizeTransition),
+            ),
+          )
+          .sizeFactor
+          .value;
+      expect(factor('Purchase 1'), 1);
+      expect(tester.widget<RowTransition>(row('Purchase 1')).entering, isFalse);
+      // The same full store reload invoked after a Drive peer merge, not a
+      // local UI save. Existing transaction ids must keep their identity.
+      await tester.runAsync(() async {
+        await store.repository.addExpenseOrIncome(
+          type: TransactionType.expense,
+          amountMinor: 2500,
+          accountId: screen.accountStore.accounts.single.id,
+          categoryId: screen.categoryStore.categories
+              .firstWhere((c) => c.name == 'Cafe')
+              .id,
+          title: 'Synced purchase',
+          date: DateTime(2026, 9, 28, 10),
+        );
+        await store.load();
+      });
+      await tester.pump();
+      expect(
+        tester.widget<RowTransition>(row('Synced purchase')).entering,
+        isTrue,
+      );
+      expect(factor('Synced purchase'), 0);
+      await tester.pump(const Duration(milliseconds: 160));
+      expect(factor('Synced purchase'), inExclusiveRange(0.0, 1.0));
+      await tester.pumpAndSettle();
+      expect(factor('Synced purchase'), 1);
+      expect(factor('Purchase 1'), 1);
+
+      // Search removes the row from the tree, then restores it immediately.
+      // This is not a ledger insertion and must not start another reveal.
+      await tester.tap(find.byTooltip('Search transactions'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('transaction-search')),
+        'no such transaction',
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Synced purchase'), findsNothing);
+      await tester.tap(find.byTooltip('Clear search'));
+      await tester.pump();
+      expect(factor('Synced purchase'), 1);
+      expect(
+        tester.widget<RowTransition>(row('Synced purchase')).entering,
+        isFalse,
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets('dense day mounts only visible rows and reaches older dates', (
     tester,
   ) async {
@@ -123,9 +196,10 @@ void main() {
         final column = find
             .ancestor(of: labelFinder, matching: find.byType(Column))
             .first;
-        final value = find
-            .descendant(of: column, matching: find.byType(Text))
-            .at(1);
+        final value = find.descendant(
+          of: column,
+          matching: find.byType(MoneyAmountText),
+        );
         final row = find.ancestor(of: column, matching: find.byType(Row)).first;
         final arrow = find.descendant(of: row, matching: find.byIcon(icon));
         final labelRect = tester.getRect(labelFinder);
