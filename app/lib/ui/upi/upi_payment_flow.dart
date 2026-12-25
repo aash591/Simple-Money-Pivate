@@ -697,17 +697,7 @@ class _UpiPaymentFlowState extends State<UpiPaymentFlow> {
 
   Future<void> _delete() async {
     if (_busy || _exitAlert || _draft == null) return;
-    _exitAlert = true;
-    final confirmed = await showConfirmationAlert(
-      context,
-      title: 'Delete this draft?',
-      message: 'Deletes this draft for good. Your balance doesn’t change.',
-      confirmLabel: 'Yes, delete',
-      cancelLabel: 'Cancel',
-      confirmFirst: true,
-    );
-    _exitAlert = false;
-    if (!mounted || !confirmed) return;
+    // The caller has already confirmed Delete draft in the first alert.
     setState(() {
       _busy = true;
       _error = null;

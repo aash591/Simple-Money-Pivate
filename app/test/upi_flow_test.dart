@@ -763,7 +763,7 @@ void main() {
   );
 
   testUpiWidgets(
-    'No can keep pending, reopen and delete without posting expense',
+    'No can keep pending, reopen and delete after only one confirmation',
     (tester) async {
       await pump(tester);
       await preparePayment(tester);
@@ -796,17 +796,9 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Delete draft'));
       await tester.pumpAndSettle();
-      expect(find.text('Delete this draft?'), findsOneWidget);
-      expect((await UpiRepository(db).load()).length, 1);
-      await tester.tap(find.text('Cancel'));
-      await tester.pumpAndSettle();
-      expect((await UpiRepository(db).load()).length, 1);
-      await tester.tap(find.text('No'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Delete draft'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Yes, delete'));
-      await tester.pumpAndSettle();
+      expect(find.text('Delete this draft?'), findsNothing);
+      expect(find.text('Yes, delete'), findsNothing);
+      expect(platform.cancelled, isNotEmpty);
       expect(await UpiRepository(db).load(), isEmpty);
       expect(transactions.transactions, isEmpty);
       expect(accounts.accounts.single.balanceMinor, 10000);
