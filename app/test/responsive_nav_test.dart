@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -167,6 +168,88 @@ void main() {
       semantics.dispose();
     },
   );
+
+  for (final style in AppStyle.values) {
+    testWidgets(
+      '${style.name}: web press frost and shared jelly follow mouse drag',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(1440, 900);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        addTearDown(tester.view.resetPhysicalSize);
+        var selected = 0;
+        final calls = <int>[];
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: appTheme(Brightness.dark, style: style),
+            home: StatefulBuilder(
+              builder: (context, setState) => Scaffold(
+                extendBody: true,
+                body: const ColoredBox(color: Colors.deepPurple),
+                bottomNavigationBar: LiquidGlassNavBar(
+                  selectedIndex: selected,
+                  onDestinationSelected: (i) => setState(() {
+                    selected = i;
+                    calls.add(i);
+                  }),
+                  destinations: _destinations,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final pill = find.byKey(const Key('liquid-nav-pill'));
+        final frost = find.byKey(const Key('liquid-nav-frosted-press'));
+        double position() => tester.widget<Positioned>(pill).left!;
+        double stretch() => tester
+            .widget<Transform>(
+              find.descendant(of: pill, matching: find.byType(Transform)).first,
+            )
+            .transform
+            .storage[0];
+        final resting = position();
+        expect(stretch(), closeTo(1, .001));
+        expect(frost, findsNothing);
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        await mouse.down(tester.getCenter(_tab(0)));
+        await tester.pump(const Duration(milliseconds: 150));
+        await tester.pump(const Duration(milliseconds: 160));
+        expect(
+          frost,
+          kIsWeb && style != AppStyle.simple ? findsOneWidget : findsNothing,
+        );
+        if (style == AppStyle.simple)
+          expect(find.byType(BackdropFilter), findsNothing);
+        expect(stretch(), greaterThan(1.05));
+        await mouse.moveTo(tester.getCenter(_tab(1)));
+        await tester.pump(const Duration(milliseconds: 16));
+        await mouse.moveTo(tester.getCenter(_tab(2)));
+        await tester.pump(const Duration(milliseconds: 16));
+        expect(position(), greaterThan(resting + 150));
+        // Moving the pill is a preview; the page changes only when released.
+        expect(calls, isEmpty);
+        await mouse.moveTo(tester.getCenter(_tab(3)));
+        await tester.pump(const Duration(milliseconds: 16));
+        await mouse.up();
+        await tester.pumpAndSettle();
+        expect(selected, 3);
+        expect(calls, [3]);
+        expect(frost, findsNothing);
+        expect(position(), closeTo(resting + 312, .01));
+        expect(stretch(), closeTo(1, .001));
+        // A cancelled mouse drag returns to the same selected tab.
+        await mouse.down(tester.getCenter(_tab(3)));
+        await mouse.moveTo(tester.getCenter(_tab(1)));
+        await tester.pump(const Duration(milliseconds: 16));
+        await mouse.cancel();
+        await tester.pumpAndSettle();
+        expect(calls, [3]);
+        expect(position(), closeTo(resting + 312, .01));
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
 
   test('end FAB follows content gutter while preserving vertical offset and safe insets', () {
     ScaffoldPrelayoutGeometry geometry(

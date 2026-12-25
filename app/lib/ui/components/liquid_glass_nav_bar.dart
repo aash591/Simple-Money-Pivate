@@ -143,6 +143,10 @@ class _LiquidGlassNavBarState extends State<LiquidGlassNavBar>
   ui.FragmentShader? _pillShader;
 
   int get _last => widget.destinations.length - 1;
+  // Flutter reports an accepted drag's PointerCancelEvent through onDragEnd.
+  // Keep cancellation separate from a real pointer-up so losing a browser
+  // gesture (or Android touch) never navigates to the previewed tab.
+  bool _pointerCancelled = false;
 
   /// Low-end phones: the bar, pill and droplet look and move just the same,
   /// but nothing behind them is blurred or bent. The lens and blur re-read
@@ -156,7 +160,7 @@ class _LiquidGlassNavBarState extends State<LiquidGlassNavBar>
     _position.addListener(_wakeTrail);
     // Low-end phones draw the same bar without its filters (see [_noFilter]),
     // so they never need the lens.
-    if (ui.ImageFilter.isShaderFilterSupported && !_noFilter) {
+    if (!kIsWeb && ui.ImageFilter.isShaderFilterSupported && !_noFilter) {
       _loadShaders();
     }
   }
@@ -354,7 +358,7 @@ class _LiquidGlassNavBarState extends State<LiquidGlassNavBar>
       route?.animation,
       route?.secondaryAnimation,
     ]);
-    return GestureDetector(
+    final gesture = GestureDetector(
       behavior: HitTestBehavior.opaque,
       // Each tab announces itself.
       excludeFromSemantics: true,
@@ -376,7 +380,11 @@ class _LiquidGlassNavBarState extends State<LiquidGlassNavBar>
       },
       onHorizontalDragEnd: (_) {
         _letGo();
-        _select(_position.value.round().clamp(0, _last));
+        if (_pointerCancelled) {
+          _settleOn(widget.selectedIndex);
+        } else {
+          _select(_position.value.round().clamp(0, _last));
+        }
       },
       onHorizontalDragCancel: () {
         _letGo();
@@ -455,10 +463,13 @@ class _LiquidGlassNavBarState extends State<LiquidGlassNavBar>
               animation: Listenable.merge([_position, _press, _lag]),
               builder: (context, _) {
                 final press = Curves.easeOut.transform(_press.value);
-                // Keep the selected fill visible when the web renderer can't
-                // replace it with the refracting lens.
-                final lensPress = kIsWeb ? 0.0 : press;
-                final fillOpacity = 1 - lensPress;
+                // Browsers cannot refract the backdrop. Use the same pressed
+                // pill geometry and clipping, but frost the glass behind its
+                // selected artwork instead. Simple and the no-filter fallback
+                // keep their opaque web fill.
+                final webFrost = kIsWeb && !simple && !_noFilter;
+                final lensPress = kIsWeb && !webFrost ? 0.0 : press;
+                final fillOpacity = 1 - lensPress * (webFrost ? .65 : 1);
                 // The pill trails slightly behind the finger.
                 final lag = _lag.value.clamp(-.4, .4);
                 // Movement flattens the lens and stretches its trailing edge;
@@ -518,7 +529,12 @@ class _LiquidGlassNavBarState extends State<LiquidGlassNavBar>
                     ),
                   ),
                 );
-                Widget pill(Widget child, {bool shadow = false}) => Positioned(
+                Widget pill(
+                  Widget child, {
+                  bool shadow = false,
+                  bool indicator = false,
+                }) => Positioned(
+                  key: indicator ? const Key('liquid-nav-pill') : null,
                   left: pillLeft,
                   top: (_height - _handleHeight) / 2,
                   width: tabWidth,
@@ -547,39 +563,53 @@ class _LiquidGlassNavBarState extends State<LiquidGlassNavBar>
                     ),
                   ),
                 );
-                final handle = pill(
-                  DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: simple
-                          ? pillColor.withValues(alpha: fillOpacity)
-                          : null,
-                      gradient: simple
-                          ? null
-                          : LinearGradient(
-                              begin: Alignment.topCenter,
-                              end: Alignment.bottomCenter,
-                              colors: [
-                                pillTop.withValues(alpha: fillOpacity),
-                                pillColor.withValues(alpha: fillOpacity),
-                              ],
-                            ),
-                    ),
-                    // A lit hairline, brightest along the top, like the
-                    // glass discs; it fades with the pill under a press.
-                    child: aurora && fillOpacity > 0
-                        ? DecoratedBox(
-                            position: DecorationPosition.foreground,
-                            decoration: GlassRim(
-                              dark: true,
-                              solid: false,
-                              opacity: fillOpacity,
-                              radius: BorderRadius.circular(_pillRadius),
-                            ),
-                            child: const SizedBox.expand(),
-                          )
+                final handleFill = DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: simple
+                        ? pillColor.withValues(alpha: fillOpacity)
                         : null,
+                    gradient: simple
+                        ? null
+                        : LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [
+                              pillTop.withValues(alpha: fillOpacity),
+                              pillColor.withValues(alpha: fillOpacity),
+                            ],
+                          ),
                   ),
+                  // A lit hairline, brightest along the top, like the
+                  // glass discs; it fades with the pill under a press.
+                  child: aurora && fillOpacity > 0
+                      ? DecoratedBox(
+                          position: DecorationPosition.foreground,
+                          decoration: GlassRim(
+                            dark: true,
+                            solid: false,
+                            opacity: fillOpacity,
+                            radius: BorderRadius.circular(_pillRadius),
+                          ),
+                          child: const SizedBox.expand(),
+                        )
+                      : null,
+                );
+                final handle = pill(
+                  webFrost && lensPress > 0
+                      ? BackdropFilter(
+                          key: const Key('liquid-nav-frosted-press'),
+                          // The bar is already blurred; a soft extra frost
+                          // only inside the moving pill avoids a second
+                          // full-bar filter and keeps labels sharp.
+                          filter: ui.ImageFilter.blur(
+                            sigmaX: 6 * lensPress,
+                            sigmaY: 6 * lensPress,
+                          ),
+                          child: handleFill,
+                        )
+                      : handleFill,
                   shadow: !simple && (!dark || aurora),
+                  indicator: true,
                 );
                 return Stack(
                   clipBehavior: Clip.none,
@@ -671,6 +701,11 @@ class _LiquidGlassNavBarState extends State<LiquidGlassNavBar>
           ],
         ),
       ),
+    );
+    return Listener(
+      onPointerDown: (_) => _pointerCancelled = false,
+      onPointerCancel: (_) => _pointerCancelled = true,
+      child: gesture,
     );
   }
 }
