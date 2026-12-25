@@ -60,4 +60,19 @@ class PeoplePlatform {
       );
     }
   }
+
+  /// User-initiated report export: same private URI route as debt statements.
+  Future<void> shareFinancialReport(Uint8List bytes) async {
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      await channel.invokeMethod<void>('shareFinancialReport', {
+        'bytes': bytes,
+      });
+    } else {
+      await FilePicker.saveFile(
+        fileName: 'SimpleMoney-Financial-Report.pdf',
+        bytes: bytes,
+        mimeType: 'application/pdf',
+      );
+    }
+  }
 }

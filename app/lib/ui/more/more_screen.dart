@@ -29,6 +29,7 @@ import 'ai/ai_assistant_screen.dart';
 import 'ai/ai_suggestions_screen.dart';
 import 'pro/pro_screen.dart';
 import 'insights/spending_insights_screen.dart';
+import 'reports/financial_reports_screen.dart';
 import 'forecast/cash_flow_forecast_screen.dart';
 import 'savings_goals/savings_goals_screen.dart';
 import '../../data/repositories/savings_goal_repository.dart';
@@ -233,6 +234,18 @@ class MoreScreen extends StatelessWidget {
                             transactionStore: transactionStore,
                             recurringStore: recurringPaymentStore,
                             budgetStore: budgetStore,
+                          ),
+                        ),
+                      ),
+                    ),
+                    MenuRow(
+                      icon: Icons.assessment_outlined,
+                      title: 'Reports',
+                      onTap: () => Navigator.of(context).push(
+                        FeatureRoute<void>(
+                          FinancialReportsScreen(
+                            accounts: store,
+                            transactions: transactionStore,
                           ),
                         ),
                       ),

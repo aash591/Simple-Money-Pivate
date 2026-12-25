@@ -50,7 +50,7 @@ class PeopleBridge(private val activity: FlutterFragmentActivity) {
     }
 
     /** Share a private cached file using its real MIME type and read-only URI. */
-    private fun shareDebtStatement(bytes: ByteArray?, mime: String?, result: MethodChannel.Result) {
+    private fun shareDebtStatement(bytes: ByteArray?, mime: String?, result: MethodChannel.Result, report: Boolean = false) {
         val extension = when (mime) {
             "image/png" -> "png"
             "application/pdf" -> "pdf"
@@ -63,7 +63,7 @@ class PeopleBridge(private val activity: FlutterFragmentActivity) {
         }
         if (extension == null || bytes == null || bytes.size < header.size ||
             bytes.size > 100_000_000 || bytes.take(header.size) != header) {
-            result.error("invalid", "Could not prepare the debt statement.", null)
+            result.error("invalid", "Could not prepare the document.", null)
             return
         }
         Thread {
@@ -73,11 +73,12 @@ class PeopleBridge(private val activity: FlutterFragmentActivity) {
                 check(dir.isDirectory || dir.mkdirs()) { "Could not prepare the statement." }
                 val cutoff = System.currentTimeMillis() - 24 * 60 * 60 * 1000L
                 dir.listFiles()?.filter {
-                    it.isFile && it.name.startsWith("SimpleMoney-Debt-") &&
+                    it.isFile && (it.name.startsWith("SimpleMoney-Debt-") || it.name.startsWith("SimpleMoney-Report-")) &&
                         it.extension in setOf("png", "pdf") && it.lastModified() < cutoff
                 }?.forEach { it.delete() }
                 val stamp = SimpleDateFormat("yyyy-MM-dd-HHmmss", Locale.US).format(Date())
-                val created = File(dir, "SimpleMoney-Debt-${stamp}-${UUID.randomUUID().toString().take(4)}.$extension")
+                val prefix = if (report) "SimpleMoney-Report" else "SimpleMoney-Debt"
+                val created = File(dir, "$prefix-${stamp}-${UUID.randomUUID().toString().take(4)}.$extension")
                 file = created
                 created.writeBytes(bytes)
                 val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.debt_statements", created)
@@ -91,10 +92,10 @@ class PeopleBridge(private val activity: FlutterFragmentActivity) {
                         val send = Intent(Intent.ACTION_SEND).apply {
                             type = mime
                             putExtra(Intent.EXTRA_STREAM, uri)
-                            clipData = ClipData.newUri(activity.contentResolver, "Debt statement", uri)
+                            clipData = ClipData.newUri(activity.contentResolver, if (report) "Financial report" else "Debt statement", uri)
                             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                         }
-                        activity.startActivity(Intent.createChooser(send, "Share debt statement"))
+                        activity.startActivity(Intent.createChooser(send, if (report) "Share financial report" else "Share debt statement"))
                         result.success(null)
                     } catch (error: Exception) {
                         created.delete()
@@ -137,6 +138,7 @@ class PeopleBridge(private val activity: FlutterFragmentActivity) {
                         activity.startActivity(Intent.createChooser(send, null))
                         result.success(null)
                     }
+                    "shareFinancialReport" -> shareDebtStatement(call.argument<ByteArray>("bytes"), "application/pdf", result, true)
                     "shareDebtStatement" -> shareDebtStatement(call.argument<ByteArray>("bytes"), call.argument<String>("mime"), result)
                     else -> result.notImplemented()
                 }

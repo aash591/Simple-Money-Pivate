@@ -82,6 +82,12 @@ class _ProScreenState extends State<ProScreen>
       ),
     if (ProController.enforceLimits) ...[
       const ThanksPerk(
+        Icons.assessment_outlined,
+        Color(0xff0f9d7a),
+        'Financial reports',
+        'Create private, scoped financial reports and PDF summaries',
+      ),
+      const ThanksPerk(
         Icons.calculate_outlined,
         Color(0xff0f9d7a),
         'Loan repayment planner',

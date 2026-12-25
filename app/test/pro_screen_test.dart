@@ -68,7 +68,7 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     expect(find.text("You’re a supporter"), findsOneWidget);
     expect(find.text('AI assistant'), findsNothing);
-    expect(find.byIcon(Icons.check_circle_rounded), findsNWidgets(7));
+    expect(find.byIcon(Icons.check_circle_rounded), findsNWidgets(8));
     expect(find.text('Manage subscription'), findsOneWidget);
     expect(find.text('Restore purchases'), findsNothing);
     expect(tester.takeException(), isNull);
