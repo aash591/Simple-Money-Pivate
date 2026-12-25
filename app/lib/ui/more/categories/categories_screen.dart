@@ -8,6 +8,7 @@ import '../../../domain/category.dart';
 import '../../../state/category_store.dart';
 import '../../components/settings_icon.dart';
 import '../../components/common.dart';
+import '../../components/content_end_float_location.dart';
 import '../../components/empty_state.dart';
 import '../../components/feature_page.dart';
 import '../../components/search_field.dart';
@@ -30,6 +31,7 @@ const _tabTypes = [CategoryType.expense, CategoryType.income];
 
 class _CategoriesScreenState extends State<CategoriesScreen>
     with SingleTickerProviderStateMixin {
+  static const _contentMaxWidth = 620.0;
   late final _tabs = TabController(length: _tabTypes.length, vsync: this)
     ..addListener(() => setState(() {}));
   final _search = TextEditingController();
@@ -84,71 +86,69 @@ class _CategoriesScreenState extends State<CategoriesScreen>
                   onPressed: () => _open(context, type),
                   tooltip: 'Add category',
                 ),
+          floatingActionButtonLocation: MediaQuery.sizeOf(context).width >= 720
+              ? const ContentEndFloatLocation(maxContentWidth: _contentMaxWidth)
+              : FloatingActionButtonLocation.endFloat,
           body: SafeArea(
-            child: Column(
-              children: [
-                SearchableHeader(
-                  searching: _searching,
-                  controller: _search,
-                  focusNode: _searchFocus,
-                  fieldKey: const Key('category-search'),
-                  hintText: 'Search categories',
-                  onChanged: (_) => setState(() {}),
-                  onCancel: _cancelSearch,
-                  header: Column(
-                    children: [
-                      SecondaryHeader(
-                        title: 'Categories',
-                        leading: Navigator.of(context).canPop()
-                            ? const AppBackButton()
-                            : null,
-                        actions: [
-                          AppSearchButton(
-                            tooltip: 'Search categories',
-                            onPressed: _openSearch,
-                          ),
-                        ],
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-                        child: SegmentedPillTabBar(
-                          controller: _tabs,
-                          labels: [for (final t in _tabTypes) t.label],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                Expanded(
-                  child: Align(
-                    alignment: Alignment.topCenter,
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 620),
-                      child: Column(
+            child: Align(
+              alignment: Alignment.topCenter,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: _contentMaxWidth),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    SearchableHeader(
+                      searching: _searching,
+                      controller: _search,
+                      focusNode: _searchFocus,
+                      fieldKey: const Key('category-search'),
+                      hintText: 'Search categories',
+                      onChanged: (_) => setState(() {}),
+                      onCancel: _cancelSearch,
+                      header: Column(
                         children: [
-                          Expanded(
-                            child: TabBarView(
+                          SecondaryHeader(
+                            title: 'Categories',
+                            leading: Navigator.of(context).canPop()
+                                ? const AppBackButton()
+                                : null,
+                            actions: [
+                              AppSearchButton(
+                                tooltip: 'Search categories',
+                                onPressed: _openSearch,
+                              ),
+                            ],
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                            child: SegmentedPillTabBar(
                               controller: _tabs,
-                              children: _tabTypes
-                                  .map(
-                                    (t) => _CategoryList(
-                                      store: widget.store,
-                                      type: t,
-                                      query: _search.text.trim().toLowerCase(),
-                                      onTap: (category) =>
-                                          _open(context, t, category),
-                                      onAdd: () => _open(context, t),
-                                    ),
-                                  )
-                                  .toList(),
+                              labels: [for (final t in _tabTypes) t.label],
                             ),
                           ),
                         ],
                       ),
                     ),
-                  ),
+                    Expanded(
+                      child: TabBarView(
+                        controller: _tabs,
+                        children: _tabTypes
+                            .map(
+                              (t) => _CategoryList(
+                                store: widget.store,
+                                type: t,
+                                query: _search.text.trim().toLowerCase(),
+                                onTap: (category) =>
+                                    _open(context, t, category),
+                                onAdd: () => _open(context, t),
+                              ),
+                            )
+                            .toList(),
+                      ),
+                    ),
+                  ],
                 ),
-              ],
+              ),
             ),
           ),
         ),
