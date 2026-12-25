@@ -7,6 +7,8 @@ import '../../../domain/account.dart';
 import '../../../domain/trip_calculator.dart';
 import '../../../state/main_currency_controller.dart';
 import '../../components/common.dart';
+import '../../components/app_form_controls.dart';
+import '../../components/choice_list_sheet.dart';
 import '../../components/feature_page.dart';
 import '../../components/money_amount_text.dart';
 import '../../components/segmented_pill.dart';
@@ -155,30 +157,20 @@ class _TripCalculatorScreenState extends State<TripCalculatorScreen> {
                   ),
                 ],
                 const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        'Mileage unit',
-                        style: theme.textTheme.bodySmall,
+                AppChoiceField<TripMileageUnit>(
+                  label: 'Mileage unit',
+                  value: _unit,
+                  items: [
+                    for (final unit in TripMileageUnit.values)
+                      ChoiceItem(
+                        value: unit,
+                        label: unit.mileageLabel,
+                        icon: const Icon(Icons.speed_rounded),
                       ),
-                    ),
-                    DropdownButton<TripMileageUnit>(
-                      value: _unit,
-                      underline: const SizedBox.shrink(),
-                      items: [
-                        for (final unit in TripMileageUnit.values)
-                          DropdownMenuItem(
-                            value: unit,
-                            child: Text(unit.mileageLabel),
-                          ),
-                      ],
-                      onChanged: (value) {
-                        if (value != null) _changeUnit(value);
-                      },
-                    ),
                   ],
+                  onChanged: _changeUnit,
                 ),
+                const SizedBox(height: 12),
                 _field(
                   'Vehicle mileage',
                   _mileage,
@@ -299,11 +291,13 @@ class _TripCalculatorScreenState extends State<TripCalculatorScreen> {
     String? prefix,
     String? suffix,
     String? error,
-  }) => TextField(
+  }) => appFormField(
+    context,
     controller: controller,
     keyboardType: const TextInputType.numberWithOptions(decimal: true),
     decoration: InputDecoration(
       labelText: label,
+      hintText: '0',
       prefixText: prefix,
       suffixText: suffix,
       errorText: error,

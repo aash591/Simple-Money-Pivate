@@ -5,9 +5,10 @@ import '../../../domain/account.dart';
 import '../../../domain/salary_calculator.dart';
 import '../../../state/main_currency_controller.dart';
 import '../../components/common.dart';
+import '../../components/app_form_controls.dart';
+import '../../components/choice_list_sheet.dart';
 import '../../components/feature_page.dart';
 import '../../components/money_amount_text.dart';
-import '../../theme/sheet_colors.dart';
 
 class SalaryCalculatorScreen extends StatefulWidget {
   const SalaryCalculatorScreen({super.key});
@@ -109,21 +110,18 @@ class _SalaryCalculatorScreenState extends State<SalaryCalculatorScreen> {
                   style: theme.textTheme.titleMedium,
                 ),
                 const SizedBox(height: 14),
-                DropdownButtonFormField<SalaryBasis>(
-                  initialValue: _basis,
-                  isExpanded: true,
-                  decoration: _decoration(context, label: 'Pay period'),
-                  items: SalaryBasis.values
-                      .map(
-                        (basis) => DropdownMenuItem(
-                          value: basis,
-                          child: Text(basis.label),
-                        ),
-                      )
-                      .toList(),
-                  onChanged: (basis) {
-                    if (basis != null) setState(() => _basis = basis);
-                  },
+                AppChoiceField<SalaryBasis>(
+                  label: 'Pay period',
+                  value: _basis,
+                  items: [
+                    for (final basis in SalaryBasis.values)
+                      ChoiceItem(
+                        value: basis,
+                        label: basis.label,
+                        icon: const Icon(Icons.calendar_today_rounded),
+                      ),
+                  ],
+                  onChanged: (basis) => setState(() => _basis = basis),
                 ),
                 const SizedBox(height: 12),
                 _field(
@@ -370,7 +368,8 @@ class _SalaryCalculatorScreenState extends State<SalaryCalculatorScreen> {
     String id, {
     String? suffix,
     String? error,
-  }) => TextField(
+  }) => appFormField(
+    context,
     key: ValueKey(id),
     controller: controller,
     keyboardType: const TextInputType.numberWithOptions(decimal: true),
@@ -391,24 +390,10 @@ class _SalaryCalculatorScreenState extends State<SalaryCalculatorScreen> {
     String? suffix,
     String? error,
   }) {
-    final colors = SheetColors.of(context);
-    OutlineInputBorder border(Color c, [double width = 1]) =>
-        OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: BorderSide(color: c, width: width),
-        );
     return InputDecoration(
       labelText: label,
       suffixText: suffix,
       errorText: error,
-      floatingLabelBehavior: FloatingLabelBehavior.always,
-      isDense: true,
-      filled: true,
-      fillColor: colors.card,
-      contentPadding: const EdgeInsets.fromLTRB(12, 15, 12, 14),
-      border: border(colors.outline),
-      enabledBorder: border(colors.outline),
-      focusedBorder: border(colors.primary, 1.5),
     );
   }
 

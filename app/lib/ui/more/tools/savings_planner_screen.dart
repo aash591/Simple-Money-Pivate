@@ -5,6 +5,7 @@ import '../../../domain/account.dart';
 import '../../../domain/savings_planner.dart';
 import '../../../state/main_currency_controller.dart';
 import '../../components/common.dart';
+import '../../components/app_form_controls.dart';
 import '../../components/date_picker_sheet.dart';
 import '../../components/feature_page.dart';
 import '../../components/money_amount_text.dart';
@@ -429,11 +430,13 @@ class _SavingsEditorState extends State<_SavingsEditor> {
     String code,
     int digits, {
     String? error,
-  }) => TextField(
+  }) => appFormField(
+    context,
     controller: controller,
     keyboardType: TextInputType.numberWithOptions(decimal: digits > 0),
     decoration: InputDecoration(
       labelText: label,
+      hintText: '0',
       prefixText: '$code ',
       errorText: error,
     ),

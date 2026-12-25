@@ -4,6 +4,7 @@ import '../../../domain/account.dart';
 import '../../../domain/loan_calculator.dart';
 import '../../../state/main_currency_controller.dart';
 import '../../components/common.dart';
+import '../../components/app_form_controls.dart';
 import '../../components/feature_page.dart';
 import '../../components/money_amount_text.dart';
 import '../../components/segmented_pill.dart';
@@ -295,11 +296,13 @@ class _LoanEditorState extends State<_LoanEditor> {
     String? suffix,
     bool decimal = false,
     String? error,
-  }) => TextField(
+  }) => appFormField(
+    context,
     controller: controller,
     keyboardType: TextInputType.numberWithOptions(decimal: decimal),
     decoration: InputDecoration(
       labelText: label,
+      hintText: '0',
       prefixText: prefix,
       suffixText: suffix,
       errorText: error,

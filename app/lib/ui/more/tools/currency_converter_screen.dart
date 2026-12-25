@@ -9,13 +9,13 @@ import '../../../domain/currency.dart';
 import '../../../domain/currency_converter.dart';
 import '../../../state/main_currency_controller.dart';
 import '../../components/common.dart';
+import '../../components/app_form_controls.dart';
 import '../../components/currency_flag.dart';
 import '../../components/currency_notice.dart';
 import '../../components/feature_page.dart';
 import '../../components/money_amount_text.dart';
 import '../../components/number_keypad.dart';
 import '../../transactions/amount_typing.dart';
-import '../../theme/sheet_colors.dart';
 import '../accounts/currency_screen.dart';
 
 class CurrencyConverterScreen extends StatefulWidget {
@@ -442,7 +442,8 @@ class _CurrencyConverterScreenState extends State<CurrencyConverterScreen> {
                   if (_manual)
                     Padding(
                       padding: const EdgeInsets.only(top: 4, bottom: 8),
-                      child: TextField(
+                      child: appFormField(
+                        context,
                         controller: _manualRate,
                         keyboardType: const TextInputType.numberWithOptions(
                           decimal: true,
@@ -585,25 +586,11 @@ class _CurrencyConverterScreenState extends State<CurrencyConverterScreen> {
     String suffix, {
     String? error,
   }) {
-    final colors = SheetColors.of(context);
-    OutlineInputBorder border(Color color, [double width = 1]) =>
-        OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: BorderSide(color: color, width: width),
-        );
     return InputDecoration(
       labelText: label,
       suffixText: suffix,
       errorText: error,
       counterText: '',
-      floatingLabelBehavior: FloatingLabelBehavior.always,
-      filled: true,
-      fillColor: colors.card,
-      isDense: true,
-      contentPadding: const EdgeInsets.fromLTRB(12, 15, 12, 14),
-      border: border(colors.outline),
-      enabledBorder: border(colors.outline),
-      focusedBorder: border(colors.primary, 1.5),
     );
   }
 }

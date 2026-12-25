@@ -9,6 +9,7 @@ import '../../components/action_buttons.dart';
 import '../../components/adaptive_sheet.dart';
 import '../../components/app_toast.dart';
 import '../../components/common.dart';
+import '../../components/app_form_controls.dart';
 import '../../components/confirmation_alert.dart';
 import '../../components/currency_flag.dart';
 import '../../components/feature_page.dart';
@@ -356,36 +357,17 @@ class _CashCounterScreenState extends State<CashCounterScreen> {
             flex: 3,
             child: Semantics(
               label: 'Count for ${_money(face)}',
-              child: TextField(
+              child: appFormField(
+                context,
                 key: Key('cash-count-$face'),
                 controller: _counts[face],
                 keyboardType: TextInputType.number,
                 textInputAction: TextInputAction.next,
                 textAlign: TextAlign.center,
-                style: theme.textTheme.bodyMedium,
+                compact: true,
                 decoration: InputDecoration(
                   hintText: '0',
-                  isDense: true,
                   constraints: const BoxConstraints(minHeight: 48),
-                  filled: true,
-                  fillColor: theme.colorScheme.onSurface.withValues(alpha: .06),
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 6,
-                    vertical: 12,
-                  ),
-                  enabledBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10),
-                    borderSide: BorderSide(
-                      color: theme.colorScheme.outlineVariant,
-                    ),
-                  ),
-                  focusedBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10),
-                    borderSide: BorderSide(
-                      color: theme.colorScheme.primary,
-                      width: 1.5,
-                    ),
-                  ),
                   errorText: count == null ? 'Invalid' : null,
                 ),
               ),
@@ -451,7 +433,8 @@ class _CashDenominationSheetState extends State<_CashDenominationSheet> {
             children: [
               const Text('Value of one note or coin'),
               const SizedBox(height: 12),
-              TextField(
+              appFormField(
+                context,
                 key: const Key('cash-custom-value'),
                 controller: _value,
                 autofocus: true,
@@ -461,6 +444,7 @@ class _CashDenominationSheetState extends State<_CashDenominationSheet> {
                 decoration: InputDecoration(
                   prefixText: '${currencyPrefix(widget.code)} ',
                   labelText: 'Face value',
+                  hintText: '0',
                   errorText: duplicate
                       ? 'Already in the list'
                       : _value.text.isNotEmpty && face == null

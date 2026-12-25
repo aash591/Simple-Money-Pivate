@@ -5,9 +5,10 @@ import '../../../domain/account.dart';
 import '../../../domain/shopping_calculator.dart';
 import '../../../state/main_currency_controller.dart';
 import '../../components/common.dart';
+import '../../components/app_form_controls.dart';
+import '../../components/choice_list_sheet.dart';
 import '../../components/feature_page.dart';
 import '../../components/money_amount_text.dart';
-import '../../theme/sheet_colors.dart';
 
 /// Dedicated calculator entry points share form styling and exact arithmetic.
 class DiscountCalculatorScreen extends ShoppingCalculatorScreen {
@@ -127,21 +128,22 @@ class _ShoppingCalculatorScreenState extends State<ShoppingCalculatorScreen> {
               ),
               _field(_tax, 'Tax rate', 2, suffix: '%', percent: true),
               const SizedBox(height: 12),
-              DropdownButtonFormField<ShoppingTax>(
-                initialValue: _taxMode,
-                isExpanded: true,
-                decoration: _decoration(context, label: 'Tax treatment'),
+              AppChoiceField<ShoppingTax>(
+                label: 'Tax treatment',
+                value: _taxMode,
                 items: const [
-                  DropdownMenuItem(
+                  ChoiceItem(
                     value: ShoppingTax.included,
-                    child: Text('Included in original price'),
+                    label: 'Included in original price',
+                    icon: Icon(Icons.receipt_long_rounded),
                   ),
-                  DropdownMenuItem(
+                  ChoiceItem(
                     value: ShoppingTax.added,
-                    child: Text('Added after discount'),
+                    label: 'Added after discount',
+                    icon: Icon(Icons.add_rounded),
                   ),
                 ],
-                onChanged: (value) => setState(() => _taxMode = value!),
+                onChanged: (value) => setState(() => _taxMode = value),
               ),
               const SizedBox(height: 6),
               Text(
@@ -304,25 +306,46 @@ class _ShoppingCalculatorScreenState extends State<ShoppingCalculatorScreen> {
         const SizedBox(height: 12),
         _field(price, 'Total price', digits, suffix: code),
         const SizedBox(height: 12),
-        Row(
-          children: [
-            Expanded(child: _field(quantity, 'Quantity', 3, positive: true)),
-            const SizedBox(width: 10),
-            SizedBox(
-              width: 120,
-              child: DropdownButtonFormField<ShoppingUnit>(
-                initialValue: unit,
-                isExpanded: true,
-                decoration: _decoration(context, label: 'Unit'),
-                items: ShoppingUnit.values
-                    .map(
-                      (u) => DropdownMenuItem(value: u, child: Text(u.label)),
-                    )
-                    .toList(),
-                onChanged: (value) => onUnit(value!),
-              ),
-            ),
-          ],
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final quantityField = _field(
+              quantity,
+              'Quantity',
+              3,
+              positive: true,
+            );
+            final unitField = AppChoiceField<ShoppingUnit>(
+              label: 'Unit',
+              value: unit,
+              items: [
+                for (final u in ShoppingUnit.values)
+                  ChoiceItem(
+                    value: u,
+                    label: u.label,
+                    icon: const Icon(Icons.straighten_rounded),
+                  ),
+              ],
+              onChanged: onUnit,
+            );
+            if (constraints.maxWidth < 288 ||
+                MediaQuery.textScalerOf(context).scale(14) > 16) {
+              return Column(
+                children: [
+                  quantityField,
+                  const SizedBox(height: 12),
+                  unitField,
+                ],
+              );
+            }
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: quantityField),
+                const SizedBox(width: 10),
+                SizedBox(width: 124, child: unitField),
+              ],
+            );
+          },
         ),
       ],
     ),
@@ -342,7 +365,8 @@ class _ShoppingCalculatorScreenState extends State<ShoppingCalculatorScreen> {
         (value == null ||
             (percent && value > 10000) ||
             (positive && value <= 0));
-    return TextField(
+    return appFormField(
+      context,
       controller: controller,
       keyboardType: const TextInputType.numberWithOptions(decimal: true),
       textInputAction: TextInputAction.done,
@@ -371,25 +395,11 @@ class _ShoppingCalculatorScreenState extends State<ShoppingCalculatorScreen> {
     String? suffix,
     String? errorText,
   }) {
-    final colors = SheetColors.of(context);
-    OutlineInputBorder border(Color color, [double width = 1]) =>
-        OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: BorderSide(color: color, width: width),
-        );
     return InputDecoration(
       labelText: label,
       hintText: hint,
       suffixText: suffix,
       errorText: errorText,
-      floatingLabelBehavior: FloatingLabelBehavior.always,
-      isDense: true,
-      filled: true,
-      fillColor: colors.card,
-      contentPadding: const EdgeInsets.fromLTRB(12, 15, 12, 14),
-      border: border(colors.outline),
-      enabledBorder: border(colors.outline),
-      focusedBorder: border(colors.primary, 1.5),
     );
   }
 

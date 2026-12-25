@@ -10,6 +10,8 @@ import '../../components/action_buttons.dart';
 import '../../components/adaptive_sheet.dart';
 import '../../components/app_toast.dart';
 import '../../components/common.dart';
+import '../../components/app_form_controls.dart';
+import '../../components/choice_list_sheet.dart';
 import '../../components/feature_page.dart';
 import '../../components/money_amount_text.dart';
 import '../../components/money_text.dart';
@@ -112,7 +114,8 @@ class _SplitBillScreenState extends State<SplitBillScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                TextField(
+                appFormField(
+                  context,
                   key: const Key('bill-total'),
                   controller: _amount,
                   enabled: !_locked,
@@ -183,7 +186,8 @@ class _SplitBillScreenState extends State<SplitBillScreen> {
                   for (var i = 0; i < _customAmounts.length; i++)
                     Padding(
                       padding: const EdgeInsets.symmetric(vertical: 4),
-                      child: TextField(
+                      child: appFormField(
+                        context,
                         key: Key('bill-custom-$i'),
                         controller: _customAmounts[i],
                         enabled: !_locked,
@@ -192,6 +196,7 @@ class _SplitBillScreenState extends State<SplitBillScreen> {
                         ),
                         decoration: InputDecoration(
                           labelText: '${_name(i)} share',
+                          hintText: '0',
                           prefixText: '${currencyPrefix(currency)} ',
                         ),
                         onChanged: (_) => setState(() {}),
@@ -510,20 +515,15 @@ class _DebtPersonDialogState extends State<_DebtPersonDialog> {
               Text('Who owes you ${widget.label} for this bill?'),
               const SizedBox(height: 12),
               if (widget.store.people.isNotEmpty)
-                DropdownButtonFormField<int>(
-                  isExpanded: true,
-                  initialValue: _new ? null : _id,
-                  decoration: const InputDecoration(
-                    labelText: 'Existing person',
-                  ),
+                AppChoiceField<int>(
+                  label: 'Existing person',
+                  value: _new ? null : _id,
                   items: [
                     for (final d in widget.store.people)
-                      DropdownMenuItem(
+                      ChoiceItem(
                         value: d.person.id,
-                        child: Text(
-                          d.person.name,
-                          overflow: TextOverflow.ellipsis,
-                        ),
+                        label: d.person.name,
+                        icon: const Icon(Icons.person_outline_rounded),
                       ),
                   ],
                   onChanged: (value) => setState(() {
@@ -541,7 +541,8 @@ class _DebtPersonDialogState extends State<_DebtPersonDialog> {
                 }),
               ),
               if (_new)
-                TextField(
+                appFormField(
+                  context,
                   key: const Key('bill-person-name'),
                   controller: _name,
                   maxLength: 40,

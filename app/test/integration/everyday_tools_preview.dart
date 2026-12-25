@@ -70,7 +70,9 @@ void main() {
         key: capture,
         child: MaterialApp(
           debugShowCheckedModeBanner: false,
-          theme: appTheme(Brightness.dark, style: AppStyle.aurora),
+          theme: const bool.fromEnvironment('TOOLS_PREVIEW_LIGHT')
+              ? appTheme(Brightness.light, style: AppStyle.simple)
+              : appTheme(Brightness.dark, style: AppStyle.aurora),
           builder: (context, child) =>
               MainCurrencyScope(controller: currency, child: child!),
           home: Scaffold(
@@ -179,6 +181,17 @@ void main() {
           findsOneWidget,
         );
       } else if (type == TripCalculatorScreen) {
+        await shot('trip_empty');
+        await tester.tap(find.text('km/L').first);
+        await tester.pumpAndSettle();
+        expect(find.text('US MPG'), findsOneWidget);
+        await shot('trip_selector');
+        await tester.tap(find.text('US MPG'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('US MPG').first);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('km/L').last);
+        await tester.pumpAndSettle();
         await enter('Distance', '120');
         await enter('Vehicle mileage', '20');
         await enter('Fuel price', '105');

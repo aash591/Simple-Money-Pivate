@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:simple_money/domain/account.dart';
+import 'package:simple_money/domain/trip_calculator.dart';
+import 'package:simple_money/ui/components/app_form_controls.dart';
 import 'package:simple_money/ui/components/money_amount_text.dart';
 import 'package:simple_money/ui/more/tools/trip_calculator_screen.dart';
 
@@ -67,7 +69,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.scrollUntilVisible(amount(220000), 200, scrollable: scroll);
       expect(amount(220000), findsOneWidget);
-      final units = find.byWidgetPredicate((w) => w is DropdownButton);
+      final units = find.byType(AppChoiceField<TripMileageUnit>);
       await tester.scrollUntilVisible(units, -200, scrollable: scroll);
       await tester.ensureVisible(units);
       await tester.pumpAndSettle();
