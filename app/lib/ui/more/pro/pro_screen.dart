@@ -82,6 +82,13 @@ class _ProScreenState extends State<ProScreen>
       ),
     if (ProController.enforceLimits) ...[
       const ThanksPerk(
+        Icons.show_chart_rounded,
+        Color(0xff0f9d7a),
+        'Cash-flow forecast',
+        'Plan ahead with confirmed bills and optional spending estimates',
+      ),
+
+      const ThanksPerk(
         Icons.insights_rounded,
         Color(0xff2962ff),
         'Spending insights',

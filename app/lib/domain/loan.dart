@@ -841,6 +841,7 @@ class Loan {
   List<LoanInstallment> projectedSchedule(
     DateTime asOf, {
     int maxPayments = 600,
+    DateTime? through,
   }) {
     if (!terms.mode.amortises || !canEstimateCurrent || emi <= 0) return [];
     final today = DateTime(asOf.year, asOf.month, asOf.day);
@@ -851,6 +852,8 @@ class Loan {
     var due = nextDue.isBefore(today) ? today : nextDue;
     var index = 0;
     for (var i = 0; i < maxPayments; i++) {
+      // A bounded cash-flow forecast needs no simulation beyond its final day.
+      if (through != null && due.isAfter(through)) return rows;
       final forecast = Loan(
         id: id,
         terms: terms,

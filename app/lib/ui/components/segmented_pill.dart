@@ -299,6 +299,10 @@ class _Segment extends StatelessWidget {
                 child: AnimatedDefaultTextStyle(
                   duration: duration,
                   style: TextStyle(
+                    fontFamily: Theme.of(context)
+                        .textTheme
+                        .labelMedium
+                        ?.fontFamily,
                     color: color,
                     fontSize: 13,
                     fontWeight: selected ? FontWeight.w600 : FontWeight.w500,

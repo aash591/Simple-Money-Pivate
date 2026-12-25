@@ -29,6 +29,7 @@ import 'ai/ai_assistant_screen.dart';
 import 'ai/ai_suggestions_screen.dart';
 import 'pro/pro_screen.dart';
 import 'insights/spending_insights_screen.dart';
+import 'forecast/cash_flow_forecast_screen.dart';
 import 'help/help_screen.dart';
 import 'settings/settings_screen.dart';
 import 'smart_tracking/smart_tracking_screen.dart';
@@ -230,6 +231,21 @@ class MoreScreen extends StatelessWidget {
                             transactionStore: transactionStore,
                             recurringStore: recurringPaymentStore,
                             budgetStore: budgetStore,
+                          ),
+                        ),
+                      ),
+                    ),
+                    MenuRow(
+                      icon: Icons.show_chart_rounded,
+                      title: 'Cash-flow forecast',
+                      onTap: () => Navigator.of(context).push(
+                        FeatureRoute<void>(
+                          CashFlowForecastScreen(
+                            accounts: store,
+                            categories: categoryStore,
+                            transactions: transactionStore,
+                            loans: loanStore,
+                            recurring: recurringPaymentStore,
                           ),
                         ),
                       ),
