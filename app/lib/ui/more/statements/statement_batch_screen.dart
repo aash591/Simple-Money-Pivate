@@ -7,7 +7,6 @@ import 'package:intl/intl.dart';
 import '../../../data/repositories/statement_import_repository.dart';
 import '../../../data/statements/statement_table.dart';
 import '../../../data/statements/upi_statement.dart';
-import '../../../state/ad_gate.dart';
 import '../../../state/sync_controller.dart';
 import '../../components/action_buttons.dart';
 import '../../components/common.dart';
@@ -247,10 +246,6 @@ class _StatementBatchScreenState extends State<StatementBatchScreen> {
   void _finish() {
     final total = _total;
     Navigator.pop<StatementImportResult>(context, total);
-    // One import, however many files: never an ad between them.
-    if (total.added > 0 || total.linked > 0) {
-      unawaited(AdGate.instance.after(AdMoment.statementImport));
-    }
   }
 
   @override

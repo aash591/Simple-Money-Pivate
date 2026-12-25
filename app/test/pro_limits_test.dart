@@ -87,14 +87,11 @@ void main() {
       expect(find.textContaining('free limit'), findsNothing);
     });
 
-    testWidgets('the next ones take a short ad, saying how many are left', (
+    testWidgets('the seventh free budget saves without interruptions', (
       tester,
     ) async {
-      await addOne(tester, 1);
-      expect(find.text('Watch a short ad to add this budget'), findsOneWidget);
-      expect(find.textContaining('Budget 2 of 7'), findsOneWidget);
-      expect(find.text('Get Pro instead'), findsOneWidget);
-      await tester.tap(find.text('Watch ad'));
+      await addOne(tester, 6);
+      expect(find.textContaining('short ad'), findsNothing);
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 200)),
       );
@@ -152,12 +149,7 @@ void main() {
       expect(find.byIcon(Icons.lock_rounded), findsNothing);
       await tester.tap(find.byTooltip('Pink'));
       await tester.pumpAndSettle();
-      // Every change asks first, so nothing waits on an ad out of sight.
-      expect(find.text('Watch a short ad to change color'), findsOneWidget);
-      expect(find.text('Get Pro instead'), findsOneWidget);
-      expect(settings.accentColor, isNot(ThemeScreen.colors['Pink']));
-      await tester.tap(find.text('Watch ad'));
-      await tester.pumpAndSettle();
+      expect(find.textContaining('Watch ad'), findsNothing);
       expect(settings.accentColor, ThemeScreen.colors['Pink']);
       expect(settings.nextPreviewEnd, isNull);
 
@@ -165,9 +157,7 @@ void main() {
       settings.clock = () => now;
       await tester.tap(find.byTooltip('Teal'));
       await tester.pumpAndSettle();
-      expect(find.textContaining('use it for an hour'), findsOneWidget);
-      await tester.tap(find.text('Watch ad'));
-      await tester.pumpAndSettle();
+      expect(find.textContaining('Watch ad'), findsNothing);
       expect(settings.accentColor, ThemeScreen.colors['Teal']);
       expect(
         settings.nextPreviewEnd,

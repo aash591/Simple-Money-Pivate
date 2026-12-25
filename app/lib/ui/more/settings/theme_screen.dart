@@ -10,8 +10,6 @@ import '../../../state/pro_controller.dart';
 import '../../components/action_buttons.dart';
 import '../../components/adaptive_sheet.dart';
 import '../../components/common.dart';
-import '../../components/confirmation_alert.dart';
-import '../../components/watch_ad.dart';
 import '../../components/feature_page.dart';
 import '../../components/menu_list.dart';
 import '../../theme/app_theme.dart';
@@ -20,8 +18,7 @@ import '../pro/pro_screen.dart';
 class ThemeScreen extends StatelessWidget {
   const ThemeScreen({super.key});
 
-  /// The first row: free, a short ad each time one is picked (Purple, the
-  /// default, never takes one).
+  /// The first row: free and permanent.
   static const freeColors = <String, Color>{
     'Purple': accent,
     'Blue': Color(0xff087cff),
@@ -158,34 +155,6 @@ class ThemeScreen extends StatelessWidget {
     );
   }
 
-  /// Every change takes a short ad unless this is Pro. [preview] says the
-  /// look is a Pro one, so the ad buys an hour of it, not a keeper.
-  static Future<bool> _watchFor(
-    BuildContext context, {
-    required String what,
-    required bool preview,
-  }) async {
-    if (ProController.instance.featuresUnlocked) return true;
-    void openPro() =>
-        Navigator.of(context).push(FeatureRoute<void>(const ProScreen()));
-    final watch = await showConfirmationAlert(
-      context,
-      title: 'Watch a short ad to change $what',
-      message: preview
-          ? 'This is a Pro look. Watch a short ad to use it for an hour, '
-                'then it goes back to your free look. Pro keeps it for good, '
-                'with no ads.'
-          : 'Each change shows a short ad. With Pro, no ads.',
-      confirmLabel: 'Watch ad',
-      extraActionLabel: 'Get Pro instead',
-      onExtraAction: openPro,
-      destructive: false,
-    );
-    if (!watch || !context.mounted) return false;
-    // Offline, or the user declined: nothing changes.
-    return watchAd(context);
-  }
-
   static Future<void> _pickStyle(
     BuildContext context,
     AppearanceController settings,
@@ -193,7 +162,6 @@ class ThemeScreen extends StatelessWidget {
   ) async {
     if (settings.style == style) return;
     final free = style == AppearanceController.freeStyle;
-    if (!await _watchFor(context, what: 'style', preview: !free)) return;
     await settings.setStyle(
       style,
       preview: !free && !ProController.instance.featuresUnlocked,
@@ -206,7 +174,7 @@ class ThemeScreen extends StatelessWidget {
   }
 
   /// A colour from either row. The first row (and Purple, the default) is
-  /// free; the rest, and any shade, are a Pro look tried for an hour.
+  /// free; the rest, and any shade, are a Pro look previewed for an hour.
   static Future<void> _pickColor(
     BuildContext context,
     AppearanceController settings,
@@ -214,10 +182,6 @@ class ThemeScreen extends StatelessWidget {
   ) async {
     if (settings.accentColor == color) return;
     final free = freeColors.containsValue(color);
-    if (color != accent &&
-        !await _watchFor(context, what: 'color', preview: !free)) {
-      return;
-    }
     await settings.setAccent(
       color,
       preview: !free && !ProController.instance.featuresUnlocked,
@@ -654,14 +618,6 @@ class _AuroraBackground extends StatelessWidget {
     final previous = settings.wallpaperPath;
     final path = await AuroraWallpaper.choose();
     if (path == null || !context.mounted) return;
-    if (!await ThemeScreen._watchFor(
-      context,
-      what: 'background',
-      preview: true,
-    )) {
-      await AuroraWallpaper.tidy(keep: previous);
-      return;
-    }
     await settings.setWallpaper(
       path,
       preview: !ProController.instance.featuresUnlocked,

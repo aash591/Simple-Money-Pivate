@@ -32,11 +32,6 @@
         android:label="@string/app_notification_name"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher_wallet2">
-        <!-- From ADMOB_APP_ID in app/.env, via build.gradle.kts. The ads SDK
-             crashes at launch without it, so Gradle falls back to Google's
-             test app ID. -->
-        <meta-data android:name="com.google.android.gms.ads.APPLICATION_ID"
-            android:value="${admobAppId}" />
         <service android:name=".AiSessionService" android:exported="false"
             android:foregroundServiceType="dataSync" />
         <receiver android:name=".TransactionSmsReceiver" android:exported="true"

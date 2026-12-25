@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:universal_bank_sms_parser/universal_bank_sms_parser.dart'
@@ -15,7 +13,6 @@ import '../../../domain/bank_institution_icon.dart';
 import '../../../domain/category.dart';
 import '../../../domain/party_category.dart';
 import '../../../domain/transaction.dart';
-import '../../../state/ad_gate.dart';
 import '../../../state/account_store.dart';
 import '../../../state/category_store.dart';
 import '../../../state/sms_import_store.dart';
@@ -522,10 +519,6 @@ class _StatementReviewScreenState extends State<StatementReviewScreen> {
           linked: transfers.length,
           already: _matchedIndices.length,
         ));
-        // Among several files, once at the end instead (the batch).
-        if (widget.step == null) {
-          unawaited(AdGate.instance.after(AdMoment.statementImport));
-        }
       }
     } catch (error) {
       if (mounted) {

@@ -1,5 +1,3 @@
-import 'package:flutter/foundation.dart';
-
 /// Build-time settings from `--dart-define-from-file=.env` (see
 /// `.env.example`). Prices are deliberately absent: Google Play owns them.
 abstract final class MonetizationConfig {
@@ -20,17 +18,6 @@ abstract final class MonetizationConfig {
     defaultValue: 'pro_lifetime',
   );
 
-  static const _interstitialId = String.fromEnvironment(
-    'ADMOB_INTERSTITIAL_ID',
-  );
-  static const _testInterstitialId = 'ca-app-pub-3940256099942544/1033173712';
-
-  /// Google's test unit outside release builds, and whenever no real one was
-  /// given, so development never serves (or clicks) live ads.
-  static String get interstitialId => kReleaseMode && _interstitialId.isNotEmpty
-      ? _interstitialId
-      : _testInterstitialId;
-
   /// Whether the free plan's limits hold: seven budgets, and the first row
   /// of accent colours. On unless PRO_LIMITS=false in `.env`.
   static const enforceProLimits = bool.fromEnvironment(
@@ -49,13 +36,4 @@ abstract final class MonetizationConfig {
   /// feature can be tried without buying. Ignored in profile and release
   /// builds.
   static const proInDebug = bool.fromEnvironment('PRO_IN_DEBUG');
-
-  static const freeUses = int.fromEnvironment('AD_FREE_USES', defaultValue: 0);
-  static const minGap = Duration(
-    minutes: int.fromEnvironment('AD_MIN_GAP_MINUTES', defaultValue: 0),
-  );
-  static const maxPerDay = int.fromEnvironment(
-    'AD_MAX_PER_DAY',
-    defaultValue: 1000000,
-  );
 }

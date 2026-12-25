@@ -18,15 +18,15 @@ function Get-AndroidFlutterExecutable {
     throw 'Configure the Flutter SDK in Android Studio or android/local.properties.'
 }
 
-# secrets/.env (gitignored) holds the build-time settings: Play product IDs, AdMob
-# IDs and the AI relay address. Flutter reads it only when given this flag, and
+# secrets/.env (gitignored) holds the build-time settings: Play product IDs
+# and the AI relay address. Flutter reads it only when given this flag, and
 # hands the values on to Gradle for the manifest.
 function Get-AndroidDartDefineArguments {
     param([Parameter(Mandatory)][string]$AppDirectory)
 
     $envPath = Join-Path (Split-Path -Parent $AppDirectory) 'secrets/.env'
     if (Test-Path -LiteralPath $envPath) { return @("--dart-define-from-file=$envPath") }
-    Write-Warning 'secrets/.env not found: building with default settings (no AdMob, Play product, AI relay or report-bot values). Copy app/.env.example to secrets/.env.'
+    Write-Warning 'secrets/.env not found: building with default settings (no Play product, AI relay or report-bot values). Copy app/.env.example to secrets/.env.'
     return @()
 }
 

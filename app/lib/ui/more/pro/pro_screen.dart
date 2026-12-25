@@ -14,7 +14,6 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../data/monetization_config.dart';
 import '../../../data/play_store.dart';
 import '../../../domain/holding.dart';
-import '../../../state/ad_gate.dart';
 import '../../../state/pro_controller.dart';
 import '../../components/action_buttons.dart';
 import '../../components/app_toast.dart';
@@ -40,7 +39,6 @@ class _ProScreenState extends State<ProScreen>
   late bool _wasPro = _pro.isPro;
   var _selected = ProPlanKind.yearly;
   bool _restoring = false;
-  late final _privacyOptions = AdGate.instance.privacyOptionsRequired();
 
   /// The opening burst for someone who already has Pro; cancelled if they
   /// leave first.
@@ -227,10 +225,10 @@ class _ProScreenState extends State<ProScreen>
       'All styles and colors, your own shade and picture',
     ),
     ThanksPerk(
-      Icons.web_asset_off_rounded,
+      Icons.stacked_line_chart_rounded,
       Color(0xffe8830c),
-      'No ads',
-      'Never see an ad, anywhere',
+      'Unlimited holdings',
+      'More funds, ETFs, crypto, metals and currencies',
     ),
   ];
 
@@ -291,8 +289,7 @@ class _ProScreenState extends State<ProScreen>
       ),
       const SizedBox(height: 6),
       Text(
-        'Tracking your money is free, forever. Pro adds a few extras and '
-        'helps keep SimpleMoney going.',
+        'Tracking your money is free, forever, with no ads. Pro unlocks more ways to manage your money and helps keep SimpleMoney going.',
         style: text.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
       ),
       const SizedBox(height: 18),
@@ -343,15 +340,6 @@ class _ProScreenState extends State<ProScreen>
         'Subscriptions renew automatically. Cancel anytime in Google Play.',
         textAlign: TextAlign.center,
         style: text.bodySmall,
-      ),
-      FutureBuilder<bool>(
-        future: _privacyOptions,
-        builder: (context, snapshot) => snapshot.data != true
-            ? const SizedBox.shrink()
-            : TextButton(
-                onPressed: AdGate.instance.showPrivacyOptions,
-                child: const Text('Ad privacy choices'),
-              ),
       ),
     ];
   }
@@ -614,7 +602,7 @@ class _Compare extends StatelessWidget {
         ),
       ('Looks', 'Simple, 4 colors', 'Every look'),
       ('AI assistant', aiFree ? 'Free for now' : false, true),
-      ('Ads', 'A few, short', 'None'),
+      ('Ads', 'None', 'None'),
     ];
     Widget cell(Object value, {required bool pro}) {
       final color = pro ? scheme.primary : scheme.onSurfaceVariant;

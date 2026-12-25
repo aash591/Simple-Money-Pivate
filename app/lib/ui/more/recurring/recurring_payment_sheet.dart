@@ -8,7 +8,6 @@ import '../../../domain/category.dart';
 import '../../../domain/recurring_suggestions.dart';
 import '../../components/transactions/review_pickers.dart';
 import '../../../domain/recurring_payment.dart';
-import '../../../state/ad_gate.dart';
 import '../../../state/recurring_payment_store.dart';
 import '../../components/action_buttons.dart';
 import '../../components/adaptive_sheet.dart';
@@ -259,7 +258,6 @@ class _RecurringPaymentSheetState extends State<RecurringPaymentSheet> {
             : 'Recurring payment saved',
       );
       _close();
-      unawaited(AdGate.instance.after(AdMoment.recurringPayment));
     } catch (error) {
       if (mounted) {
         setState(() {

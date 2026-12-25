@@ -31,8 +31,6 @@ val improvementToken = dartDefines["TELEGRAM_BOT_TOKEN"].orEmpty()
 val improvementChat = dartDefines["TELEGRAM_CHAT_ID"].orEmpty().ifEmpty { "-1004422446586" }
 require(improvementToken.isEmpty() || improvementToken.matches(Regex("[0-9]+:[A-Za-z0-9_-]+")))
 require(improvementChat.matches(Regex("-?[0-9]+")))
-val admobAppId = dartDefines["ADMOB_APP_ID"].orEmpty()
-    .ifEmpty { "ca-app-pub-3940256099942544~3347511713" }
 // `build app:play` sets PLAY_BUILD: that bundle leaves the notification
 // listener out of its manifest, so Google Play never sees it. Every other
 // build (debug, profile, release APKs) keeps it.
@@ -98,7 +96,6 @@ android {
         // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
-        manifestPlaceholders["admobAppId"] = admobAppId
     }
 
     signingConfigs {
@@ -191,13 +188,13 @@ val apkOutDir = flutterProjectDir.parentFile.resolve("apkOut")
 // symbolize release crash stack traces with `flutter symbolize`.
 val splitDebugInfo = "--split-debug-info=build/app/outputs/symbols"
 // These nested Flutter builds don't see secrets/.env on their own: Flutter reads it
-// only through --dart-define-from-file (AdMob and Play IDs, the AI relay address).
+// only through --dart-define-from-file (Play IDs, the AI relay address).
 val dartDefineFile = flutterProjectDir.parentFile.resolve("secrets/.env")
 val dartDefineArgs =
     if (dartDefineFile.exists()) {
         listOf("--dart-define-from-file=${dartDefineFile.absolutePath}")
     } else {
-        logger.warn("secrets/.env not found: exporting with default settings (test AdMob IDs, no AI relay).")
+        logger.warn("secrets/.env not found: exporting with default settings (no AI relay).")
         emptyList()
     }
 

@@ -35,7 +35,6 @@ import 'state/transaction_store.dart';
 import 'state/sync_controller.dart';
 import 'state/security_controller.dart';
 import 'state/home_layout.dart';
-import 'state/ad_gate.dart';
 import 'state/pro_controller.dart';
 import 'state/upi_settings.dart';
 import 'ui/components/app_lock_gate.dart';
@@ -256,7 +255,7 @@ class _SimpleMoneyAppState extends State<SimpleMoneyApp>
     unawaited(DailyReminders.instance.reschedule(addedToday: added));
   }
 
-  /// Billing and ads belong to the main app only, not the launcher sheets or
+  /// Billing belongs to the main app only, not the launcher sheets or
   /// SMS popups, and not tests (which inject their stores).
   bool get _monetized =>
       !kIsWeb &&
@@ -267,7 +266,6 @@ class _SimpleMoneyAppState extends State<SimpleMoneyApp>
   Future<void> _startPro() async {
     if (!_monetized) return;
     await ProController.instance.start();
-    await AdGate.instance.prepare();
   }
 
   final _navigator = GlobalKey<NavigatorState>();

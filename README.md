@@ -113,7 +113,7 @@ Fixes you teach the app, such as SMS formats and statement layouts, can optional
 - No sign-up and no login.
 - Your data lives on your device. It leaves only if you turn on Drive sync, which stores it encrypted in your own Google Drive.
 - Bank SMS is read locally and never uploaded. The one exception is an encrypted report you choose to send with **Report SMS**.
-- The free version shows ads through Google AdMob, which does not see your financial data or SMS.
+- Both Free and Pro are ad-free; there is no advertising SDK.
 
 ### Network calls
 
@@ -142,9 +142,9 @@ Read the full [privacy policy](https://simplemoney.aashglobal.in/privacy).
 
 ## SimpleMoney Pro
 
-Tracking your money is free, forever. **Pro** is an optional purchase that adds unlimited budgets, every look and accent color, the AI assistant, and removes ads. It helps keep SimpleMoney going.
+Tracking your money is free, forever. **Pro** is an optional purchase that adds unlimited budgets, every look and accent color, and the AI assistant. It helps keep SimpleMoney going.
 
-The free version shows occasional ads after actions like saving a budget or changing the theme, never during everyday use.
+No ads, even on the free plan. All seven free budgets can be added without interruptions.
 
 ## Run it from source
 

@@ -16,7 +16,7 @@ class PrivacyPolicyScreen extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(18, 20, 18, 32),
         children: [
           Text(
-            'Last updated 4 November 2026',
+            'Last updated 25 December 2026',
             style: text.bodySmall?.copyWith(color: muted),
           ),
           const SizedBox(height: 16),
@@ -43,20 +43,10 @@ class PrivacyPolicyScreen extends StatelessWidget {
           ),
           const SizedBox(height: 14),
           const _Section(
-            title: 'Ads',
-            body:
-                'The free version shows ads from Google AdMob. Google may '
-                'collect your advertising ID, IP address, ad interactions '
-                'and diagnostic information to serve ads. It has no '
-                'access to your financial data or SMS. See '
-                'policies.google.com/privacy.',
-          ),
-          const SizedBox(height: 14),
-          const _Section(
             title: 'Purchases',
             body:
                 'Pro is purchased through Google Play. We never receive your '
-                'payment details. Pro users see no ads.',
+                'payment details. Both Free and Pro are ad-free; the app contains no advertising SDK.',
           ),
           const SizedBox(height: 14),
           const _Section(
@@ -84,8 +74,7 @@ class PrivacyPolicyScreen extends StatelessWidget {
           const _Section(
             title: 'Your choices',
             body:
-                'You can buy Pro to remove ads, reset your advertising ID in '
-                'Android settings, revoke SMS access, or disconnect backup at '
+                'You can revoke SMS access or disconnect backup at '
                 'any time. Uninstalling deletes all data from your device.',
           ),
           const SizedBox(height: 14),

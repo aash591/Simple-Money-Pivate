@@ -5,8 +5,6 @@ import '../../../data/db/app_database.dart';
 import '../../../state/main_currency_controller.dart';
 import 'main_currency_screen.dart';
 
-import '../../../state/ad_gate.dart';
-import '../../../state/appearance_controller.dart';
 import '../../../state/home_layout.dart';
 import '../../../state/sync_controller.dart';
 import '../../../state/upi_settings.dart';
@@ -250,13 +248,6 @@ class SettingsScreen extends StatelessWidget {
   }
 }
 
-/// A theme mode change counts as one ad moment, judged once the screen
-/// closes. Accent colours take their own ad as they're picked.
 Future<void> _openTheme(BuildContext context) async {
-  final appearance = AppearanceScope.maybeOf(context);
-  final before = appearance?.value;
   await Navigator.of(context).push(FeatureRoute<void>(const ThemeScreen()));
-  if (appearance != null && appearance.value != before) {
-    await AdGate.instance.after(AdMoment.theme);
-  }
 }

@@ -65,19 +65,6 @@ void main() {
       expect(pro.mayAddHolding(HoldingKind.stock, 500), isTrue);
     });
 
-    test('every second holding of a kind takes a short ad', () {
-      // The 1st is free, the 2nd takes an ad, the 3rd is free, the 4th...
-      expect(
-        [for (var held = 0; held < 6; held++) pro.holdingTakesAd(held)],
-        [false, true, false, true, false, true],
-      );
-      pro.subscribed = true;
-      expect(pro.holdingTakesAd(1), isFalse);
-      pro.subscribed = false;
-      ProController.enforceLimits = false;
-      expect(pro.holdingTakesAd(1), isFalse);
-    });
-
     test('do not hold with Pro, or while limits are off', () {
       pro.subscribed = true;
       expect(pro.mayAddHolding(HoldingKind.forex, 50), isTrue);
@@ -205,54 +192,26 @@ void main() {
       );
     });
 
-    testWidgets('the second takes a short ad, saying how many are left', (
-      tester,
-    ) async {
+    testWidgets('the second ETF saves directly', (tester) async {
       await have(HoldingKind.etf, 1);
       await mount(tester);
       await saveByHand(tester, HoldingKind.etf);
-      expect(find.text('Watch a short ad to add this holding'), findsOneWidget);
-      expect(find.textContaining('ETF 2 of 7'), findsOneWidget);
-      expect(find.text('Get Pro instead'), findsOneWidget);
-      // Nothing is saved until the ad was watched.
-      expect(
-        store.holdings.where((h) => h.kind == HoldingKind.etf),
-        hasLength(1),
-      );
-
-      await tester.tap(find.text('Watch ad'));
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 200)),
-      );
-      await tester.pumpAndSettle();
+      expect(find.textContaining('short ad'), findsNothing);
       expect(
         store.holdings.where((h) => h.kind == HoldingKind.etf),
         hasLength(2),
       );
     });
 
-    testWidgets('saying no to the ad saves nothing', (tester) async {
-      await have(HoldingKind.etf, 1);
-      await mount(tester);
-      await saveByHand(tester, HoldingKind.etf);
-      await tester.tap(find.text('Cancel'));
-      await tester.pumpAndSettle();
-      expect(
-        store.holdings.where((h) => h.kind == HoldingKind.etf),
-        hasLength(1),
-      );
-      // Still on the form.
-      expect(find.byKey(const Key('holding-name')), findsOneWidget);
-    });
-
-    testWidgets('stocks have no limit but still take an ad every second one', (
-      tester,
-    ) async {
+    testWidgets('unlimited stocks save without interruption', (tester) async {
       await have(HoldingKind.stock, 3);
       await mount(tester);
       await saveByHand(tester, HoldingKind.stock);
-      expect(find.text('Watch a short ad to add this holding'), findsOneWidget);
-      expect(find.textContaining('Every second one'), findsOneWidget);
+      expect(find.textContaining('short ad'), findsNothing);
+      expect(
+        store.holdings.where((h) => h.kind == HoldingKind.stock),
+        hasLength(4),
+      );
     });
 
     testWidgets('Pro adds with no ad', (tester) async {

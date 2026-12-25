@@ -23,7 +23,7 @@ void main() {
     }
     expect(tester.takeException(), isNull);
     expect(find.text('You’re a supporter'), findsOneWidget);
-    expect(find.text('No ads'), findsOneWidget);
+    expect(find.text('Unlimited budgets'), findsOneWidget);
   });
 }
 
@@ -94,10 +94,10 @@ class _HostState extends State<_Host> with SingleTickerProviderStateMixin {
                       'All styles and colors, your own shade and picture',
                     ),
                     ThanksPerk(
-                      Icons.block,
+                      Icons.stacked_line_chart,
                       Colors.orange,
-                      'No ads',
-                      'Never see an ad, anywhere',
+                      'Unlimited holdings',
+                      'Add as many as you like',
                     ),
                   ],
                 ),

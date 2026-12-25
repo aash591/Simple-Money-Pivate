@@ -17,7 +17,7 @@ Source code (open source, AGPL-3.0): https://github.com/aash591/Simple-Money
 
 ## Key facts
 - Platform: Android. No account needed. Works offline.
-- Free to track money. SimpleMoney Pro adds unlimited budgets, all looks, the AI assistant and removes ads.
+- Free to track money. SimpleMoney Pro adds unlimited budgets, all looks, and the AI assistant.
 - Bank SMS is read on the device and is not uploaded. Smart tracking (More menu) turns it on and lets users teach the app missed messages.
 - Backups go to the user's own Google Drive and can be encrypted (AES-256-GCM, key from a PIN that is never stored).
 - The AI assistant only suggests changes. The user approves each one in the app.

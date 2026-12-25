@@ -17,7 +17,6 @@ import '../components/app_toast.dart';
 import '../components/app_icon.dart';
 import '../components/common.dart';
 import '../components/confirmation_alert.dart';
-import '../components/watch_ad.dart';
 import '../components/feature_page.dart';
 import '../components/number_keypad.dart';
 import '../components/page_slider.dart';
@@ -309,9 +308,8 @@ class _SetBudgetScreenState extends State<SetBudgetScreen> {
     }
   }
 
-  /// A new category or custom budget without Pro: the first is free, the next ones up to
-  /// [ProController.freeBudgets] each take a short ad, and past that Pro is
-  /// needed. True when it may be saved.
+  /// Free users may keep up to [ProController.freeBudgets] budgets. Existing
+  /// budgets can always be edited. True when the change may be saved.
   Future<bool> _mayAdd() async {
     // The total monthly budget is one of a kind, so it never counts.
     if (_existing != null ||
@@ -327,9 +325,7 @@ class _SetBudgetScreenState extends State<SetBudgetScreen> {
       if (await showConfirmationAlert(
             context,
             title: '${ProController.freeBudgets} budgets is the free limit',
-            message:
-                'With Pro you can add as many budgets as you like, with '
-                'no ads.',
+            message: 'With Pro you can add as many budgets as you like.',
             confirmLabel: 'See Pro',
             cancelLabel: 'Not now',
             destructive: false,
@@ -339,21 +335,7 @@ class _SetBudgetScreenState extends State<SetBudgetScreen> {
       }
       return false;
     }
-    final watch = await showConfirmationAlert(
-      context,
-      title: 'Watch a short ad to add this budget',
-      message:
-          'Budget ${count + 1} of ${ProController.freeBudgets} on the free '
-          'plan. With Pro, add as many as you like, with no ads.',
-      confirmLabel: 'Watch ad',
-      extraActionLabel: 'Get Pro instead',
-      onExtraAction: openPro,
-      destructive: false,
-    );
-    if (!watch || !mounted) return false;
-    // Offline, or the user declined: nothing is saved.
-    if (!await watchAd(context)) return false;
-    return mounted;
+    return true;
   }
 
   Future<void> _save() async {

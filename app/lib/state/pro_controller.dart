@@ -66,8 +66,8 @@ class ProController extends ChangeNotifier {
   ///
   /// A debug build is the free plan: a purchase on its Google account does
   /// not make it Pro, unless PRO_IN_DEBUG=true is given
-  /// ([MonetizationConfig.proInDebug]), which makes it Pro (and turns ads off,
-  /// as Pro does). Profile and release builds follow what was bought.
+  /// ([MonetizationConfig.proInDebug]), which makes it Pro. Profile and
+  /// release builds follow what was bought.
   bool get isPro =>
       debugPro ||
       ((ownsLifetime || subscribed) &&
@@ -91,7 +91,7 @@ class ProController extends ChangeNotifier {
 
   /// Whether the free plan's limits (budgets, holdings, accent colours) are open: for
   /// Pro, and for everyone while [enforceLimits] is off. [isPro] stays the
-  /// truth about what was bought (it also turns ads off).
+  /// truth about what was bought.
   bool get featuresUnlocked => isPro || !enforceLimits;
 
   /// Whether the AI assistant's questions and fixes are open: for Pro, and
@@ -108,7 +108,7 @@ class ProController extends ChangeNotifier {
   @visibleForTesting
   static bool aiNeedsPro = MonetizationConfig.aiNeedsPro;
 
-  /// Budgets a free user may keep; each after the first takes a short ad.
+  /// Budgets a free user may keep.
   static const freeBudgets = 7;
 
   /// How many holdings of [kind] a free user may keep, or null for no limit.
@@ -119,14 +119,6 @@ class ProController extends ChangeNotifier {
     HoldingKind.etf || HoldingKind.fund => 7,
     HoldingKind.crypto || HoldingKind.metal || HoldingKind.forex => 3,
   };
-
-  /// Every this-many'th holding of a kind a free user adds takes a short ad.
-  static const holdingAdEvery = 2;
-
-  /// Whether adding one more holding of a kind, when [held] of it are already
-  /// kept, takes a short ad: the 2nd, 4th, 6th and so on, on the free plan.
-  bool holdingTakesAd(int held) =>
-      !featuresUnlocked && (held + 1) % holdingAdEvery == 0;
 
   /// Whether one more holding of [kind] may be added when [held] of that kind
   /// are already kept. Only adding is held back: what a free user already has

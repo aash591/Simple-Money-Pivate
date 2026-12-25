@@ -16,7 +16,6 @@ import '../../components/app_back_button.dart';
 import '../../../domain/account.dart';
 import '../../../data/repositories/loan_repository.dart';
 import '../../../domain/loan.dart';
-import '../../../state/ad_gate.dart';
 import '../../../state/loan_store.dart';
 import '../../components/action_buttons.dart';
 import '../../components/adaptive_sheet.dart';
@@ -636,7 +635,6 @@ class _LoanFlowScreenState extends State<LoanFlowScreen> {
       VibrationSettings.confirm();
       showAppToast(context, _editing ? 'Loan updated' : 'Loan added');
       Navigator.pop(context);
-      unawaited(AdGate.instance.after(AdMoment.loan));
     } catch (e) {
       if (mounted) setState(() => _error = loanError(e));
     } finally {

@@ -23,7 +23,6 @@ import '../../components/confirmation_alert.dart';
 import '../../components/app_toast.dart';
 import '../../components/currency_flag.dart';
 import '../../components/feature_page.dart';
-import '../../components/watch_ad.dart';
 import '../../components/search_field.dart';
 import '../../components/segmented_pill.dart';
 import '../../components/select_icon_screen.dart';
@@ -618,38 +617,10 @@ class _AddHoldingScreenState extends State<AddHoldingScreen> {
 
   // ---- Save -----------------------------------------------------------------
 
-  /// A new holding of the free plan may take a short ad, as budgets do: every
-  /// second one of its kind. True when it may be saved. A purchase on a
-  /// holding already held adds nothing new, so it never asks.
-  Future<bool> _mayAddNew() async {
-    if (_existing != null) return true;
-    final held = widget.store.holdings.where((h) => h.kind == _kind).length;
-    if (!ProController.instance.holdingTakesAd(held)) return true;
-    final limit = ProController.freeHoldingsOf(_kind);
-    void openPro() =>
-        Navigator.of(context).push(FeatureRoute<void>(const ProScreen()));
-    final watch = await showConfirmationAlert(
-      context,
-      title: 'Watch a short ad to add this holding',
-      message: limit == null
-          ? 'Every second one takes a short ad on the free plan. With Pro, '
-                'add as many as you like, with no ads.'
-          : '${_kind.label} ${held + 1} of $limit on the free plan. With Pro, '
-                'add as many as you like, with no ads.',
-      confirmLabel: 'Watch ad',
-      extraActionLabel: 'Get Pro instead',
-      onExtraAction: openPro,
-      destructive: false,
-    );
-    if (!watch || !mounted) return false;
-    // Offline, or the user declined: nothing is saved.
-    if (!await watchAd(context)) return false;
-    return mounted;
-  }
-
   Future<void> _save({required bool addPurchase}) async {
     if (_saving) return;
-    if (!await _mayAddNew()) return;
+    if (_existing == null && !await _mayAdd(_kind)) return;
+    if (!mounted) return;
     setState(() {
       _saving = true;
       _error = null;
