@@ -296,8 +296,23 @@ class UserSmsRuleRepository {
     ],
   );
 
-  Future<void> delete(int id) =>
-      database.customStatement('DELETE FROM user_sms_rules WHERE id = ?', [id]);
+  Future<void> delete(int id) => database.transaction(() async {
+    final rule = (await load()).where((r) => r.id == id).firstOrNull;
+    if (rule != null) {
+      final ruleId = userSmsRuleId(
+        rule.bankName,
+        id,
+        country: ruleCountry(rule.format),
+      );
+      await database.customStatement(
+        'DELETE FROM sms_corrections WHERE rule_id = ?',
+        [ruleId],
+      );
+    }
+    await database.customStatement('DELETE FROM user_sms_rules WHERE id = ?', [
+      id,
+    ]);
+  });
 
   /// Changes whenever a rule is added or removed, so the SMS review index
   /// knows to read pending messages again.

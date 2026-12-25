@@ -59,7 +59,11 @@ Future<void> _showSingleNotification(AppDatabase db, LiveSms live) async {
       : category?.name ?? 'Uncategorised';
   // The UPI scan this message reports, still waiting to be saved: the
   // notification speaks of that payment, and its "Did you pay?" goes.
-  final upi = other == null && confirmation == null
+  final upi =
+      !live.sms.loanRecovery &&
+          !live.sms.possibleLoanRecoveryDuplicate &&
+          other == null &&
+          confirmation == null
       ? await pendingUpiForSms(db, live.sms)
       : null;
   if (upi != null) {
@@ -85,7 +89,9 @@ Future<void> _showSingleNotification(AppDatabase db, LiveSms live) async {
   final label = name.isEmpty ? (credit ? 'Money received' : 'Payment') : name;
   // Minimal on purpose: no account digits, and only the bank beside the
   // question, so there is little to read over a shoulder.
-  final title = other != null
+  final title = live.sms.loanRecovery
+      ? 'Loan repayment $amount'
+      : other != null
       ? (credit
             ? 'Received $amount from ${other.name}'
             : 'Sent $amount to ${other.name}')
@@ -94,14 +100,24 @@ Future<void> _showSingleNotification(AppDatabase db, LiveSms live) async {
       : upi != null
       ? 'Paid $amount${name.isEmpty ? '' : ' to $name'} with UPI'
       : 'Spent $amount${name.isEmpty ? '' : ' at $name'}';
-  final question = other != null
+  final question = live.sms.possibleLoanRecoveryDuplicate
+      ? 'Possible duplicate loan payment; review first'
+      : live.sms.loanRecovery
+      ? (live.transactionId == null
+            ? 'Confirm loan and paying account'
+            : 'Loan repayment recorded')
+      : other != null
       ? 'Transfer'
       : upi != null
       ? 'Bank confirmed your UPI scan · Tap a category to finish'
       : credit
       ? 'Where is this from?'
       : 'What was this for?';
-  final suggestions = other != null || confirmation != null
+  final suggestions =
+      live.sms.loanRecovery ||
+          live.sms.possibleLoanRecoveryDuplicate ||
+          other != null ||
+          confirmation != null
       ? const <Category>[]
       : smsCategorySuggestions(
           live.sms,
@@ -133,8 +149,15 @@ Future<void> _showSingleNotification(AppDatabase db, LiveSms live) async {
     'category': other != null
         ? 'Transfer → ${other.name}'
         : category?.name ?? 'Uncategorised',
-    'needsAccount': account == null && !ambiguous,
-    'chooseAccount': ambiguous,
+    'needsAccount':
+        !live.sms.loanRecovery &&
+        !live.sms.possibleLoanRecoveryDuplicate &&
+        account == null &&
+        !ambiguous,
+    'chooseAccount':
+        !live.sms.loanRecovery &&
+        !live.sms.possibleLoanRecoveryDuplicate &&
+        ambiguous,
     'newAccount': newAccount,
     'receivedAt': live.sms.receivedAt.millisecondsSinceEpoch,
   });

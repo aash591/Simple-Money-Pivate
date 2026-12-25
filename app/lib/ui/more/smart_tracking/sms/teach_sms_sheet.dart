@@ -8,15 +8,23 @@ import '../../../../data/bank_sms_parser.dart';
 import '../../../../data/db/app_database.dart';
 import '../../../../data/manual_sms_teacher.dart';
 import '../../../../data/repositories/account_repository.dart';
+import '../../../../data/repositories/category_repository.dart';
+import '../../../../data/repositories/loan_repository.dart';
+import '../../../../data/repositories/sms_import_repository.dart';
 import '../../../../domain/account.dart';
+import '../../../../domain/category.dart';
+import '../../../../domain/loan.dart';
 import '../../../../domain/bank_institution_icon.dart';
 import '../../../../domain/currency_digits.dart';
 import '../../../../state/account_store.dart';
+import '../../../../state/category_store.dart';
 import '../../../../state/main_currency_controller.dart';
 import '../../../components/action_buttons.dart';
 import '../../../components/adaptive_sheet.dart';
 import '../../../components/app_icon.dart';
 import '../../../components/card_action.dart';
+import '../../../components/choice_list_sheet.dart';
+import '../../../components/transactions/review_pickers.dart';
 import '../../../components/segmented_pill.dart';
 import '../../../sms/sms_preview_content.dart';
 import '../../../theme/sheet_colors.dart';
@@ -151,6 +159,57 @@ class _TeachSmsSheetState extends State<TeachSmsSheet> {
   /// the user chose for everything it sends. Optional: left out, each
   /// payment waits in review for the user to pick one.
   int? _accountId;
+  Category? _category;
+  bool _loadingCategories = false;
+  late final _categories = CategoryStore(CategoryRepository(widget.database));
+  CategoryType get _categoryType =>
+      _moneyOut == true ? CategoryType.expense : CategoryType.income;
+
+  Future<void> _pickCategory() async {
+    if (_moneyOut == null || _loadingCategories || _busy) return;
+    setState(() => _loadingCategories = true);
+    try {
+      final loaded = await _categories.repository.load();
+      if (!mounted) return;
+      _categories.usePreview(loaded);
+      final pick = await showReviewCategoryPicker(
+        context,
+        title: 'Teach this message',
+        categories: _categories.categories,
+        store: _categories,
+        type: _categoryType,
+        selected: _category?.id,
+      );
+      if (!mounted || pick?.categoryId == null) return;
+      final chosen = _categories.categories
+          .where((c) => c.id == pick!.categoryId && c.type == _categoryType)
+          .firstOrNull;
+      if (chosen != null) setState(() => _category = chosen);
+    } catch (_) {
+      if (mounted)
+        setState(() => _error = 'Could not load categories. Try again.');
+    } finally {
+      if (mounted) setState(() => _loadingCategories = false);
+    }
+  }
+
+  void _chooseDirection(bool out) {
+    setState(() {
+      if (_moneyOut != out) _category = null;
+      _moneyOut = out;
+      _error = null;
+    });
+  }
+
+  String get _categoryLabel {
+    final category = _category;
+    if (category == null) return 'Choose category';
+    final parent = _categories.categories
+        .where((c) => c.id == category.parentId)
+        .firstOrNull;
+    return parent == null ? category.name : '${parent.name} › ${category.name}';
+  }
+
   late final _accounts = AccountStore(AccountRepository(widget.database));
   bool get _choosesAccount => widget.appName != null;
 
@@ -163,6 +222,7 @@ class _TeachSmsSheetState extends State<TeachSmsSheet> {
   @override
   void dispose() {
     _accounts.dispose();
+    _categories.dispose();
     super.dispose();
   }
 
@@ -428,6 +488,7 @@ class _TeachSmsSheetState extends State<TeachSmsSheet> {
         appName: widget.appName,
         // Account digits marked in the message win over a chosen account.
         accountId: _text(_account) == null ? _accountId : null,
+        categoryId: _category?.id,
         replacingRuleId: widget.replacingRuleId,
       );
       if (mounted) Navigator.pop(context, read);
@@ -440,8 +501,272 @@ class _TeachSmsSheetState extends State<TeachSmsSheet> {
     }
   }
 
+  late final _recovery = keralaLoanRecoveryMetadata(
+    _body,
+    widget.message.sender,
+  );
+  Loan? _recoveryLoan;
+  Account? _recoveryAccount;
+
+  Future<void> _chooseRecoveryLoan() async {
+    setState(() => _busy = true);
+    try {
+      final loans = (await LoanRepository(widget.database).load())
+          .where((loan) => !loan.closed && loan.terms.currency == 'INR')
+          .toList();
+      if (!mounted) return;
+      if (loans.isEmpty) {
+        setState(
+          () => _error =
+              'Add the loan under Loans first, then teach this message.',
+        );
+        return;
+      }
+      final id = await showChoiceListSheet<int>(
+        context,
+        title: 'Which loan was repaid?',
+        items: [for (final loan in loans) loanChoiceItem(loan)],
+        selected: _recoveryLoan?.id,
+      );
+      if (mounted && id != null) {
+        setState(() {
+          _recoveryLoan = loans.firstWhere((loan) => loan.id == id);
+          _error = null;
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => _error = 'Could not load your loans.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _chooseRecoveryAccount() async {
+    setState(() => _busy = true);
+    try {
+      final last4 = _recovery!['loanSourceLast4'] as String;
+      final accounts = (await AccountRepository(widget.database).load())
+          .where(
+            (a) =>
+                !a.isArchived &&
+                a.type == AccountType.bank &&
+                a.currency == 'INR' &&
+                (a.lastDigits == null || last4.endsWith(a.lastDigits!)),
+          )
+          .toList();
+      if (!mounted) return;
+      if (accounts.isEmpty) {
+        setState(
+          () => _error =
+              'Add the current or savings account ending in $last4 first.',
+        );
+        return;
+      }
+      final id = await showChoiceListSheet<int>(
+        context,
+        title: 'Paid from',
+        selected: _recoveryAccount?.id,
+        items: [
+          for (final a in accounts)
+            ChoiceItem(
+              value: a.id,
+              icon: AppIcon(a.icon, size: 28),
+              label: a.name,
+              subtitle: a.lastDigits == null
+                  ? 'Account number not set'
+                  : '•••• ${a.lastDigits}',
+            ),
+        ],
+      );
+      if (mounted && id != null) {
+        setState(() {
+          _recoveryAccount = accounts.firstWhere((a) => a.id == id);
+          _error = null;
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => _error = 'Could not load your accounts.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _teachRecovery() async {
+    final loan = _recoveryLoan;
+    final account = _recoveryAccount;
+    if (loan == null || account == null || _busy) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await SmsImportRepository(widget.database).rememberLoanRecovery(
+        widget.message,
+        loanId: loan.id,
+        accountId: account.id,
+      );
+      if (mounted) Navigator.pop(context, 1);
+    } catch (error) {
+      if (mounted)
+        setState(
+          () => _error = error is StateError
+              ? error.message
+              : 'Could not remember the repayment. Try again.',
+        );
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Widget _recoveryPage(BuildContext context) {
+    final colors = SheetColors.of(context);
+    final metadata = _recovery!;
+    final loanSuffix = metadata['loanAccountLast4'];
+    final sourceSuffix = metadata['loanSourceLast4'];
+    return SheetPage(
+      header: const SheetHeader('Teach this message'),
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SheetCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(
+                      Icons.north_east_rounded,
+                      color: colors.expense,
+                      size: 24,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        'Loan repayment',
+                        style: TextStyle(
+                          color: colors.text,
+                          fontSize: 18,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'The bank credited a loan, not your income. This is money paid toward a loan.',
+                  style: TextStyle(
+                    color: colors.muted,
+                    fontSize: 14,
+                    height: 1.4,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  'From account •••• $sourceSuffix\nTo loan account •••• $loanSuffix',
+                  style: TextStyle(
+                    color: colors.text,
+                    fontSize: 14,
+                    height: 1.55,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          SheetCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                ListTile(
+                  key: const Key('teach-recovery-loan'),
+                  contentPadding: EdgeInsets.zero,
+                  leading: _recoveryLoan != null
+                      ? AppIcon(_recoveryLoan!.icon, size: 28)
+                      : Icon(
+                          Icons.account_balance_outlined,
+                          color: colors.primary,
+                        ),
+                  title: Text(_recoveryLoan?.title ?? 'Choose loan'),
+                  subtitle: Text('Loan account •••• $loanSuffix'),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: _busy ? null : _chooseRecoveryLoan,
+                ),
+                Divider(color: colors.divider, height: 1),
+                ListTile(
+                  key: const Key('teach-recovery-account'),
+                  contentPadding: EdgeInsets.zero,
+                  leading: _recoveryAccount != null
+                      ? AppIcon(_recoveryAccount!.icon, size: 28)
+                      : Icon(
+                          Icons.account_balance_wallet_outlined,
+                          color: colors.primary,
+                        ),
+                  title: Text(
+                    _recoveryAccount?.name ?? 'Choose paying account',
+                  ),
+                  subtitle: Text('Source account •••• $sourceSuffix'),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: _busy ? null : _chooseRecoveryAccount,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          Text(
+            'This private mapping is reused for matching repayments. Teaching does not record a payment or change an existing entry.',
+            style: TextStyle(color: colors.muted, fontSize: 13, height: 1.4),
+          ),
+          const SizedBox(height: 14),
+          Text(
+            'Original message',
+            style: TextStyle(
+              color: colors.muted,
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 8),
+          SheetCard(
+            child: Padding(
+              padding: const EdgeInsets.all(4),
+              child: Text(
+                _body,
+                style: TextStyle(
+                  color: colors.text,
+                  fontSize: 13,
+                  height: 1.35,
+                ),
+              ),
+            ),
+          ),
+          if (_error case final error?) ...[
+            const SizedBox(height: 12),
+            Text(
+              error,
+              style: TextStyle(
+                color: Theme.of(context).colorScheme.error,
+                fontSize: 13,
+              ),
+            ),
+          ],
+        ],
+      ),
+      actions: ActionButtonBar(
+        secondaryLabel: 'Cancel',
+        onSecondary: _busy ? null : () => Navigator.pop(context),
+        primaryLabel: _busy ? 'Please wait…' : 'Teach repayment',
+        onPrimary: !_busy && _recoveryLoan != null && _recoveryAccount != null
+            ? _teachRecovery
+            : null,
+        primaryColor: colors.primary,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    if (_recovery != null) return _recoveryPage(context);
     final colors = SheetColors.of(context);
     final scheme = Theme.of(context).colorScheme;
     final currency = _currency ??= _guessCurrency();
@@ -456,6 +781,57 @@ class _TeachSmsSheetState extends State<TeachSmsSheet> {
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          // What to do next, in words: it changes as each part is marked.
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(
+                _moneyOut != null && amount != null
+                    ? Icons.check_circle_rounded
+                    : Icons.touch_app_rounded,
+                size: 20,
+                color: _moneyOut != null && amount != null
+                    ? colors.income
+                    : colors.primary,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  key: const Key('teach-next'),
+                  _moneyOut == null
+                      ? 'First, did money go out or come in?'
+                      : amount == null
+                      ? 'Now tap the amount in the message.'
+                      : 'That’s enough. Check the highlighted details below.',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                    color: colors.text,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          SegmentedPill<bool>(
+            segments: [
+              PillSegment(
+                true,
+                'Money out',
+                icon: Icons.north_east_rounded,
+                tone: colors.expense,
+              ),
+              PillSegment(
+                false,
+                'Money in',
+                icon: Icons.south_west_rounded,
+                tone: colors.income,
+              ),
+            ],
+            value: _moneyOut,
+            onChanged: _busy ? null : _chooseDirection,
+          ),
+          const SizedBox(height: 14),
           // The original, as it looked: for an SMS its sender; for an app's
           // notification, the notification itself (never the internal ID its
           // rules are saved under).
@@ -493,57 +869,6 @@ class _TeachSmsSheetState extends State<TeachSmsSheet> {
                   ),
               ],
             ),
-          ),
-          const SizedBox(height: 14),
-          // What to do next, in words: it changes as each part is marked.
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Icon(
-                _moneyOut != null && amount != null
-                    ? Icons.check_circle_rounded
-                    : Icons.touch_app_rounded,
-                size: 20,
-                color: _moneyOut != null && amount != null
-                    ? colors.income
-                    : colors.primary,
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  key: const Key('teach-next'),
-                  _moneyOut == null
-                      ? 'First, did money go out or come in?'
-                      : amount == null
-                      ? 'Now tap the amount in the message.'
-                      : 'That’s enough. Tap Teach, or mark more below.',
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w600,
-                    color: colors.text,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          SegmentedPill<bool>(
-            segments: [
-              PillSegment(
-                true,
-                'Money out',
-                icon: Icons.north_east_rounded,
-                tone: colors.expense,
-              ),
-              PillSegment(
-                false,
-                'Money in',
-                icon: Icons.south_west_rounded,
-                tone: colors.income,
-              ),
-            ],
-            value: _moneyOut,
-            onChanged: _busy ? null : (out) => setState(() => _moneyOut = out),
           ),
           const SizedBox(height: 14),
           // What will be read, one row each. Tap a row, then tap its words in
@@ -686,6 +1011,63 @@ class _TeachSmsSheetState extends State<TeachSmsSheet> {
             },
           ),
           _hintUnder(_Mark.account, colors),
+          if (_moneyOut != null) ...[
+            const SizedBox(height: 6),
+            Text(
+              'Apply to matching messages',
+              style: TextStyle(
+                color: colors.muted,
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Material(
+              color: colors.card,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+                side: BorderSide(color: colors.divider),
+              ),
+              child: ListTile(
+                key: const Key('teach-category'),
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 2,
+                ),
+                enabled: !_busy && !_loadingCategories,
+                onTap: _pickCategory,
+                leading: _category == null
+                    ? Icon(Icons.category_outlined, color: colors.primary)
+                    : AppIcon(_category!.icon, size: 28),
+                title: Text(
+                  _categoryLabel,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: colors.text,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                subtitle: Text(
+                  _category == null
+                      ? 'Optional · choose in SMS Review'
+                      : 'Use this category for this message format',
+                  style: TextStyle(color: colors.muted, fontSize: 12),
+                ),
+                trailing: _category == null
+                    ? const Icon(Icons.chevron_right_rounded)
+                    : IconButton(
+                        tooltip: 'Clear category',
+                        onPressed: _busy
+                            ? null
+                            : () => setState(() => _category = null),
+                        icon: const Icon(Icons.close_rounded, size: 18),
+                      ),
+              ),
+            ),
+            const SizedBox(height: 10),
+          ],
           // The balance after the payment: nothing to mark, the app finds it
           // itself. Shown so it is clear it is read.
           if (_balance(currency) case final balance?) ...[

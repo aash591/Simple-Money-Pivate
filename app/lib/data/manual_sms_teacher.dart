@@ -3,6 +3,7 @@ import 'dart:developer' as developer;
 import 'package:universal_bank_sms_parser/universal_bank_sms_parser.dart';
 
 import '../domain/currency.dart';
+import '../domain/category.dart';
 import '../domain/currency_digits.dart';
 import 'agent/agent_rules.dart';
 import 'agent/agent_suggestion_repository.dart';
@@ -12,6 +13,7 @@ import 'db/app_database.dart';
 import 'user_sms_rules.dart';
 import 'notification_access_platform.dart';
 import 'repositories/sms_import_repository.dart';
+import 'repositories/category_repository.dart';
 import 'sms_sender_role.dart';
 
 /// What the person marked in one message, by tapping its words.
@@ -61,8 +63,28 @@ class ManualSmsTeacher {
     String? country,
     String? appName,
     int? accountId,
+    int? categoryId,
     int? replacingRuleId,
   }) async {
+    // This is a personal choice, not portable parser data. Validate it
+    // again when applying the approved suggestion.
+    final category = categoryId == null
+        ? null
+        : (await CategoryRepository(database).load())
+              .where(
+                (c) =>
+                    c.id == categoryId &&
+                    c.type ==
+                        (labels.moneyOut
+                            ? CategoryType.expense
+                            : CategoryType.income),
+              )
+              .firstOrNull;
+    if (categoryId != null && category == null) {
+      throw const SmsTeachException(
+        'Choose a category for this transaction type.',
+      );
+    }
     // An app's notification is read with a fixed word in front: see
     // [notificationRuleAnchor].
     if (appName != null) {
@@ -168,7 +190,7 @@ class ManualSmsTeacher {
         ignoringRuleId: replacingRuleId,
         // An app's notification can leave the account and category to the
         // review, as a shop's SMS does.
-        allowChoosing: appName != null,
+        allowChoosing: appName != null || category != null,
       );
     } on ArgumentError catch (e) {
       throw SmsTeachException(_plain('${e.message}'));
@@ -178,10 +200,20 @@ class ManualSmsTeacher {
       AgentSuggestionDraft(
         kind: draft.kind,
         target: draft.target,
-        payload: {...draft.payload, 'source': source},
+        payload: {
+          ...draft.payload,
+          'source': source,
+          if (category != null) 'localCategoryId': category.id,
+        },
         before: draft.before,
         summary: draft.summary,
-        detail: draft.detail,
+        detail: [
+          for (final line in draft.detail)
+            if (category == null ||
+                (!line.startsWith('Category:') && line != 'Missing: category'))
+              line,
+          if (category != null) 'Category: ${category.name} (your choice)',
+        ],
         reason: draft.reason,
       ),
     ]);

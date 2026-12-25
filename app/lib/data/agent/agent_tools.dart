@@ -868,11 +868,18 @@ class AgentTools {
         if (!sms.holdsMoney) 'sender_type': sms.data[smsSenderRoleKey],
         'account_last4': ?sms.accountLast4,
         'quoted_account_last4': ?sms.data[otherAccountKey],
+        if (sms.loanRecovery) ...{
+          'loan_recovery': true,
+          'loan_account_last4': sms.loanAccountLast4,
+          'paying_account_last4': sms.loanSourceLast4,
+        },
         if (sms.creditCard) 'credit_card': true,
         if (sms.ambiguousAccount && sms.holdsMoney) 'account_ambiguous': true,
       },
       'current': {
         'type': t.type.storageValue,
+        if (sms.loanRecovery && sms.assignedLoanId != null)
+          'loan_id': sms.assignedLoanId,
         if (hasAccount) 'account_id': t.accountId,
         'to_account_id': ?t.toAccountId,
         if (category != null)
@@ -882,7 +889,9 @@ class AgentTools {
       if (!row.ready)
         'needs': [
           if (!hasAccount) 'account',
-          if (category == null && t.toAccountId == null) 'category',
+          if (sms.loanRecovery && sms.assignedLoanId == null) 'loan',
+          if (!sms.loanRecovery && category == null && t.toAccountId == null)
+            'category',
         ],
     };
   }

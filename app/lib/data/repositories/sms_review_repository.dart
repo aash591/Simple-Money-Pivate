@@ -8,6 +8,11 @@ import '../../domain/sms_matching.dart';
 import '../../domain/transaction.dart';
 import '../../domain/transaction_preview.dart';
 import '../db/app_database.dart';
+import '../bank_sms_parser.dart';
+import 'sms_corrections.dart';
+
+import 'package:universal_bank_sms_parser/universal_bank_sms_parser.dart';
+
 import 'loan_repository.dart';
 import 'sms_import_repository.dart';
 import 'category_repository.dart';
@@ -67,7 +72,7 @@ class SmsReviewRepository {
         )
         .get();
     return jsonEncode([
-      'federal-history-resolution-v1-food-drafts-v2',
+      'federal-history-resolution-v1-food-drafts-v2-loan-recovery-v1',
       detected.map((r) => r.data).toList(),
       rules,
       accounts.map((r) => r.data).toList(),
@@ -110,6 +115,30 @@ class SmsReviewRepository {
       sms,
       detected ?? await SmsImportRepository(database).detectedAccounts(),
     );
+    if (sms.loanRecovery || isKeralaLoanRecoveryNotice(sms.body, sms.sender)) {
+      final data = {...sms.data, ...smsMetadata(sms.body, sender: sms.sender)};
+      data.remove(assignedLoanKey);
+      data.remove('assignedAccountId');
+      data.remove('assignedCategoryId');
+      data.remove('balanceMinor');
+      data.remove(otherAccountKey);
+      final key = data['loanRecoveryRuleKey'] as String?;
+      final sender = normalizeRuleSender(sms.sender);
+      if (key != null && sender != null) {
+        final corrections = SmsCorrectionRepository(database);
+        if (await corrections.find(sender, key) case final correction?) {
+          await corrections.apply(data, correction);
+        }
+      }
+      sms = PendingSmsImport(
+        id: sms.id,
+        sender: sms.sender,
+        body: sms.body,
+        receivedAt: sms.receivedAt,
+        data: data,
+      );
+    }
+
     final account = accounts
         .where(
           (a) =>
@@ -124,7 +153,11 @@ class SmsReviewRepository {
     final cash = smsCashAccount(sms, accounts);
     // A choice made this session wins over one saved with the message (an
     // approved AI suggestion), which wins over the rule pack's guess.
-    selected ??= sms.data['assignedCategoryId'] as int?;
+    if (sms.loanRecovery) {
+      selected = sms.data['assignedCategoryId'] as int?;
+    } else {
+      selected ??= sms.data['assignedCategoryId'] as int?;
+    }
     final category = sms.requiresTransfer
         ? null
         : categories
@@ -140,6 +173,8 @@ class SmsReviewRepository {
               smsCategory(sms, categories);
     final ready =
         account != null &&
+        !sms.possibleLoanRecoveryDuplicate &&
+        (!sms.loanRecovery || sms.assignedLoanId != null) &&
         (sms.isAtmCashMovement
             ? account.type == AccountType.bank && cash != null
             : category != null);
@@ -559,7 +594,7 @@ class SmsReviewRepository {
     // Keep only deduplication metadata after consuming temporary scanned data.
     if (compact || removed > 0) {
       await database.customStatement(
-        "UPDATE sms_imports SET candidate=json_object('notificationKey',json_extract(candidate,'\$.notificationKey'),'isCreditCard',json_extract(candidate,'\$.isCreditCard')),body=NULL WHERE status!='pending' AND json_extract(candidate,'\$.amountMinor') IS NOT NULL",
+        "UPDATE sms_imports SET candidate=json_object('notificationKey',json_extract(candidate,'\$.notificationKey'),'isCreditCard',json_extract(candidate,'\$.isCreditCard')),body=NULL WHERE status!='pending' AND json_extract(candidate,'\$.amountMinor') IS NOT NULL AND COALESCE(json_extract(candidate,'\$.bankName'),'')!='Kerala Bank'",
       );
     }
     return removed;
@@ -600,7 +635,18 @@ class SmsReviewRepository {
           note: t.note,
           date: t.date,
         );
-        if (row.sms.assignedLoanId case final loanId?) {
+        if (row.sms.loanRecovery) {
+          try {
+            await imports.saveLoanRecovery(
+              row.sms,
+              loanId: row.sms.assignedLoanId!,
+              accountId: t.accountId,
+            );
+          } catch (_) {
+            refused.add(row.sms.id);
+            continue;
+          }
+        } else if (row.sms.assignedLoanId case final loanId?) {
           // Together: a payment the loan refuses leaves the message to review.
           try {
             await database.transaction(() async {

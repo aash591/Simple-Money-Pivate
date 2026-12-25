@@ -3,10 +3,10 @@
     "id": "kerala-ported-001",
     "country": "IN",
     "bankId": "in.kerala",
-    "provenance": "Legacy Dart regression: india_uco_psb_kerala_test.dart; see NOTICE.md",
+    "provenance": "Synthetic loan-recovery regression, replacing legacy incorrect credit semantics",
     "input": {
       "sender": "VM-KELBNK-S",
-      "body": "Dear Customer Your A/c no XXXX0024 is credited with 15000.00 on 06-06-2026 by Loan Recovery From : 139451061. Balance is -579822.00 - Kerala Bank",
+      "body": "Dear Customer Your A/c no XXXX2468 is credited with 6175.00 on 14-07-2026 by Loan Recovery From : 987654321. Balance is -123456.70 - Kerala Bank",
       "receivedAt": "2026-10-07T00:00:00.000Z"
     },
     "expected": {
@@ -14,22 +14,22 @@
       "decision": "review",
       "reason": "completedNeedsReview",
       "packVersion": 1,
-      "ruleId": "in.kerala.template001",
+      "ruleId": "in.kerala.loan_recovery",
       "candidate": {
-        "amountMinor": 1500000,
+        "amountMinor": 617500,
         "currencyCode": "INR",
-        "direction": "credit",
+        "direction": "debit",
         "channel": "other",
         "bankName": "Kerala Bank",
         "countryCode": "IN",
-        "accountLast4": "0024",
+        "accountLast4": "4321",
         "reference": null,
         "counterparty": "Loan Recovery",
         "occurredAt": "2026-10-07T00:00:00.000Z",
         "category": {
           "id": "personal",
           "name": "Personal",
-          "type": "income",
+          "type": "expense",
           "ruleId": "in.category.personal",
           "isFallback": true,
           "aliases": [
@@ -39,7 +39,7 @@
         }
       }
     },
-    "compareLegacy": true
+    "compareLegacy": false
   },
   {
     "id": "kerala-ported-002",

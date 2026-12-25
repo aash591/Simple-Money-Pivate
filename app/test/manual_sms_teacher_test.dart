@@ -5,6 +5,12 @@ import 'package:simple_money/data/agent/agent_suggestion_repository.dart';
 import 'package:simple_money/data/db/app_database.dart';
 import 'package:simple_money/data/manual_sms_teacher.dart';
 import 'package:simple_money/data/user_sms_rules.dart';
+import 'package:simple_money/data/bank_sms_parser.dart';
+import 'package:simple_money/data/repositories/category_repository.dart';
+import 'package:simple_money/data/repositories/sms_corrections.dart';
+import 'package:simple_money/data/repositories/sms_import_repository.dart';
+import 'package:simple_money/domain/category.dart';
+import 'package:simple_money/ui/more/ai/share_fix_prompt.dart';
 
 BankSms _sms(String body, {String sender = 'VM-ZYXBNK-S'}) =>
     BankSms(sender: sender, body: body, receivedAt: DateTime(2026, 11, 22));
@@ -17,6 +23,86 @@ void main() {
   const body =
       'Rs 2,476.00 debited from A/c XX1234 to ASIANET on 22-11-26. '
       'Not you? Call 1800. -Zyx Bank';
+
+  test(
+    'personal category is applied to matching future SMS, not shared JSON',
+    () async {
+      final categories = CategoryRepository(db);
+      await categories.save(
+        name: 'Work reimbursement',
+        type: CategoryType.expense,
+      );
+      final category = (await categories.load()).singleWhere(
+        (c) => c.name == 'Work reimbursement',
+      );
+      const labels = SmsLabels(
+        amount: '2,476.00',
+        account: 'XX1234',
+        payee: 'ASIANET',
+        moneyOut: true,
+        currency: 'INR',
+      );
+      await ManualSmsTeacher(db)
+          .teach(_sms(body), labels, categoryId: category.id);
+      final stored = (await UserSmsRuleRepository(db).load()).single;
+      final ruleId = userSmsRuleId(
+        stored.bankName,
+        stored.id,
+        country: ruleCountry(stored.format),
+      );
+      final correction = await SmsCorrectionRepository(db)
+          .find('ZYXBNK', ruleId);
+      expect(correction?.categoryId, category.id);
+      expect(stored.format.containsKey('localCategoryId'), isFalse);
+      final suggestion = (await AgentSuggestionRepository(db).load()).single;
+      expect(
+        shareableFix(suggestion)?.$2.toString(),
+        isNot(contains('Work reimbursement')),
+      );
+      expect(
+        shareableFix(suggestion)?.$2.containsKey('localCategoryId'),
+        isFalse,
+      );
+      final later = _sms(body.replaceAll('2,476.00', '318.50'));
+      final result = BankSmsParser(await compileUserSmsRules([stored]))
+          .parse(later);
+      expect(result.ruleId, ruleId);
+      final repo = SmsImportRepository(db);
+      await repo.enqueue(later, result);
+      expect(
+        (await repo.pending()).single.data['assignedCategoryId'],
+        category.id,
+      );
+      expect(await AgentSuggestionRepository(db).undo(suggestion.id), isNull);
+      expect(await SmsCorrectionRepository(db).find('ZYXBNK', ruleId), isNull);
+      expect(await UserSmsRuleRepository(db).load(), isEmpty);
+    },
+  );
+
+  test(
+    'category selection makes an otherwise uncategorised format teachable',
+    () async {
+      final categories = CategoryRepository(db);
+      await categories.save(
+        name: 'Personal services',
+        type: CategoryType.expense,
+      );
+      final category = (await categories.load()).singleWhere(
+        (c) => c.name == 'Personal services',
+      );
+      final r = await ManualSmsTeacher(db).teach(
+        _sms('Hi, Rs 300 sent to Raju via app. Thanks', sender: 'AD-RAJUXX-S'),
+        const SmsLabels(
+          amount: '300',
+          payee: 'Raju',
+          moneyOut: true,
+          currency: 'INR',
+        ),
+        categoryId: category.id,
+      );
+      expect(r, 1);
+    },
+  );
 
   test(
     'marked words become a saved rule, kept as an approved suggestion',

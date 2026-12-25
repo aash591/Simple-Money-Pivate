@@ -66,14 +66,25 @@ class StructuredSuggestionPreview extends StatelessWidget {
         }
         break;
       case AgentSuggestionKind.smsCorrection:
-        heading = p['dismiss'] == true
-            ? 'Dismiss bank message'
-            : 'Review bank message';
-        primary = s.summary;
-        artwork = Icon(Icons.sms_outlined, color: scheme.primary, size: 26);
-        effect = p['dismiss'] == true
-            ? 'This message will not be saved as a transaction.'
-            : 'Review the proposed corrections before approval.';
+        if (p['loanRecoveryKey'] != null) {
+          heading = 'Teach loan repayment';
+          primary = applied ? 'Mapping saved' : 'Match future payments';
+          artwork = Icon(
+            Icons.account_balance_outlined,
+            color: scheme.primary,
+            size: 26,
+          );
+          effect = 'Remembers the paying account and loan only. No payment is recorded by approval.';
+        } else {
+          heading = p['dismiss'] == true
+              ? 'Dismiss bank message'
+              : 'Review bank message';
+          primary = s.summary;
+          artwork = Icon(Icons.sms_outlined, color: scheme.primary, size: 26);
+          effect = p['dismiss'] == true
+              ? 'This message will not be saved as a transaction.'
+              : 'Review the proposed corrections before approval.';
+        }
         break;
       case AgentSuggestionKind.statementLayout:
         heading = 'Statement layout';

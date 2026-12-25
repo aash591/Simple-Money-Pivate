@@ -70,6 +70,21 @@ class _SmsReviewFlowState extends State<SmsReviewFlow> {
       widget.store,
       widget.accounts.accounts,
     )?.id;
+    if (widget.sms.loanRecovery && accountId == null) {
+      final matches = widget.accounts.accounts
+          .where(
+            (a) =>
+                !a.isArchived &&
+                a.currency == widget.sms.currency &&
+                a.type == AccountType.bank &&
+                a.lastDigits != null &&
+                widget.sms.loanSourceLast4 == a.lastDigits &&
+                a.institution?.toLowerCase() ==
+                    widget.sms.bankName.toLowerCase(),
+          )
+          .toList();
+      if (matches.length == 1) accountId = matches.single.id;
+    }
     categoryId =
         widget.store.selectedCategories[widget.sms.id] ??
         smsCategory(widget.sms, widget.categories.categories)?.id;
@@ -122,6 +137,23 @@ class _SmsReviewFlowState extends State<SmsReviewFlow> {
   });
 
   Future<void> pickCategory() async {
+    if (widget.sms.loanRecovery) {
+      final selected = await showChoiceListSheet<int>(
+        context,
+        title: 'Choose loan',
+        selected: loanId,
+        items: [
+          for (final loan in _loans)
+            ChoiceItem(
+              value: loan.id,
+              icon: AppIcon(loan.icon, size: 28),
+              label: loan.title,
+            ),
+        ],
+      );
+      if (mounted && selected != null) setState(() => loanId = selected);
+      return;
+    }
     final debit = !widget.sms.credit;
     final pick = await showSmsCategoryPicker(
       context,
@@ -158,6 +190,30 @@ class _SmsReviewFlowState extends State<SmsReviewFlow> {
     bool destination = false,
     bool cardsOnly = false,
   }) async {
+    if (widget.sms.loanRecovery) {
+      final selected = await showChoiceListSheet<int>(
+        context,
+        title: 'Paid from',
+        selected: accountId,
+        items: [
+          for (final a in widget.accounts.accounts)
+            if (!a.isArchived &&
+                a.type == AccountType.bank &&
+                a.currency == widget.sms.currency &&
+                (a.lastDigits == null ||
+                    (widget.sms.loanSourceLast4?.endsWith(a.lastDigits!) ??
+                        false)))
+              ChoiceItem(
+                value: a.id,
+                icon: AppIcon(a.icon, size: 28),
+                label: a.name,
+              ),
+        ],
+      );
+      if (mounted && selected != null) setState(() => accountId = selected);
+      return;
+    }
+
     final id = await showSmsAccountPicker(
       context,
       heading: destination
@@ -173,6 +229,13 @@ class _SmsReviewFlowState extends State<SmsReviewFlow> {
           if (a.currency == widget.sms.currency &&
               a.archivedAt == null &&
               a.digits == widget.sms.digits &&
+              (!widget.sms.loanRecovery ||
+                  (a.type == AccountType.bank &&
+                      (a.lastDigits == null ||
+                          (widget.sms.loanSourceLast4?.endsWith(
+                                a.lastDigits!,
+                              ) ??
+                              false)))) &&
               (!cardsOnly || a.type == AccountType.creditCard) &&
               (!widget.sms.isAtmCashMovement ||
                   ((destination != widget.sms.isAtmDeposit)
@@ -233,6 +296,7 @@ class _SmsReviewFlowState extends State<SmsReviewFlow> {
 
   bool get valid =>
       accountId != null &&
+      (!widget.sms.loanRecovery || _loan != null) &&
       (transfer
           ? toAccountId != null && accountId != toAccountId
           : categoryId != null || _loan != null);
@@ -259,7 +323,14 @@ class _SmsReviewFlowState extends State<SmsReviewFlow> {
         date: sms.receivedAt,
       );
       final loans = _loanStore;
-      if (_loan case final loan? when !transfer && loans != null) {
+      if (sms.loanRecovery) {
+        await imports.saveLoanRecovery(
+          sms,
+          loanId: loanId!,
+          accountId: accountId!,
+          title: _title,
+        );
+      } else if (_loan case final loan? when !transfer && loans != null) {
         // Together: a payment the loan refuses leaves the message to review.
         final repository = loans.repository;
         await imports.database.transaction(() async {
@@ -305,6 +376,7 @@ class _SmsReviewFlowState extends State<SmsReviewFlow> {
       widget.transactions.load(),
       widget.accounts.load(),
       widget.categories.load(),
+      if (_loanStore != null) _loanStore!.load(),
     ]);
   }
 
@@ -329,8 +401,14 @@ class _SmsReviewFlowState extends State<SmsReviewFlow> {
         onTitleChanged: busy ? null : (text) => _title = text,
         titleSuggestions: (text) => widget.transactions.titleSuggestions
             .suggest(text, type: type, categoryId: categoryId),
-        onTransferChanged: busy || sms.requiresTransfer ? null : setTransfer,
-        helper: transfer
+        onTransferChanged: busy || sms.requiresTransfer || sms.loanRecovery
+            ? null
+            : setTransfer,
+        helper: sms.loanRecovery
+            ? 'Loan recovery: money moved from account ending ${sms.loanSourceLast4} to loan ending ${sms.loanAccountLast4}. Confirm the repayment, not income.'
+            : sms.possibleLoanRecoveryDuplicate
+            ? 'Possible duplicate loan payment. Save only if this is a separate transaction.'
+            : transfer
             ? sms.isAtmDeposit
                   ? 'ATM deposit. Moves money from cash to your bank.'
                   : sms.isAtmWithdrawal
@@ -345,8 +423,12 @@ class _SmsReviewFlowState extends State<SmsReviewFlow> {
         rows: [
           if (!transfer) ...[
             SmsPreviewChoice(
-              label: 'Category',
-              value: _loan?.title ?? category?.name ?? 'Choose category',
+              label: sms.loanRecovery ? 'Loan' : 'Category',
+              value:
+                  _loan?.title ??
+                  (sms.loanRecovery
+                      ? 'Choose loan'
+                      : category?.name ?? 'Choose category'),
               icon: AppIcon(_loan?.icon ?? category?.icon, size: 30),
               onTap: busy ? null : pickCategory,
             ),

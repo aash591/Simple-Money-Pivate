@@ -87,6 +87,7 @@ class _SmsNotificationPreviewState extends State<SmsNotificationPreview> {
 
   bool get valid =>
       accountId != null &&
+      (live?.sms.loanRecovery != true || loanId != null) &&
       (transfer
           ? otherAccountId != null && otherAccountId != accountId
           : categoryId != null || loanId != null);
@@ -112,7 +113,9 @@ class _SmsNotificationPreviewState extends State<SmsNotificationPreview> {
       setState(() {
         live = value;
         loans = open;
-        loanId = null;
+        loanId = value?.sms.loanRecovery == true && value?.transactionId == null
+            ? value?.sms.assignedLoanId
+            : null;
         loading = false;
         error = value == null
             ? 'This transaction is no longer available.'
@@ -136,8 +139,12 @@ class _SmsNotificationPreviewState extends State<SmsNotificationPreview> {
   /// isn't a plain one yet, or something already owns it.
   Future<List<Loan>> _openLoans(LiveSms? value) async {
     final id = value?.transactionId;
-    if (value == null || id == null || value.sms.credit) return const [];
-    if (await transactions.repository.link(id) != null) return const [];
+    if (value == null ||
+        value.sms.credit ||
+        (id == null && !value.sms.loanRecovery))
+      return const [];
+    if (id != null && await transactions.repository.link(id) != null)
+      return const [];
     return [
       for (final loan in await LoanRepository(widget.database).load())
         if (!loan.closed && loan.terms.currency == value.sms.currency) loan,
@@ -186,6 +193,23 @@ class _SmsNotificationPreviewState extends State<SmsNotificationPreview> {
 
   Future<void> pickCategory() async {
     final sms = live!.sms;
+    if (sms.loanRecovery) {
+      final selected = await showChoiceListSheet<int>(
+        context,
+        title: 'Choose loan',
+        selected: loanId,
+        items: [
+          for (final loan in loans)
+            ChoiceItem(
+              value: loan.id,
+              icon: AppIcon(loan.icon, size: 28),
+              label: loan.title,
+            ),
+        ],
+      );
+      if (mounted && selected != null) setState(() => loanId = selected);
+      return;
+    }
     final cards = repayableCards(accounts.accounts, sms.currency, sms.digits);
     final pick = await showSmsCategoryPicker(
       context,
@@ -223,6 +247,30 @@ class _SmsNotificationPreviewState extends State<SmsNotificationPreview> {
 
   /// This SMS's own account, or with [other] the transfer's other side.
   Future<void> pickAccount({bool other = false, bool cardsOnly = false}) async {
+    if (live!.sms.loanRecovery) {
+      final selected = await showChoiceListSheet<int>(
+        context,
+        title: 'Paid from',
+        selected: accountId,
+        items: [
+          for (final a in accounts.accounts)
+            if (!a.isArchived &&
+                a.type == AccountType.bank &&
+                a.currency == live!.sms.currency &&
+                (a.lastDigits == null ||
+                    (live!.sms.loanSourceLast4?.endsWith(a.lastDigits!) ??
+                        false)))
+              ChoiceItem(
+                value: a.id,
+                icon: AppIcon(a.icon, size: 28),
+                label: a.name,
+              ),
+        ],
+      );
+      if (mounted && selected != null) setState(() => accountId = selected);
+      return;
+    }
+
     final sms = live!.sms;
     final id = await showSmsAccountPicker(
       context,
@@ -239,6 +287,11 @@ class _SmsNotificationPreviewState extends State<SmsNotificationPreview> {
           if (a.currency == sms.currency &&
               a.archivedAt == null &&
               a.digits == currencyDigits(a.currency) &&
+              (!sms.loanRecovery ||
+                  (a.type == AccountType.bank &&
+                      (a.lastDigits == null ||
+                          (sms.loanSourceLast4?.endsWith(a.lastDigits!) ??
+                              false)))) &&
               (!cardsOnly || a.type == AccountType.creditCard) &&
               (!transfer || a.id != (other ? accountId : otherAccountId)))
             ChoiceItem(
@@ -294,6 +347,16 @@ class _SmsNotificationPreviewState extends State<SmsNotificationPreview> {
     final loan = transfer ? null : loanId;
     final loanRepository = LoanRepository(widget.database);
     try {
+      if (value.sms.loanRecovery) {
+        await SmsImportRepository(widget.database).saveLoanRecovery(
+          value.sms,
+          loanId: loan!,
+          accountId: accountId!,
+          title: _title,
+        );
+        if (mounted) Navigator.pop(context);
+        return;
+      }
       final paymentCategory = loan != null
           ? await loanRepository.paymentCategory()
           : !transfer &&
@@ -426,16 +489,29 @@ class _SmsNotificationPreviewState extends State<SmsNotificationPreview> {
           type: sms.credit ? TransactionType.income : TransactionType.expense,
           categoryId: categoryId,
         ),
-        onTransferChanged: busy ? null : (v) => setState(() => transfer = v),
+        onTransferChanged: busy || sms.loanRecovery
+            ? null
+            : (v) => setState(() => transfer = v),
+        helper: sms.loanRecovery
+            ? 'Loan recovery: account ending ${sms.loanSourceLast4} paid loan ending ${sms.loanAccountLast4}.'
+            : sms.possibleLoanRecoveryDuplicate
+            ? 'Possible duplicate loan payment. Save only if this is a separate transaction.'
+            : null,
         message: _message(value),
         error: error,
         rows: [
           if (!transfer) ...[
             SmsPreviewChoice(
-              label: 'Category',
-              value: _loan?.title ?? category?.name ?? 'Choose category',
+              label: sms.loanRecovery ? 'Loan' : 'Category',
+              value:
+                  _loan?.title ??
+                  (sms.loanRecovery
+                      ? 'Choose loan'
+                      : category?.name ?? 'Choose category'),
               icon: AppIcon(_loan?.icon ?? category?.icon, size: 30),
-              onTap: busy ? null : pickCategory,
+              onTap: busy || (sms.loanRecovery && value.transactionId != null)
+                  ? null
+                  : pickCategory,
             ),
             Divider(height: 1, indent: 64, color: colors.divider),
           ],
@@ -452,7 +528,9 @@ class _SmsNotificationPreviewState extends State<SmsNotificationPreview> {
                   bankInstitutionIcon(sms.bankName, creditCard: sms.creditCard),
               size: 30,
             ),
-            onTap: busy ? null : () => pickAccount(),
+            onTap: busy || (sms.loanRecovery && value.transactionId != null)
+                ? null
+                : () => pickAccount(),
           ),
           if (transfer) ...[
             Divider(height: 1, indent: 64, color: colors.divider),

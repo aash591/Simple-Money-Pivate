@@ -543,7 +543,16 @@ List<PendingSmsImport> _preparePending(
               sms.data['occurredAt'] ?? sms.receivedAt.toIso8601String(),
         });
     final enriched = engine.enrichCandidate(message, candidate);
-    final data = {...sms.data, ...enriched.toJson()};
+    final data = {
+      ...sms.data,
+      ...enriched.toJson(),
+      if (isKeralaLoanRecoveryNotice(sms.body, sms.sender))
+        ...smsMetadata(sms.body, sender: sms.sender),
+    };
+    if (data['loanRecovery'] == true) {
+      data.remove('balanceMinor');
+      data.remove(otherAccountKey);
+    }
     // A fresh parse counts in the rule's decimal places; a stored row
     // already in the app's.
     if (parsed?.candidate case final read?) {

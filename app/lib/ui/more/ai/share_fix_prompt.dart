@@ -36,6 +36,9 @@ import '../../components/confirmation_alert.dart';
 /// else the one the user picked when saving its sample. The catch-all
 /// "Personal" says nothing.
 String? _ruleCategory(AgentSuggestion s) {
+  // Personal category labels chosen during manual teaching can be arbitrary
+  // user-created names. Do not share them as portable rule metadata.
+  if (s.payload.containsKey('localCategoryId')) return null;
   String? real(String? name) {
     final clean = name?.trim();
     return clean == null || clean.isEmpty || clean.toLowerCase() == 'personal'
