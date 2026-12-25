@@ -732,7 +732,8 @@ class _UpiPaymentFlowState extends State<UpiPaymentFlow> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             const Text(
-              'Keep it if the payment is still processing. Delete it if you didn’t pay. Your balance doesn’t change.',
+              'Not paid? Delete the draft.\nStill processing? Keep it pending.',
+              textAlign: TextAlign.center,
             ),
             if (!_recipient!.isLegacyPhone) ...[
               const SizedBox(height: 12),

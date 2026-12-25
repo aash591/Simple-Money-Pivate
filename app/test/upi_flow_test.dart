@@ -771,6 +771,12 @@ void main() {
       await tester.tap(find.text('No'));
       await tester.pumpAndSettle();
       expect(find.byType(Dialog), findsOneWidget);
+      expect(
+        find.text(
+          'Not paid? Delete the draft.\nStill processing? Keep it pending.',
+        ),
+        findsOneWidget,
+      );
       // Dismissing the centered alert returns to the same review step.
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
