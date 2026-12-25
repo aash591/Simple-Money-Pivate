@@ -14,6 +14,7 @@ import '../../data/repositories/transaction_repository.dart';
 import '../../domain/account.dart';
 import '../../domain/currency.dart';
 import '../../state/account_store.dart';
+import '../../state/appearance_controller.dart';
 import '../../state/main_currency_controller.dart';
 import '../../state/onboarding.dart';
 import '../../state/pro_promotion.dart';
@@ -31,10 +32,11 @@ import '../more/settings/sync/backup_pin_screen.dart';
 import '../more/settings/sync/sync_flow.dart';
 import 'backup_welcome_screen.dart';
 import 'onboarding_design.dart';
+import 'onboarding_appearance.dart';
 import '../components/common.dart';
 import 'setup_art.dart';
 
-enum _Step { welcome, currency, backup, sms, accounts, save }
+enum _Step { welcome, currency, appearance, backup, sms, accounts, save }
 
 /// The first-open setup, one step at a time with its buttons at the bottom:
 /// a welcome that lists what comes next, the main currency (guessed from the
@@ -165,6 +167,10 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     }
     final setup = [
       if (currency) _Step.currency,
+      if (_freshForPromotion &&
+          mounted &&
+          context.getInheritedWidgetOfExactType<AppearanceScope>() != null)
+        _Step.appearance,
       if (backup) _Step.backup,
       if (_sms.supported) _Step.sms,
     ];
@@ -429,6 +435,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                 currency: _currency,
               ),
               _Step.currency => _currencyContent(context),
+              _Step.appearance => const OnboardingAppearance(),
               _Step.backup => const BackupWelcomeContent(),
               _Step.sms => _SmsContent(
                 denied: _smsDenied,
@@ -443,6 +450,13 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       switch (step) {
         _Step.welcome => _welcomeBar(),
         _Step.currency => _currencyBar(),
+        _Step.appearance => Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+          child: SizedBox(
+            width: double.infinity,
+            child: PillButton(label: 'Continue', onPressed: _next),
+          ),
+        ),
         _Step.backup => _backupBar(),
         _Step.sms => _smsBar(),
         _Step.accounts => _accountsBar(),
@@ -460,6 +474,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         onPressed: _asking ? null : _finish,
         child: const Text('Skip'),
       );
+    } else if (step == _Step.appearance) {
+      skip = TextButton(onPressed: _next, child: const Text('Skip'));
     } else if (step == _Step.backup) {
       final sync = widget.sync!;
       skip = ListenableBuilder(

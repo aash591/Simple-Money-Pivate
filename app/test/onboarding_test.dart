@@ -16,7 +16,11 @@ import 'package:simple_money/data/db/app_database.dart';
 import 'package:simple_money/data/repositories/account_repository.dart';
 import 'package:simple_money/data/repositories/sms_import_repository.dart';
 import 'package:simple_money/data/rates/exchange_rates.dart';
+import 'package:simple_money/domain/currency.dart';
 import 'package:simple_money/state/account_store.dart';
+import 'package:simple_money/state/appearance_controller.dart';
+import 'package:simple_money/state/pro_controller.dart';
+import 'package:simple_money/state/pro_promotion.dart';
 import 'package:simple_money/state/main_currency_controller.dart';
 import 'package:simple_money/data/sms_inbox_platform.dart';
 import 'package:simple_money/state/onboarding.dart';
@@ -61,13 +65,16 @@ class _Sync extends SyncController {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   late BankSmsParser engine;
   late AppDatabase db;
   late _Inbox inbox;
   late SmsImportStore store;
   late bool done;
 
-  setUpAll(() {
+  setUpAll(() async {
+    // Prime the static asset Future in the real test zone for all widget tests.
+    await Currency.load();
     engine = BankSmsParser(
       const RuleCompiler().loadRuntime(
         jsonDecode(
@@ -394,6 +401,157 @@ void main() {
     },
   );
 
+  testWidgets(
+    'appearance choice uses real settings, free preview and skip safely',
+    (tester) async {
+      final appearance = AppearanceController();
+      await appearance.restore();
+      addTearDown(appearance.dispose);
+      final pro = ProController.instance;
+      pro.ownsLifetime = false;
+      pro.subscribed = false;
+      ProController.enforceLimits = true;
+      addTearDown(() {
+        pro.ownsLifetime = false;
+        pro.subscribed = false;
+      });
+      tester.view.physicalSize = const Size(320, 680);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final main = MainCurrencyController(
+        AccountStore(AccountRepository(db)),
+        ExchangeRates(db, MockClient((_) async => http.Response('{}', 404))),
+        isOnline: () async => false,
+      );
+      addTearDown(main.accounts.dispose);
+      addTearDown(main.dispose);
+      SharedPreferences.setMockInitialValues({
+        MainCurrencyController.preferenceKey: jsonEncode({
+          'code': 'INR',
+          'digits': 2,
+          'territory': 'IN',
+        }),
+      });
+      await tester.pumpWidget(
+        ValueListenableBuilder<ThemeMode>(
+          valueListenable: appearance,
+          builder: (context, mode, _) => MaterialApp(
+            theme: appTheme(Brightness.light, style: appearance.style),
+            darkTheme: appTheme(Brightness.dark, style: appearance.style),
+            themeMode: mode,
+            builder: (context, child) => AppearanceScope(
+              controller: appearance,
+              child: MainCurrencyScope(
+                controller: main,
+                child: MediaQuery(
+                  data: MediaQuery.of(context)
+                      .copyWith(textScaler: const TextScaler.linear(1.3)),
+                  child: child!,
+                ),
+              ),
+            ),
+            home: OnboardingScreen(
+              database: db,
+              sms: store,
+              onDone: () => done = true,
+            ),
+          ),
+        ),
+      );
+      await waitFor(tester, () => shows('Welcome to Simple Money'));
+      await tester.tap(find.text('Get started'));
+      await waitFor(tester, () => shows('Choose your currency'));
+      expect(find.text('INR'), findsOneWidget);
+      await tester.tap(find.text('Continue'));
+      await waitFor(tester, () => shows('Make it yours'));
+      expect(shows('Simple is free'), isTrue);
+      expect(shows('cash-flow forecasts'), isTrue);
+      expect(shows('all-device sync'), isTrue);
+      expect(shows('No subscription starts here'), isTrue);
+      final aurora = find.byKey(const ValueKey('onboarding-look-aurora'));
+      await tester.tap(aurora);
+      await waitFor(
+        tester,
+        () =>
+            appearance.style == AppStyle.aurora &&
+            appearance.value == ThemeMode.dark,
+      );
+      expect(appearance.previewEnd(PreviewLook.style), isNotNull);
+      expect((await prefs()).getString('ui_style'), isNull);
+      expect(shows('Trying a Pro look'), isTrue);
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.byKey(const Key('onboarding-back')));
+      await waitFor(tester, () => shows('Choose your currency'));
+      expect(find.text('INR'), findsOneWidget);
+      await tester.tap(find.text('Continue'));
+      await waitFor(tester, () => shows('Make it yours'));
+      expect(appearance.style, AppStyle.aurora);
+      tester.view.physicalSize = const Size(1400, 960);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.byKey(const ValueKey('onboarding-look-simple')));
+      await waitFor(tester, () => appearance.style == AppStyle.simple);
+      expect((await prefs()).getString('ui_style'), 'simple');
+      expect(appearance.previewEnd(PreviewLook.style), isNull);
+      final light = find.byKey(const ValueKey('onboarding-mode-light'));
+      await tester.ensureVisible(light);
+      await tester.tap(light);
+      await waitFor(tester, () => appearance.value == ThemeMode.light);
+      expect((await prefs()).getString('theme_mode'), 'light');
+      // A purchased user can actually save a paid look; no preview timer.
+      pro.ownsLifetime = true;
+      await tester.ensureVisible(aurora);
+      await tester.pumpAndSettle();
+      await tester.tap(aurora);
+      await waitFor(tester, () => appearance.style == AppStyle.aurora);
+      expect((await prefs()).getString('ui_style'), 'aurora');
+      expect(appearance.previewEnd(PreviewLook.style), isNull);
+      expect(shows('Already included with your Pro plan'), isTrue);
+      await tester.tap(find.text('Skip'));
+      await waitFor(tester, () => shows('Track spending automatically'));
+      await tester.tap(find.text('Skip'));
+      await waitFor(tester, () => done);
+      expect(inbox.requests, 0);
+      expect((await prefs()).getBool(Onboarding.doneKey), isTrue);
+      expect((await prefs()).getInt(ProPromotion.completedKey), isNotNull);
+      expect(await tester.runAsync(() => ProPromotion.qualify(db)), isNull);
+      expect(await Onboarding.needed(), isFalse);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    'existing ledger never gains appearance setup or a promotional marker',
+    (tester) async {
+      await tester.runAsync(() async {
+        await AccountRepository(db).ensureDefaultCashAccount();
+        await db.customStatement('UPDATE accounts SET balance_minor = 100');
+      });
+      final appearance = AppearanceController();
+      await appearance.restore();
+      addTearDown(appearance.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          builder: (context, child) =>
+              AppearanceScope(controller: appearance, child: child!),
+          home: OnboardingScreen(
+            database: db,
+            sms: store,
+            onDone: () => done = true,
+          ),
+        ),
+      );
+      await waitFor(tester, () => shows('Welcome to Simple Money'));
+      await tester.tap(find.text('Get started'));
+      await waitFor(tester, () => shows('Track spending automatically'));
+      expect(shows('Make it yours'), isFalse);
+      await tester.tap(find.text('Skip'));
+      await waitFor(tester, () => done);
+      expect((await prefs()).containsKey(ProPromotion.completedKey), isFalse);
+      expect(await Onboarding.needed(), isFalse);
+    },
+  );
+
   // Opt in to an actual Flutter widget-rendered preview with the real
   // production fonts. This is not a device screenshot and never uses live SMS.
   if (const bool.fromEnvironment('ONBOARDING_VISUAL_PREVIEW'))
@@ -444,19 +602,29 @@ void main() {
         ),
       ];
       final boundary = GlobalKey();
+      final appearance = AppearanceController();
+      await appearance.restore();
+      addTearDown(appearance.dispose);
       await tester.pumpWidget(
         RepaintBoundary(
           key: boundary,
-          child: MaterialApp(
-            debugShowCheckedModeBanner: false,
-            theme: appTheme(Brightness.dark, style: AppStyle.aurora),
-            builder: (context, child) =>
-                MainCurrencyScope(controller: main, child: child!),
-            home: OnboardingScreen(
-              database: db,
-              sms: store,
-              sync: sync,
-              onDone: () => done = true,
+          child: ValueListenableBuilder<ThemeMode>(
+            valueListenable: appearance,
+            builder: (context, mode, _) => MaterialApp(
+              debugShowCheckedModeBanner: false,
+              theme: appTheme(Brightness.light, style: appearance.style),
+              darkTheme: appTheme(Brightness.dark, style: appearance.style),
+              themeMode: mode,
+              builder: (context, child) => AppearanceScope(
+                controller: appearance,
+                child: MainCurrencyScope(controller: main, child: child!),
+              ),
+              home: OnboardingScreen(
+                database: db,
+                sms: store,
+                sync: sync,
+                onDone: () => done = true,
+              ),
             ),
           ),
         ),
@@ -483,6 +651,21 @@ void main() {
       await tester.tap(find.text('Get started'));
       await waitFor(tester, () => shows('Choose your currency'));
       await shot('02-currency');
+      await tester.tap(find.text('Continue'));
+      await waitFor(tester, () => shows('Make it yours'));
+      await shot('02a-theme-simple');
+      await tester.tap(find.byKey(const ValueKey('onboarding-look-aurora')));
+      await waitFor(
+        tester,
+        () =>
+            appearance.style == AppStyle.aurora &&
+            appearance.value == ThemeMode.dark,
+      );
+      await shot('02b-theme-aurora');
+      tester.view.physicalSize = const Size(1200, 900);
+      await shot('02c-theme-wide');
+      tester.view.physicalSize = const Size(390, 844);
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Continue'));
       await waitFor(tester, () => shows('Sync and back up'));
       await shot('03-backup');

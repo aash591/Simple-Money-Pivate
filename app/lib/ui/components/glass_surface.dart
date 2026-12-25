@@ -33,7 +33,14 @@ import 'page_motion.dart';
 /// It is painted once and kept in its own layer, so scrolling the page
 /// above it never repaints the blur.
 class GlassBackdrop extends StatelessWidget {
-  const GlassBackdrop({super.key});
+  const GlassBackdrop({super.key, this.miniature = false});
+
+  /// Miniature theme samples reuse the live painter, without publishing a
+  /// tiny snapshot as the page-wide backdrop or loading a user's wallpaper.
+  final bool miniature;
+
+  Widget _surface(Object id, Widget Function(VoidCallback) builder) =>
+      miniature ? builder(() {}) : _SnapshotBackdrop(id: id, builder: builder);
 
   @override
   Widget build(BuildContext context) {
@@ -47,7 +54,7 @@ class GlassBackdrop extends StatelessWidget {
     if (usesAurora(context)) {
       final appearance = AppearanceScope.maybeOf(context);
       final wallpaper = appearance?.wallpaperPath;
-      if (wallpaper != null && !black) {
+      if (wallpaper != null && !black && !miniature) {
         final dim = appearance!.wallpaperDim;
         // The page's glass draws from a frosted copy of the picture, pinned
         // to this backdrop, instead of blurring it live.
@@ -66,16 +73,13 @@ class GlassBackdrop extends StatelessWidget {
             ? backdrop
             : CompositedTransformTarget(link: frost.link, child: backdrop);
       }
-      return _SnapshotBackdrop(
-        id: ('aurora', accent, dark, black),
-        builder: (ready) {
-          ready();
-          return CustomPaint(
-            size: Size.infinite,
-            painter: _AuroraPainter(accent: accent, dark: dark, black: black),
-          );
-        },
-      );
+      return _surface(('aurora', accent, dark, black), (ready) {
+        ready();
+        return CustomPaint(
+          size: Size.infinite,
+          painter: _AuroraPainter(accent: accent, dark: dark, black: black),
+        );
+      });
     }
     // The true-black theme stays black, with dimmer ribbons.
     final colors = dark
@@ -83,32 +87,29 @@ class GlassBackdrop extends StatelessWidget {
               ? const [Color(0xff000000), Color(0xff000000)]
               : const [Color(0xff131315), Color(0xff0b0b0d)])
         : const [Color(0xfff6f5f3), Color(0xffefeff3)];
-    return _SnapshotBackdrop(
-      id: ('glassy', accent, dark, black),
-      builder: (ready) {
-        ready();
-        return DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: colors,
-            ),
+    return _surface(('glassy', accent, dark, black), (ready) {
+      ready();
+      return DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: colors,
           ),
-          child: CustomPaint(
-            size: Size.infinite,
-            painter: _WavesPainter(
-              accent: accent,
-              dark: dark,
-              // Dark needs far more: a muted ribbon on near-black at the
-              // light-mode strength can't be seen, and glass with nothing
-              // behind it is just a grey card.
-              strength: dark ? (black ? .2 : .62) : .24,
-            ),
+        ),
+        child: CustomPaint(
+          size: Size.infinite,
+          painter: _WavesPainter(
+            accent: accent,
+            dark: dark,
+            // Dark needs far more: a muted ribbon on near-black at the
+            // light-mode strength can't be seen, and glass with nothing
+            // behind it is just a grey card.
+            strength: dark ? (black ? .2 : .62) : .24,
           ),
-        );
-      },
-    );
+        ),
+      );
+    });
   }
 }
 

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../domain/account.dart';
 import '../../domain/currency.dart';
 import '../components/common.dart';
+import '../components/glass_surface.dart';
 import '../components/money_amount_text.dart';
 import 'privacy_card.dart';
 
@@ -16,18 +17,21 @@ class OnboardingFrame extends StatelessWidget {
   final Widget child;
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    body: SafeArea(
-      child: LayoutBuilder(
-        builder: (context, viewport) => Center(
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              maxWidth: 520,
-              maxHeight: viewport.maxWidth >= 720
-                  ? math.min(viewport.maxHeight, 800)
-                  : viewport.maxHeight,
+  Widget build(BuildContext context) => GlassPage(
+    fadeContent: false,
+    child: Scaffold(
+      body: SafeArea(
+        child: LayoutBuilder(
+          builder: (context, viewport) => Center(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxWidth: 520,
+                maxHeight: viewport.maxWidth >= 720
+                    ? math.min(viewport.maxHeight, 800)
+                    : viewport.maxHeight,
+              ),
+              child: SizedBox.expand(child: child),
             ),
-            child: SizedBox.expand(child: child),
           ),
         ),
       ),
