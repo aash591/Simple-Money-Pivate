@@ -351,18 +351,32 @@ class _LoanDetailScreenState extends State<LoanDetailScreen>
         loan.futureInterest == 0 &&
         (!t.tracked || unpaid == 0);
     final earlierCostsMayBeMissing =
-        t.paidBefore > 0 || (t.existing && t.openingBalance < t.principal);
+        t.paidBefore > 0 ||
+        t.openingBalance < t.principal ||
+        (t.tracked && !sameDay(trackedFrom, start));
     final costTitle = earlierCostsMayBeMissing
         ? (loan.closed ? 'Known loan cost' : 'Known loan cost (est.)')
         : (loan.closed ? 'Total loan cost' : 'Total loan cost (est.)');
+    // The lifetime total must not be confused with the remaining instalments.
+    // Existing-loan snapshots can omit earlier interest or fees, even when
+    // the remaining schedule is known. Qualify that total rather than
+    // inventing historical amounts.
+    final repayableKnown =
+        knownZeroInterest || loan.closed || schedule.isNotEmpty;
+    final repayablePartial = earlierCostsMayBeMissing;
+    final repayableEstimated = !loan.closed && !knownZeroInterest;
+    final repayableLabel =
+        '${repayablePartial && repayableKnown ? 'Known total' : 'Total'} repayable${repayableEstimated && repayableKnown ? ' (est.)' : ''}';
     final costFacts = <DetailFact>[];
     if (knownZeroInterest) {
       costFacts.add(
         DetailFact(
-          'Total loan cost',
+          earlierCostsMayBeMissing ? 'Known loan cost' : 'Total loan cost',
           money(loan.charges),
           emphasized: true,
-          caption: loan.charges == 0
+          caption: earlierCostsMayBeMissing
+              ? (loan.charges == 0 ? 'No recorded costs' : 'Recorded fees only')
+              : loan.charges == 0
               ? 'No interest or fees'
               : 'Fees and charges only',
         ),
@@ -389,10 +403,12 @@ class _LoanDetailScreenState extends State<LoanDetailScreen>
         costFacts.clear();
         costFacts.add(
           DetailFact(
-            loan.closed ? 'Total loan cost' : 'Total loan cost (est.)',
+            costTitle,
             money(loan.totalCost),
             emphasized: true,
-            caption: '$caption only',
+            caption: earlierCostsMayBeMissing
+                ? 'Earlier costs may not be recorded'
+                : '$caption only',
           ),
         );
       } else {
@@ -422,23 +438,6 @@ class _LoanDetailScreenState extends State<LoanDetailScreen>
       ],
     );
     return [
-      if (showBalance)
-        section('Outstanding today', [
-          DetailFact('Principal remaining', money(loan.outstanding)),
-          DetailFact(
-            'Accrued interest (est.)',
-            unpaid == null ? 'Unknown' : money(unpaid),
-            quiet: unpaid == null,
-          ),
-          DetailFact(
-            'Total outstanding (est.)',
-            total == null ? 'Unknown' : money(total),
-            emphasized: total != null,
-            quiet: total == null,
-            caption: total == null ? 'Interest not confirmed' : null,
-          ),
-        ]),
-      section('Interest & fees', costFacts),
       section('Loan terms', [
         DetailFact(
           t.startDate == null ? 'First tracked due date' : 'Start date',
@@ -465,6 +464,19 @@ class _LoanDetailScreenState extends State<LoanDetailScreen>
           ),
         if (loan.closed && months == 0 && t.maturityDate != null)
           DetailFact('Original end', loanDate(t.maturityDate!)),
+        DetailFact(
+          repayableLabel,
+          repayableKnown
+              ? money(t.principal + loan.totalCost)
+              : 'Not projected',
+          emphasized: repayableKnown,
+          quiet: !repayableKnown,
+          caption: !repayableKnown
+              ? 'Interest and fees cannot be fully estimated'
+              : repayablePartial
+              ? 'Earlier interest or fees may be missing'
+              : 'Principal, interest and fees',
+        ),
         if (loan.closed && t.mode.amortises)
           DetailFact('Last monthly EMI', money(loan.emi)),
         if (loan.closed)
@@ -483,6 +495,23 @@ class _LoanDetailScreenState extends State<LoanDetailScreen>
         if (t.tracked && t.openingInterest != null && t.openingInterest! > 0)
           DetailFact('Opening interest', money(t.openingInterest!)),
       ]),
+      section('Interest & fees', costFacts),
+      if (showBalance)
+        section('Outstanding today', [
+          DetailFact('Principal remaining', money(loan.outstanding)),
+          DetailFact(
+            'Accrued interest (est.)',
+            unpaid == null ? 'Unknown' : money(unpaid),
+            quiet: unpaid == null,
+          ),
+          DetailFact(
+            'Total outstanding (est.)',
+            total == null ? 'Unknown' : money(total),
+            emphasized: total != null,
+            quiet: total == null,
+            caption: total == null ? 'Interest not confirmed' : null,
+          ),
+        ]),
       const SizedBox(height: 20),
     ];
   }

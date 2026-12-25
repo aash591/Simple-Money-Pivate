@@ -148,6 +148,11 @@ void main() {
       expect(find.text('Future interest (est.)'), findsNothing);
       expect(find.text('Fees and charges only'), findsOneWidget);
       expect(find.text('Total loan cost'), findsOneWidget);
+      expect(find.text('Total repayable'), findsOneWidget);
+      expect(
+        find.text(loanMoney(zero.terms, zero.terms.principal + zero.totalCost)),
+        findsOneWidget,
+      );
       expect(find.text('History'), findsOneWidget);
       expect(find.text('Schedule'), findsOneWidget);
       expect(tester.takeException(), isNull);
@@ -171,9 +176,36 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Borrowed'), findsOneWidget);
       expect(find.text('Accrued interest (est.)'), findsOneWidget);
+      expect(
+        tester.getTopLeft(find.text('Loan terms')).dy,
+        lessThan(tester.getTopLeft(find.text('Interest & fees')).dy),
+      );
+      expect(
+        tester.getTopLeft(find.text('Interest & fees')).dy,
+        lessThan(tester.getTopLeft(find.text('Outstanding today')).dy),
+      );
+      expect(
+        tester.getTopLeft(find.text('Known total repayable (est.)')).dy,
+        lessThan(tester.getTopLeft(find.text('Interest & fees')).dy),
+      );
       expect(find.text('Total outstanding (est.)'), findsOneWidget);
       expect(find.text('Opening balance'), findsOneWidget);
       expect(find.text('Scheduled total'), findsOneWidget);
+      expect(find.text('Known loan cost (est.)'), findsOneWidget);
+      expect(find.text('Known total repayable (est.)'), findsOneWidget);
+      expect(
+        find.text('Earlier interest or fees may be missing'),
+        findsOneWidget,
+      );
+      expect(
+        find.text(
+          loanMoney(
+            interest.terms,
+            interest.terms.principal + interest.totalCost,
+          ),
+        ),
+        findsOneWidget,
+      );
       expect(
         find.text(
           loanMoney(
@@ -355,4 +387,39 @@ void main() {
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
   });
+
+  testWidgets(
+    'Total repayable is not invented for an unprojected interest-bearing loan',
+    (tester) async {
+      final unprojected = exampleLoan(
+        id: 6,
+        lender: 'Flexible interest loan',
+        principal: 1200000,
+        balance: 1200000,
+        rate: 12,
+        emi: 0,
+        mode: LoanRepaymentMode.flexible,
+      );
+      loans.loans = [unprojected];
+      tester.view
+        ..physicalSize = const Size(360, 1800)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: appTheme(Brightness.light),
+          home: LoanDetailScreen(store: loans, id: unprojected.id),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Total repayable'), findsOneWidget);
+      expect(
+        find.text('Interest and fees cannot be fully estimated'),
+        findsOneWidget,
+      );
+      expect(find.text('Not projected'), findsWidgets);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
 }

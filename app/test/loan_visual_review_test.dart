@@ -919,12 +919,16 @@ void main() {
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
-      find.text('Schedule'),
-      300,
+      find.text('Schedule').hitTestable(),
+      200,
       scrollable: find.byType(Scrollable).first,
     );
-    await tester.tap(find.text('Schedule'));
+    await tester.tap(find.text('Schedule').hitTestable());
     await capture('schedule');
+    expect(
+      tester.widget<TabBarView>(find.byType(TabBarView)).controller?.index,
+      1,
+    );
     expect(tester.takeException(), isNull);
   });
 }
