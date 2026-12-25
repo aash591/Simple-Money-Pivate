@@ -78,6 +78,7 @@ enum EmptyArt {
   fuel,
   goal,
   pay,
+  calculator,
 }
 
 /// The artwork drawn for the Material icon an empty state was given, so
@@ -131,6 +132,7 @@ final _byIcon = <int, EmptyArt>{
   Icons.local_gas_station_rounded.codePoint: EmptyArt.fuel,
   Icons.flag_rounded.codePoint: EmptyArt.goal,
   Icons.payments_rounded.codePoint: EmptyArt.pay,
+  Icons.calculate_rounded.codePoint: EmptyArt.calculator,
   Icons.star_rounded.codePoint: EmptyArt.star,
   Icons.rate_review_outlined.codePoint: EmptyArt.star,
   Icons.task_alt_rounded.codePoint: EmptyArt.check,
@@ -863,6 +865,17 @@ _Drawing _draw(EmptyArt art) {
           ..addPath(_line([18, 45, 29, 45]), Offset.zero)
           ..addPath(_line([71, 71, 82, 71]), Offset.zero),
         detailStroke: 4.5,
+      );
+    case EmptyArt.calculator:
+      return _Drawing(
+        [_blob(78, 18, 11), _Part(_rr(17, 10, 83, 91, 12))],
+        detail: _rr(28, 22, 72, 39, 4)
+          ..addPath(_rr(28, 50, 38, 60, 3), Offset.zero)
+          ..addPath(_rr(45, 50, 55, 60, 3), Offset.zero)
+          ..addPath(_rr(62, 50, 72, 60, 3), Offset.zero)
+          ..addPath(_rr(28, 68, 38, 78, 3), Offset.zero)
+          ..addPath(_rr(45, 68, 55, 78, 3), Offset.zero)
+          ..addPath(_rr(62, 68, 72, 78, 3), Offset.zero),
       );
     case EmptyArt.star:
       return _Drawing([
@@ -1657,6 +1670,7 @@ const _priorityMenuArt = [
   EmptyArt.coins,
   EmptyArt.goal,
   EmptyArt.pay,
+  EmptyArt.calculator,
   EmptyArt.chat,
   EmptyArt.download,
   EmptyArt.sparkles,

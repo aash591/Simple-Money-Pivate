@@ -9,6 +9,7 @@ import 'package:simple_money/state/account_store.dart';
 import 'package:simple_money/state/category_store.dart';
 import 'package:simple_money/state/transaction_store.dart';
 import 'package:simple_money/ui/more/more_screen.dart';
+import 'package:simple_money/ui/more/tools/tools_screen.dart';
 import 'package:simple_money/ui/more/tools/split_bill_screen.dart';
 import 'package:simple_money/ui/more/tools/shopping_calculator_screen.dart';
 import 'package:simple_money/ui/more/tools/loan_calculator_screen.dart';
@@ -50,8 +51,14 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('TOOLS'), findsOneWidget);
+    expect(find.text('Tools'), findsOneWidget);
     expect(find.text('TRACKING & AI'), findsOneWidget);
+    expect(find.text('Split bill'), findsNothing);
+    await tester.ensureVisible(find.text('Tools'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Tools'));
+    await tester.pumpAndSettle();
+    expect(find.byType(ToolsScreen), findsOneWidget);
     for (final (label, type) in [
       ('Split bill', SplitBillScreen),
       ('Shopping calculator', ShoppingCalculatorScreen),
@@ -71,8 +78,11 @@ void main() {
       expect(tester.takeException(), isNull);
       await tester.pageBack();
       await tester.pumpAndSettle();
-      expect(find.byType(MoreScreen), findsOneWidget);
+      expect(find.byType(ToolsScreen), findsOneWidget);
     }
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.byType(MoreScreen), findsOneWidget);
     expect(
       await tester.runAsync(() => TransactionRepository(db).load()),
       isEmpty,

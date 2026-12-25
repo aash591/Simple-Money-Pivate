@@ -19,6 +19,7 @@ import 'package:simple_money/state/category_store.dart';
 import 'package:simple_money/state/debt_store.dart';
 import 'package:simple_money/state/transaction_store.dart';
 import 'package:simple_money/ui/more/more_screen.dart';
+import 'package:simple_money/ui/more/tools/tools_screen.dart';
 import 'package:simple_money/ui/more/tools/split_bill_screen.dart';
 import 'package:simple_money/ui/more/tools/shopping_calculator_screen.dart';
 import 'package:simple_money/ui/more/tools/loan_calculator_screen.dart';
@@ -95,8 +96,12 @@ void main() {
       image.dispose();
     }
 
-    await tester.ensureVisible(find.text('TOOLS'));
+    final toolsRow = find.text('Tools');
+    await tester.ensureVisible(toolsRow);
     await tester.pumpAndSettle();
+    await tester.tap(toolsRow);
+    await tester.pumpAndSettle();
+    expect(find.byType(ToolsScreen), findsOneWidget);
     await shot('tools_menu');
     for (final (label, type, key) in [
       ('Split bill', SplitBillScreen, 'split_bill'),
@@ -197,6 +202,9 @@ void main() {
       await tester.pageBack();
       await tester.pumpAndSettle();
     }
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.byType(MoreScreen), findsOneWidget);
     expect(await TransactionRepository(db).load(), isEmpty);
     expect(await DebtRepository(db).load(), isEmpty);
     report['verified'] = true;
