@@ -29,68 +29,6 @@ class _BalanceMetric extends StatelessWidget {
   );
 }
 
-class _FlowMetric extends StatelessWidget {
-  const _FlowMetric({
-    required this.label,
-    required this.value,
-    required this.icon,
-    required this.color,
-    this.alignEnd = false,
-  });
-  final String label;
-  final String value;
-  final IconData icon;
-  final Color color;
-  final bool alignEnd;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
-    decoration: BoxDecoration(
-      color: color.withValues(alpha: .08),
-      borderRadius: BorderRadius.circular(13),
-    ),
-    child: Row(
-      children: [
-        if (!alignEnd) ...[
-          Icon(icon, size: 14, color: color),
-          const SizedBox(width: 6),
-        ],
-        Expanded(
-          child: Column(
-            crossAxisAlignment: alignEnd
-                ? CrossAxisAlignment.end
-                : CrossAxisAlignment.start,
-            children: [
-              Text(
-                label,
-                textAlign: alignEnd ? TextAlign.end : TextAlign.start,
-                style: Theme.of(context).textTheme.bodySmall
-                    ?.copyWith(fontSize: 10, height: 1),
-              ),
-              MoneyAmountText(
-                value,
-                textAlign: alignEnd ? TextAlign.end : TextAlign.start,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontWeight: FontWeight.w700,
-                  color: color,
-                  fontSize: 13,
-                ),
-              ),
-            ],
-          ),
-        ),
-        if (alignEnd) ...[
-          const SizedBox(width: 6),
-          Icon(icon, size: 14, color: color),
-        ],
-      ],
-    ),
-  );
-}
-
 class _DatedTransactions {
   const _DatedTransactions(this.date, this.transactions, {this.totals});
   final (int, int)? totals;

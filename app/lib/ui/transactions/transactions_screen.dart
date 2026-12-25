@@ -35,6 +35,7 @@ import '../../state/main_currency_controller.dart';
 import 'transaction_currency_sheet.dart';
 import 'currency_summary_carousel.dart';
 import '../components/account_balance_card.dart';
+import '../components/account_flow_metric.dart';
 import '../components/app_icon.dart';
 import '../components/info_guide.dart';
 import '../components/app_toast.dart';
@@ -2260,7 +2261,7 @@ class TransactionsScreenState extends State<TransactionsScreen>
           Row(
             children: [
               Expanded(
-                child: _FlowMetric(
+                child: AccountFlowMetric(
                   label: 'Money in',
                   value: _money(income, currency),
                   icon: Icons.arrow_downward_rounded,
@@ -2269,7 +2270,7 @@ class TransactionsScreenState extends State<TransactionsScreen>
               ),
               const SizedBox(width: 8),
               Expanded(
-                child: _FlowMetric(
+                child: AccountFlowMetric(
                   label: 'Money out',
                   value: _money(expenses, currency),
                   icon: Icons.arrow_upward_rounded,

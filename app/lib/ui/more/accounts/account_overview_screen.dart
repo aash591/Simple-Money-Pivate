@@ -10,8 +10,8 @@ import '../../../state/account_store.dart';
 import '../../../state/category_store.dart';
 import '../../../state/transaction_store.dart';
 import '../../components/account_balance_card.dart';
+import '../../components/account_flow_metric.dart';
 import '../../components/account_tile.dart';
-import '../../components/animated_amount.dart';
 import '../../components/category_ranking_list.dart';
 import '../../components/charts/charts.dart';
 import '../../components/common.dart';
@@ -256,28 +256,32 @@ class _AccountOverviewScreenState extends State<AccountOverviewScreen> {
       builder: (context, box) => ListView(
         padding: EdgeInsets.fromLTRB(18, 8, 18, 96),
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: _Figure(
-                  label: 'Spent',
-                  icon: Icons.south_east_rounded,
-                  color: palette.expense,
-                  value: total(expenses),
-                  money: money,
+          MoneyCard(
+            padding: const EdgeInsets.all(10),
+            child: Row(
+              children: [
+                Expanded(
+                  child: AccountFlowMetric(
+                    label: 'Spent',
+                    icon: Icons.arrow_upward_rounded,
+                    color: palette.expense,
+                    value: money(total(expenses)),
+                    prominent: true,
+                  ),
                 ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: _Figure(
-                  label: 'Received',
-                  icon: Icons.north_east_rounded,
-                  color: palette.income,
-                  value: total(incomes),
-                  money: money,
+                const SizedBox(width: 8),
+                Expanded(
+                  child: AccountFlowMetric(
+                    label: 'Received',
+                    icon: Icons.arrow_downward_rounded,
+                    color: palette.income,
+                    value: money(total(incomes)),
+                    alignEnd: true,
+                    prominent: true,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
           const SizedBox(height: 16),
           // A bare account's card fills the page down to the button, so it
@@ -286,7 +290,7 @@ class _AccountOverviewScreenState extends State<AccountOverviewScreen> {
           ConstrainedBox(
             constraints: BoxConstraints(
               minHeight: total(shown) <= 0
-                  ? math.max(0, box.maxHeight - 208)
+                  ? math.max(0, box.maxHeight - 197)
                   : 0,
             ),
             child: MoneyCard(
@@ -301,13 +305,13 @@ class _AccountOverviewScreenState extends State<AccountOverviewScreen> {
                         PillSegment(
                           TransactionType.expense,
                           'Expense',
-                          icon: Icons.south_east_rounded,
+                          icon: Icons.arrow_upward_rounded,
                           tone: palette.expense,
                         ),
                         PillSegment(
                           TransactionType.income,
                           'Income',
-                          icon: Icons.north_east_rounded,
+                          icon: Icons.arrow_downward_rounded,
                           tone: palette.income,
                         ),
                       ],
@@ -332,68 +336,6 @@ class _AccountOverviewScreenState extends State<AccountOverviewScreen> {
                   ),
                   const SizedBox(height: 16),
                 ],
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _Figure extends StatelessWidget {
-  const _Figure({
-    required this.label,
-    required this.icon,
-    required this.color,
-    required this.value,
-    required this.money,
-  });
-  final String label;
-  final int value;
-  final String Function(int) money;
-  final IconData icon;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return MoneyCard(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(icon, size: 16, color: color),
-              const SizedBox(width: 6),
-              Flexible(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodySmall,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          // Spent and received are shown plainly; the balance is what's private.
-          SizedBox(
-            height: 28,
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
-              child: Semantics(
-                label: '$label ${money(value)}',
-                excludeSemantics: true,
-                child: AnimatedAmount(
-                  value: value,
-                  format: money,
-                  style: theme.textTheme.titleLarge?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
               ),
             ),
           ),
