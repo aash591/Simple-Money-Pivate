@@ -12,22 +12,50 @@ import '../../components/segmented_pill.dart';
 
 enum _SavingsMode { deadline, contribution, work }
 
-class SavingsPlannerScreen extends StatefulWidget {
+/// Finds how much a person needs to save before a specific date.
+class SavingsPlannerScreen extends StatelessWidget {
   const SavingsPlannerScreen({super.key, this.today});
-
-  /// Optional fixed planning date for deterministic UI tests.
   final DateTime? today;
 
   @override
-  State<SavingsPlannerScreen> createState() => _SavingsPlannerScreenState();
+  Widget build(BuildContext context) =>
+      _SavingsEditor(mode: _SavingsMode.deadline, today: today);
 }
 
-class _SavingsPlannerScreenState extends State<SavingsPlannerScreen> {
+/// Finds the completion date for a recurring savings contribution.
+class SavingsTimelineScreen extends StatelessWidget {
+  const SavingsTimelineScreen({super.key, this.today});
+  final DateTime? today;
+
+  @override
+  Widget build(BuildContext context) =>
+      _SavingsEditor(mode: _SavingsMode.contribution, today: today);
+}
+
+/// Estimates paid work time, without mixing it with date-based savings.
+class WorkTimeToAffordScreen extends StatelessWidget {
+  const WorkTimeToAffordScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) =>
+      const _SavingsEditor(mode: _SavingsMode.work);
+}
+
+class _SavingsEditor extends StatefulWidget {
+  const _SavingsEditor({required this.mode, this.today});
+  final _SavingsMode mode;
+  final DateTime? today;
+
+  @override
+  State<_SavingsEditor> createState() => _SavingsEditorState();
+}
+
+class _SavingsEditorState extends State<_SavingsEditor> {
   final _target = TextEditingController();
   final _saved = TextEditingController();
   final _contribution = TextEditingController();
   final _hourly = TextEditingController();
-  _SavingsMode _mode = _SavingsMode.deadline;
+  _SavingsMode get _mode => widget.mode;
   SavingsFrequency _frequency = SavingsFrequency.monthly;
 
   DateTime get _today => widget.today ?? DateTime.now();
@@ -77,31 +105,22 @@ class _SavingsPlannerScreenState extends State<SavingsPlannerScreen> {
     final muted = theme.colorScheme.onSurfaceVariant;
 
     return FeaturePage(
-      title: 'Savings planner',
+      title: switch (_mode) {
+        _SavingsMode.deadline => 'Save by a date',
+        _SavingsMode.contribution => 'Savings timeline',
+        _SavingsMode.work => 'Work time to afford',
+      },
       child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
         keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         children: [
-          SegmentedPill<_SavingsMode>(
-            segments: const [
-              PillSegment(_SavingsMode.deadline, 'Deadline'),
-              PillSegment(_SavingsMode.contribution, 'Save rate'),
-              PillSegment(_SavingsMode.work, 'Work time'),
-            ],
-            value: _mode,
-            onChanged: (mode) {
-              FocusScope.of(context).unfocus();
-              setState(() => _mode = mode);
-            },
-          ),
-          const SizedBox(height: 16),
           MoneyCard(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 _field(
                   _mode == _SavingsMode.work
-                      ? 'Purchase amount'
+                      ? 'Purchase price'
                       : 'Savings goal',
                   _target,
                   code,
@@ -111,14 +130,16 @@ class _SavingsPlannerScreenState extends State<SavingsPlannerScreen> {
                       : null,
                 ),
                 const SizedBox(height: 12),
-                _field(
-                  'Saved already (optional)',
-                  _saved,
-                  code,
-                  digits,
-                  error: !savedValid ? 'Enter zero or more' : null,
-                ),
-                const SizedBox(height: 14),
+                if (_mode != _SavingsMode.work) ...[
+                  _field(
+                    'Saved already (optional)',
+                    _saved,
+                    code,
+                    digits,
+                    error: !savedValid ? 'Enter zero or more' : null,
+                  ),
+                  const SizedBox(height: 14),
+                ],
                 if (_mode == _SavingsMode.deadline)
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -188,7 +209,7 @@ class _SavingsPlannerScreenState extends State<SavingsPlannerScreen> {
                       setState(() => _frequency = frequency);
                     },
                   ),
-                ] else
+                ] else ...[
                   _field(
                     'Take-home hourly pay',
                     _hourly,
@@ -198,6 +219,15 @@ class _SavingsPlannerScreenState extends State<SavingsPlannerScreen> {
                         ? 'Enter a positive amount'
                         : null,
                   ),
+                  const SizedBox(height: 12),
+                  _field(
+                    'Already set aside (optional)',
+                    _saved,
+                    code,
+                    digits,
+                    error: !savedValid ? 'Enter zero or more' : null,
+                  ),
+                ],
               ],
             ),
           ),
@@ -206,68 +236,54 @@ class _SavingsPlannerScreenState extends State<SavingsPlannerScreen> {
             child: goal == null
                 ? Text(
                     _mode == _SavingsMode.work
-                        ? 'Enter a purchase amount and take-home hourly pay.'
-                        : 'Enter your goal to start planning.',
+                        ? 'Enter a purchase price and take-home hourly pay.'
+                        : 'Enter your savings goal to begin.',
                   )
                 : Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        goal.reached ? 'Goal reached' : 'Remaining to save',
-                        style: TextStyle(color: muted),
-                      ),
-                      const SizedBox(height: 4),
-                      MoneyAmountText(
-                        money(goal.remainingMinor),
-                        style: theme.textTheme.headlineMedium?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
-                        maxLines: 2,
-                      ),
-                      const SizedBox(height: 12),
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(99),
-                        child: LinearProgressIndicator(
-                          minHeight: 7,
-                          value: goal.progress,
-                          semanticsLabel: 'Goal progress',
-                          semanticsValue: '${(goal.progress * 100).floor()}%',
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        '${(goal.progress * 100).floor()}% saved',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: muted,
-                        ),
-                      ),
                       if (_mode == _SavingsMode.work) ...[
-                        const Divider(height: 28),
                         if (hourlyValid)
                           ..._workRows(goal, hourly!, theme)
                         else
                           const Text(
-                            'Enter your hourly pay to estimate paid work time.',
+                            'Enter your take-home hourly pay to estimate work time.',
                           ),
-                      ] else if (!goal.reached) ...[
+                      ] else if (goal.reached) ...[
+                        Text('Goal reached', style: theme.textTheme.titleLarge),
+                        const SizedBox(height: 6),
+                        const Text('You have already saved enough.'),
+                      ] else if (_mode == _SavingsMode.deadline) ...[
+                        Text(
+                          'Remaining to save',
+                          style: TextStyle(color: muted),
+                        ),
+                        const SizedBox(height: 4),
+                        MoneyAmountText(
+                          money(goal.remainingMinor),
+                          style: theme.textTheme.headlineMedium?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                          maxLines: 2,
+                        ),
                         const Divider(height: 28),
-                        if (_mode == _SavingsMode.deadline)
-                          if (dateValid)
-                            ..._deadlineRows(goal, money, theme)
-                          else
-                            const Text('Choose a valid target date.')
-                        else if (contributionValid)
-                          ..._contributionRows(
-                            goal,
-                            contribution!,
-                            money,
-                            theme,
-                          )
+                        if (dateValid)
+                          ..._deadlineRows(goal, money, theme)
                         else
-                          const Text(
-                            'Enter a planned contribution to see your target date.',
+                          const Text('Choose a valid target date.'),
+                      ] else if (contributionValid) ...[
+                        ..._contributionRows(goal, contribution!, money, theme),
+                        _row(
+                          'Remaining to save',
+                          MoneyAmountText(
+                            money(goal.remainingMinor),
+                            textAlign: TextAlign.end,
                           ),
-                      ],
+                        ),
+                      ] else
+                        const Text(
+                          'Enter your contribution to find the completion date.',
+                        ),
                     ],
                   ),
           ),
@@ -286,7 +302,7 @@ class _SavingsPlannerScreenState extends State<SavingsPlannerScreen> {
           }, style: theme.textTheme.bodySmall?.copyWith(color: muted)),
           const SizedBox(height: 6),
           Text(
-            'Estimates only. No interest is assumed and nothing is added to your accounts.',
+            _mode == _SavingsMode.work ? 'Nothing is added to your accounts.' : 'Estimates only. No interest is assumed and nothing is added to your accounts.',
             style: theme.textTheme.bodySmall?.copyWith(color: muted),
           ),
         ],
@@ -350,7 +366,7 @@ class _SavingsPlannerScreenState extends State<SavingsPlannerScreen> {
         estimate.completionDate == null
             ? 'Over 100 years'
             : DateFormat('d MMM yyyy').format(estimate.completionDate!),
-        style: theme.textTheme.titleLarge?.copyWith(
+        style: theme.textTheme.headlineMedium?.copyWith(
           fontWeight: FontWeight.w700,
         ),
       ),
@@ -383,7 +399,7 @@ class _SavingsPlannerScreenState extends State<SavingsPlannerScreen> {
       const SizedBox(height: 4),
       Text(
         _workTime(estimate.totalMinutes),
-        style: theme.textTheme.titleLarge?.copyWith(
+        style: theme.textTheme.headlineMedium?.copyWith(
           fontWeight: FontWeight.w700,
         ),
       ),

@@ -25,6 +25,7 @@ class _TripCalculatorScreenState extends State<TripCalculatorScreen> {
   final _extra = TextEditingController();
   TripMileageUnit _unit = TripMileageUnit.kmPerLitre;
   bool _roundTrip = false;
+  bool _showExtras = false;
 
   @override
   void dispose() {
@@ -117,21 +118,11 @@ class _TripCalculatorScreenState extends State<TripCalculatorScreen> {
     final theme = Theme.of(context);
     final muted = theme.colorScheme.onSurfaceVariant;
     return FeaturePage(
-      title: 'Trip calculator',
+      title: 'Trip cost',
       child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
         keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         children: [
-          SegmentedPill<TripMileageUnit>(
-            segments: const [
-              PillSegment(TripMileageUnit.kmPerLitre, 'km/L'),
-              PillSegment(TripMileageUnit.litresPer100Km, 'L/100 km'),
-              PillSegment(TripMileageUnit.milesPerUsGallon, 'US MPG'),
-            ],
-            value: _unit,
-            onChanged: _changeUnit,
-          ),
-          const SizedBox(height: 16),
           MoneyCard(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -159,11 +150,35 @@ class _TripCalculatorScreenState extends State<TripCalculatorScreen> {
                 if (_roundTrip) ...[
                   const SizedBox(height: 4),
                   Text(
-                    'Return distance is included automatically.',
+                    'Return distance is included.',
                     style: theme.textTheme.bodySmall?.copyWith(color: muted),
                   ),
                 ],
                 const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Mileage unit',
+                        style: theme.textTheme.bodySmall,
+                      ),
+                    ),
+                    DropdownButton<TripMileageUnit>(
+                      value: _unit,
+                      underline: const SizedBox.shrink(),
+                      items: [
+                        for (final unit in TripMileageUnit.values)
+                          DropdownMenuItem(
+                            value: unit,
+                            child: Text(unit.mileageLabel),
+                          ),
+                      ],
+                      onChanged: (value) {
+                        if (value != null) _changeUnit(value);
+                      },
+                    ),
+                  ],
+                ),
                 _field(
                   'Vehicle mileage',
                   _mileage,
@@ -182,18 +197,20 @@ class _TripCalculatorScreenState extends State<TripCalculatorScreen> {
                       ? 'Enter a price of zero or more'
                       : null,
                 ),
-                const SizedBox(height: 12),
-                _field(
-                  'Tolls & parking (optional)',
-                  _extra,
-                  prefix: '$code ',
-                  error: !extraValid ? 'Enter a valid cost' : null,
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  'Enter tolls and parking for the entire trip.',
-                  style: theme.textTheme.bodySmall?.copyWith(color: muted),
-                ),
+                const SizedBox(height: 6),
+                if (!_showExtras)
+                  TextButton.icon(
+                    onPressed: () => setState(() => _showExtras = true),
+                    icon: const Icon(Icons.add),
+                    label: const Text('Add tolls or parking'),
+                  )
+                else
+                  _field(
+                    'Tolls & parking (optional)',
+                    _extra,
+                    prefix: '$code ',
+                    error: !extraValid ? 'Enter a valid cost' : null,
+                  ),
               ],
             ),
           ),
@@ -228,20 +245,22 @@ class _TripCalculatorScreenState extends State<TripCalculatorScreen> {
                           textAlign: TextAlign.end,
                         ),
                       ),
-                      _row(
-                        'Total distance',
-                        Text(
-                          '${_quantity(result.distance)} ${_unit.distanceLabel}',
-                          textAlign: TextAlign.end,
+                      if (_roundTrip)
+                        _row(
+                          'Total distance',
+                          Text(
+                            '${_quantity(result.distance)} ${_unit.distanceLabel}',
+                            textAlign: TextAlign.end,
+                          ),
                         ),
-                      ),
-                      _row(
-                        'Fuel cost',
-                        MoneyAmountText(
-                          money(result.fuelCostMinor),
-                          textAlign: TextAlign.end,
+                      if (result.extraCostMinor > 0)
+                        _row(
+                          'Fuel cost',
+                          MoneyAmountText(
+                            money(result.fuelCostMinor),
+                            textAlign: TextAlign.end,
+                          ),
                         ),
-                      ),
                       if (result.extraCostMinor > 0)
                         _row(
                           'Tolls & parking',
@@ -262,7 +281,7 @@ class _TripCalculatorScreenState extends State<TripCalculatorScreen> {
           ),
           const SizedBox(height: 16),
           Text(
-            'Estimates use the same mileage and fuel price across the trip. '
+            'Estimate uses the same mileage and fuel price across the trip. '
             'Actual cost may vary with driving conditions. Nothing is added to your accounts.',
             style: theme.textTheme.bodySmall?.copyWith(color: muted),
           ),

@@ -233,35 +233,32 @@ class _CashCounterScreenState extends State<CashCounterScreen> {
                           fontWeight: FontWeight.w600,
                         ),
                       ),
-                    const SizedBox(height: 8),
-                    if (total != null)
-                      Text(
-                        '$items ${items == 1 ? 'note / coin' : 'notes / coins'}',
-                        style: TextStyle(color: colors.onSurfaceVariant),
-                      )
-                    else
-                      Text(
-                        'Use whole counts from 0 to 999,999. The total must fit within the supported range.',
-                        style: TextStyle(color: colors.onSurfaceVariant),
-                      ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 4),
                     Row(
                       children: [
                         Expanded(
-                          child: PillButton(
-                            label: 'Reset',
-                            primary: false,
-                            onPressed: _hasCounts ? _reset : null,
+                          child: Text(
+                            total != null
+                                ? '$items ${items == 1 ? 'note / coin' : 'notes / coins'}'
+                                : parsed.values.any((count) => count == null)
+                                ? 'Use whole counts, 0 to 999,999.'
+                                : 'Total is too large.',
+                            style: TextStyle(color: colors.onSurfaceVariant),
                           ),
                         ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: PillButton(
-                            label: 'Copy',
-                            onPressed: total != null && total > 0
-                                ? () => _copy(parsed, total)
-                                : null,
-                          ),
+                        IconButton(
+                          key: const Key('cash-reset'),
+                          tooltip: 'Reset counts',
+                          onPressed: _hasCounts ? _reset : null,
+                          icon: const Icon(Icons.refresh),
+                        ),
+                        IconButton(
+                          key: const Key('cash-copy'),
+                          tooltip: 'Copy summary',
+                          onPressed: total != null && total > 0
+                              ? () => _copy(parsed, total)
+                              : null,
+                          icon: const Icon(Icons.copy_outlined),
                         ),
                       ],
                     ),
@@ -313,9 +310,7 @@ class _CashCounterScreenState extends State<CashCounterScreen> {
                 if (faces.isEmpty)
                   const Padding(
                     padding: EdgeInsets.symmetric(vertical: 18),
-                    child: Text(
-                      'No preset cash values for this currency. Add the note and coin values you have.',
-                    ),
+                    child: Text('No preset cash values. Add your own.'),
                   ),
                 for (final face in faces) ...[
                   ValueListenableBuilder<TextEditingValue>(
@@ -324,20 +319,13 @@ class _CashCounterScreenState extends State<CashCounterScreen> {
                     builder: (context, value, _) =>
                         _row(face, parseCashCount(value.text)),
                   ),
-                  if (face != faces.last) const Divider(height: 14),
+                  if (face != faces.last) const Divider(height: 6),
                 ],
                 const SizedBox(height: 10),
                 PillButton(
                   label: 'Add denomination',
                   primary: false,
                   onPressed: faces.length >= 30 ? null : _addDenomination,
-                ),
-                const SizedBox(height: 10),
-                Text(
-                  'Enter each physical note or coin count. Equal face values are combined. Rare values can be added manually; no account changes are made.',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: colors.onSurfaceVariant,
-                  ),
                 ),
               ],
             ),
@@ -351,28 +339,16 @@ class _CashCounterScreenState extends State<CashCounterScreen> {
     final theme = Theme.of(context);
     final value = cashLineMinor(face, count);
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 2),
+      padding: const EdgeInsets.symmetric(vertical: 1),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           Expanded(
             flex: 3,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                MoneyAmountText(
-                  _money(face),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                if (_custom.contains(face))
-                  Text(
-                    'Custom',
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-              ],
+            child: MoneyAmountText(
+              _money(face),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
             ),
           ),
           const SizedBox(width: 4),
@@ -390,9 +366,25 @@ class _CashCounterScreenState extends State<CashCounterScreen> {
                 decoration: InputDecoration(
                   hintText: '0',
                   isDense: true,
+                  constraints: const BoxConstraints(minHeight: 48),
+                  filled: true,
+                  fillColor: theme.colorScheme.onSurface.withValues(alpha: .06),
                   contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 4,
+                    horizontal: 6,
                     vertical: 12,
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    borderSide: BorderSide(
+                      color: theme.colorScheme.outlineVariant,
+                    ),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    borderSide: BorderSide(
+                      color: theme.colorScheme.primary,
+                      width: 1.5,
+                    ),
                   ),
                   errorText: count == null ? 'Invalid' : null,
                 ),

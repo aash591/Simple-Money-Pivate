@@ -8,42 +8,48 @@ import '../../components/feature_page.dart';
 import '../../components/money_amount_text.dart';
 import '../../components/segmented_pill.dart';
 
-enum _LoanComparison { none, tenure, extra }
-
-class LoanCalculatorScreen extends StatefulWidget {
+/// Monthly payment and total borrowing cost, without comparison controls.
+class LoanCalculatorScreen extends StatelessWidget {
   const LoanCalculatorScreen({super.key});
 
   @override
-  State<LoanCalculatorScreen> createState() => _LoanCalculatorScreenState();
+  Widget build(BuildContext context) => const _LoanEditor(prepayment: false);
 }
 
-class _LoanCalculatorScreenState extends State<LoanCalculatorScreen> {
+/// Effect of a single planned extra principal payment on a fixed-rate loan.
+class LoanPrepaymentScreen extends StatelessWidget {
+  const LoanPrepaymentScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) => const _LoanEditor(prepayment: true);
+}
+
+class _LoanEditor extends StatefulWidget {
+  const _LoanEditor({required this.prepayment});
+  final bool prepayment;
+
+  @override
+  State<_LoanEditor> createState() => _LoanEditorState();
+}
+
+class _LoanEditorState extends State<_LoanEditor> {
   final _amount = TextEditingController();
   final _rate = TextEditingController(text: '10');
-  final _tenure = TextEditingController(text: '24');
-  final _alternative = TextEditingController(text: '36');
+  final _duration = TextEditingController(text: '24');
   final _extra = TextEditingController();
-  final _after = TextEditingController(text: '6');
+  final _after = TextEditingController(text: '1');
   bool _years = false;
-  _LoanComparison _comparison = _LoanComparison.none;
 
   @override
   void dispose() {
-    for (final controller in [
-      _amount,
-      _rate,
-      _tenure,
-      _alternative,
-      _extra,
-      _after,
-    ]) {
+    for (final controller in [_amount, _rate, _duration, _extra, _after]) {
       controller.dispose();
     }
     super.dispose();
   }
 
-  int? _months(TextEditingController controller) {
-    final value = double.tryParse(controller.text.trim());
+  int? _months() {
+    final value = double.tryParse(_duration.text.trim());
     if (value == null || !value.isFinite || value <= 0) return null;
     final months = value * (_years ? 12 : 1);
     if (months < .99999 || months > 600.00001) return null;
@@ -53,19 +59,18 @@ class _LoanCalculatorScreenState extends State<LoanCalculatorScreen> {
 
   void _changeUnit(bool years) {
     if (_years == years) return;
+    FocusScope.of(context).unfocus();
     setState(() {
-      for (final controller in [_tenure, _alternative]) {
-        final months = _months(controller);
-        if (months == null) {
-          controller.clear();
-        } else if (years) {
-          controller.text = (months / 12)
-              .toStringAsFixed(6)
-              .replaceFirst(RegExp(r'0+$'), '')
-              .replaceFirst(RegExp(r'\.$'), '');
-        } else {
-          controller.text = months.toString();
-        }
+      final months = _months();
+      if (months == null) {
+        _duration.clear();
+      } else if (years) {
+        _duration.text = (months / 12)
+            .toStringAsFixed(6)
+            .replaceFirst(RegExp(r'0+$'), '')
+            .replaceFirst(RegExp(r'\.$'), '');
+      } else {
+        _duration.text = months.toString();
       }
       _years = years;
     });
@@ -78,34 +83,24 @@ class _LoanCalculatorScreenState extends State<LoanCalculatorScreen> {
     final digits = currency?.digits ?? 2;
     final principal = parseAccountAmount(_amount.text, digits);
     final rate = double.tryParse(_rate.text.trim());
-    final months = _months(_tenure);
+    final months = _months();
     final amountValid =
         principal != null && principal > 0 && principal <= 1000000000000;
     final rateValid = rate != null && rate.isFinite && rate >= 0 && rate <= 100;
-    final alternative = _months(_alternative);
     final extra = parseAccountAmount(_extra.text, digits);
     final after = int.tryParse(_after.text.trim());
+    final validAfter =
+        months != null && after != null && after >= 1 && after < months;
     LoanCalculatorEstimate? base;
-    LoanCalculatorEstimate? compare;
+    LoanCalculatorEstimate? revised;
     if (amountValid && rateValid && months != null) {
       base = calculateLoan(
         principalMinor: principal,
         annualRate: rate,
         months: months,
       );
-      if (_comparison == _LoanComparison.tenure && alternative != null) {
-        compare = calculateLoan(
-          principalMinor: principal,
-          annualRate: rate,
-          months: alternative,
-        );
-      } else if (_comparison == _LoanComparison.extra &&
-          extra != null &&
-          extra > 0 &&
-          after != null &&
-          after >= 1 &&
-          after < months) {
-        compare = calculateLoan(
+      if (widget.prepayment && extra != null && extra > 0 && validAfter) {
+        revised = calculateLoan(
           principalMinor: principal,
           annualRate: rate,
           months: months,
@@ -119,9 +114,9 @@ class _LoanCalculatorScreenState extends State<LoanCalculatorScreen> {
     final theme = Theme.of(context);
     final muted = theme.colorScheme.onSurfaceVariant;
     return FeaturePage(
-      title: 'Loan calculator',
+      title: widget.prepayment ? 'Loan prepayment' : 'EMI calculator',
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+        padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
         keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         children: [
           MoneyCard(
@@ -132,7 +127,7 @@ class _LoanCalculatorScreenState extends State<LoanCalculatorScreen> {
                   'Loan amount',
                   _amount,
                   prefix: '$code ',
-                  decimal: true,
+                  decimal: digits > 0,
                   error: _amount.text.isNotEmpty && !amountValid
                       ? 'Enter a valid amount'
                       : null,
@@ -147,11 +142,13 @@ class _LoanCalculatorScreenState extends State<LoanCalculatorScreen> {
                 ),
                 const SizedBox(height: 12),
                 _field(
-                  'Tenure',
-                  _tenure,
+                  'Duration',
+                  _duration,
                   suffix: _years ? 'years' : 'months',
                   decimal: _years,
-                  error: months == null ? 'Enter 1–${_years ? 50 : 600}' : null,
+                  error: months == null
+                      ? 'Use a whole number of months (1–600)'
+                      : null,
                 ),
                 const SizedBox(height: 8),
                 SegmentedPill<bool>(
@@ -162,81 +159,13 @@ class _LoanCalculatorScreenState extends State<LoanCalculatorScreen> {
                   value: _years,
                   onChanged: _changeUnit,
                 ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 14),
-          MoneyCard(
-            child: base == null
-                ? const Text(
-                    'Enter loan details to see your estimated payments.',
-                  )
-                : Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Estimated monthly EMI',
-                        style: TextStyle(color: muted),
-                      ),
-                      const SizedBox(height: 4),
-                      MoneyAmountText(
-                        money(base.monthlyMinor),
-                        style: theme.textTheme.headlineMedium?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      const Divider(height: 28),
-                      _amountRow(
-                        context,
-                        'Total repayment',
-                        money(base.totalMinor),
-                      ),
-                      const SizedBox(height: 12),
-                      _amountRow(
-                        context,
-                        'Total interest',
-                        money(base.interestMinor),
-                      ),
-                    ],
-                  ),
-          ),
-          const SizedBox(height: 14),
-          MoneyCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Compare options', style: theme.textTheme.titleMedium),
-                const SizedBox(height: 6),
-                SegmentedPill<_LoanComparison>(
-                  segments: const [
-                    PillSegment(_LoanComparison.none, 'None'),
-                    PillSegment(_LoanComparison.tenure, 'Tenure'),
-                    PillSegment(_LoanComparison.extra, 'Prepay'),
-                  ],
-                  onChanged: (value) => setState(() => _comparison = value),
-                  value: _comparison,
-                ),
-                if (_comparison == _LoanComparison.tenure) ...[
-                  const SizedBox(height: 12),
-                  _field(
-                    'Alternative tenure',
-                    _alternative,
-                    suffix: _years ? 'years' : 'months',
-                    decimal: _years,
-                    error: alternative == null
-                        ? 'Enter 1–${_years ? 50 : 600}'
-                        : null,
-                  ),
-                ],
-                if (_comparison == _LoanComparison.extra) ...[
-                  const SizedBox(height: 12),
+                if (widget.prepayment) ...[
+                  const Divider(height: 28),
                   _field(
                     'Extra principal payment',
                     _extra,
                     prefix: '$code ',
-                    decimal: true,
+                    decimal: digits > 0,
                     error:
                         _extra.text.isNotEmpty && (extra == null || extra <= 0)
                         ? 'Enter a positive amount'
@@ -246,92 +175,118 @@ class _LoanCalculatorScreenState extends State<LoanCalculatorScreen> {
                   _field(
                     'After EMI number',
                     _after,
-                    error:
-                        months != null &&
-                            (after == null || after < 1 || after >= months)
+                    error: months != null && !validAfter
                         ? 'Choose an EMI before the final payment'
                         : null,
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    'One extra payment; regular EMI stays the same.',
+                    'One extra payment toward principal. Regular EMI stays the same.',
                     style: theme.textTheme.bodySmall?.copyWith(color: muted),
-                  ),
-                ],
-                if (base != null && compare != null) ...[
-                  const Divider(height: 28),
-                  Row(
-                    children: [
-                      const Expanded(child: SizedBox()),
-                      Expanded(
-                        child: Text(
-                          'Original',
-                          textAlign: TextAlign.end,
-                          style: TextStyle(color: muted),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      const Expanded(
-                        child: Text('Alternative', textAlign: TextAlign.end),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  _compareRow(
-                    context,
-                    'EMI',
-                    money(base.monthlyMinor),
-                    money(compare.monthlyMinor),
-                  ),
-                  _compareRow(
-                    context,
-                    'Interest',
-                    money(base.interestMinor),
-                    money(compare.interestMinor),
-                  ),
-                  _compareRow(
-                    context,
-                    'Repayment',
-                    money(base.totalMinor),
-                    money(compare.totalMinor),
-                  ),
-                  _compareRow(
-                    context,
-                    'Payments',
-                    '${base.paymentCount}',
-                    '${compare.paymentCount}',
-                  ),
-                  const Divider(height: 24),
-                  if (_comparison == _LoanComparison.extra)
-                    _amountRow(
-                      context,
-                      'Extra principal applied',
-                      money(compare.extraMinor),
-                    ),
-                  if (_comparison == _LoanComparison.extra)
-                    const SizedBox(height: 8),
-                  _amountRow(
-                    context,
-                    base.interestMinor >= compare.interestMinor
-                        ? 'Interest saved'
-                        : 'Extra interest',
-                    money((base.interestMinor - compare.interestMinor).abs()),
                   ),
                 ],
               ],
             ),
           ),
           const SizedBox(height: 16),
+          MoneyCard(
+            child: base == null
+                ? const Text('Enter your loan details to see the estimate.')
+                : widget.prepayment
+                ? revised == null
+                      ? const Text(
+                          'Enter the extra payment and its EMI number to see your savings.',
+                        )
+                      : _prepaymentResult(context, base, revised, extra!, money)
+                : _emiResult(context, base, money),
+          ),
+          const SizedBox(height: 16),
           Text(
-            'Estimates assume a fixed annual rate on the remaining principal, '
-            'monthly payments, and no fees or penalties. Amounts are rounded '
-            'for display; lender schedules may differ. Nothing is added to your accounts.',
+            widget.prepayment
+                ? 'Fixed rate, monthly reducing-balance loan. The extra payment is applied after the chosen EMI and limited to the outstanding principal. Fees and penalties are not included.'
+                : 'Fixed annual rate on the remaining principal, monthly payments, no fees or penalties. Rounded estimates; lender schedules may differ.',
+            style: theme.textTheme.bodySmall?.copyWith(color: muted),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Nothing is added to your accounts.',
             style: theme.textTheme.bodySmall?.copyWith(color: muted),
           ),
         ],
       ),
     );
   }
+
+  Widget _emiResult(
+    BuildContext context,
+    LoanCalculatorEstimate base,
+    String Function(int) money,
+  ) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      _moneyHero(context, 'Estimated monthly EMI', money(base.monthlyMinor)),
+      const Divider(height: 28),
+      _amountRow('Total interest', money(base.interestMinor)),
+      const SizedBox(height: 10),
+      _amountRow('Total repayment', money(base.totalMinor)),
+    ],
+  );
+
+  Widget _prepaymentResult(
+    BuildContext context,
+    LoanCalculatorEstimate base,
+    LoanCalculatorEstimate revised,
+    int extra,
+    String Function(int) money,
+  ) {
+    final timeSaved = base.paymentCount - revised.paymentCount;
+    final interestSaved = base.interestMinor - revised.interestMinor;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _moneyHero(context, 'Interest saved', money(interestSaved)),
+        const SizedBox(height: 6),
+        Text(
+          timeSaved == 0
+              ? 'Same number of monthly payments'
+              : 'Pay off $timeSaved ${timeSaved == 1 ? 'month' : 'months'} sooner',
+          style: Theme.of(context).textTheme.titleMedium,
+        ),
+        const Divider(height: 28),
+        _amountRow('Monthly EMI (unchanged)', money(base.monthlyMinor)),
+        const SizedBox(height: 10),
+        _amountRow('Original interest', money(base.interestMinor)),
+        const SizedBox(height: 10),
+        _amountRow('Interest after prepayment', money(revised.interestMinor)),
+        const SizedBox(height: 10),
+        _textRow('Revised repayment period', '${revised.paymentCount} months'),
+        if (revised.extraMinor < extra) ...[
+          const SizedBox(height: 10),
+          _amountRow('Extra principal applied', money(revised.extraMinor)),
+        ],
+      ],
+    );
+  }
+
+  Widget _moneyHero(BuildContext context, String label, String amount) =>
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: TextStyle(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 4),
+          MoneyAmountText(
+            amount,
+            style: Theme.of(context).textTheme.headlineMedium
+                ?.copyWith(fontWeight: FontWeight.w700),
+            maxLines: 2,
+          ),
+        ],
+      );
 
   Widget _field(
     String label,
@@ -352,41 +307,30 @@ class _LoanCalculatorScreenState extends State<LoanCalculatorScreen> {
     onChanged: (_) => setState(() {}),
   );
 
-  Widget _amountRow(BuildContext context, String label, String amount) => Row(
+  Widget _amountRow(String label, String amount) => _row(
+    label,
+    MoneyAmountText(
+      amount,
+      textAlign: TextAlign.end,
+      style: const TextStyle(fontWeight: FontWeight.w600),
+    ),
+  );
+
+  Widget _textRow(String label, String value) => _row(
+    label,
+    Text(
+      value,
+      textAlign: TextAlign.end,
+      style: const TextStyle(fontWeight: FontWeight.w600),
+    ),
+  );
+
+  Widget _row(String label, Widget value) => Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
     children: [
       Expanded(child: Text(label)),
       const SizedBox(width: 8),
-      Expanded(
-        child: MoneyAmountText(
-          amount,
-          textAlign: TextAlign.end,
-          style: const TextStyle(fontWeight: FontWeight.w600),
-        ),
-      ),
+      Expanded(child: value),
     ],
-  );
-
-  Widget _compareRow(
-    BuildContext context,
-    String label,
-    String first,
-    String second,
-  ) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 6),
-    child: Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Expanded(child: Text(label)),
-        Expanded(child: MoneyAmountText(first, textAlign: TextAlign.end)),
-        const SizedBox(width: 8),
-        Expanded(
-          child: MoneyAmountText(
-            second,
-            textAlign: TextAlign.end,
-            style: const TextStyle(fontWeight: FontWeight.w600),
-          ),
-        ),
-      ],
-    ),
   );
 }

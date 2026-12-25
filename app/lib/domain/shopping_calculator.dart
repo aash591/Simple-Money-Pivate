@@ -75,8 +75,17 @@ class ShoppingPrice {
 }
 
 class ShoppingComparison {
-  const ShoppingComparison(this.first, this.second, this.winner, this.unit);
+  const ShoppingComparison(
+    this.first,
+    this.second,
+    this.winner,
+    this.unit,
+    this.savings,
+  );
   final int first, second;
+
+  /// Unit-price difference rounded once, from the exact unrounded rates.
+  final int savings;
 
   /// 0 = equal, 1 = first is cheaper, 2 = second is cheaper.
   final int winner;
@@ -107,7 +116,8 @@ class ShoppingComparison {
     final pa = BigInt.from(priceA), pb = BigInt.from(priceB);
     final maxSafe = BigInt.from(9007199254740991);
     if (pa * scale > maxSafe * qa || pb * scale > maxSafe * qb) return null;
-    final comparison = (pa * qb).compareTo(pb * qa);
+    final difference = pa * qb - pb * qa;
+    final comparison = difference.compareTo(BigInt.zero);
     return ShoppingComparison(
       _round(pa * scale, qa),
       _round(pb * scale, qb),
@@ -117,6 +127,7 @@ class ShoppingComparison {
           ? 1
           : 2,
       unitA.comparisonLabel,
+      _round(difference.abs() * scale, qa * qb),
     );
   }
 }

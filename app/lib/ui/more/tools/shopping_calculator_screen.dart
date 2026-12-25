@@ -7,11 +7,20 @@ import '../../../state/main_currency_controller.dart';
 import '../../components/common.dart';
 import '../../components/feature_page.dart';
 import '../../components/money_amount_text.dart';
-import '../../components/segmented_pill.dart';
 import '../../theme/sheet_colors.dart';
 
+/// Dedicated calculator entry points share form styling and exact arithmetic.
+class DiscountCalculatorScreen extends ShoppingCalculatorScreen {
+  const DiscountCalculatorScreen({super.key}) : super(compare: false);
+}
+
+class UnitPriceCalculatorScreen extends ShoppingCalculatorScreen {
+  const UnitPriceCalculatorScreen({super.key}) : super(compare: true);
+}
+
 class ShoppingCalculatorScreen extends StatefulWidget {
-  const ShoppingCalculatorScreen({super.key});
+  const ShoppingCalculatorScreen({super.key, this.compare = false});
+  final bool compare;
 
   @override
   State<ShoppingCalculatorScreen> createState() =>
@@ -28,7 +37,6 @@ class _ShoppingCalculatorScreenState extends State<ShoppingCalculatorScreen> {
   final _quantityB = TextEditingController();
   ShoppingTax _taxMode = ShoppingTax.none;
   ShoppingUnit _unitA = ShoppingUnit.item, _unitB = ShoppingUnit.item;
-  bool _compare = false;
 
   @override
   void dispose() {
@@ -59,24 +67,12 @@ class _ShoppingCalculatorScreenState extends State<ShoppingCalculatorScreen> {
     String money(int value) =>
         formatAccountMoney(value, digits: digits, currency: code);
     return FeaturePage(
-      title: 'Shopping calculator',
+      title: widget.compare ? 'Compare unit prices' : 'Discount calculator',
       child: ListView(
         keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
         children: [
-          SegmentedPill<bool>(
-            segments: const [
-              PillSegment(false, 'Discount & tax'),
-              PillSegment(true, 'Unit price'),
-            ],
-            value: _compare,
-            onChanged: (value) {
-              FocusScope.of(context).unfocus();
-              setState(() => _compare = value);
-            },
-          ),
-          const SizedBox(height: 16),
-          if (_compare)
+          if (widget.compare)
             ..._comparison(context, digits, code, money)
           else
             ..._sale(context, digits, code, money),
@@ -106,32 +102,52 @@ class _ShoppingCalculatorScreenState extends State<ShoppingCalculatorScreen> {
             _field(_price, 'Original price', digits, suffix: code),
             const SizedBox(height: 14),
             _field(_discount, 'Discount', 2, suffix: '%', percent: true),
-            const SizedBox(height: 18),
-            Text('Sales tax / GST', style: theme.textTheme.titleSmall),
             const SizedBox(height: 8),
-            DropdownButtonFormField<ShoppingTax>(
-              initialValue: _taxMode,
-              isExpanded: true,
-              decoration: _decoration(context),
-              items: const [
-                DropdownMenuItem(
-                  value: ShoppingTax.none,
-                  child: Text('No tax'),
+            if (_taxMode == ShoppingTax.none)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  icon: const Icon(Icons.add_rounded),
+                  label: const Text('Add tax / GST'),
+                  onPressed: () => setState(() => _taxMode = ShoppingTax.added),
                 ),
-                DropdownMenuItem(
-                  value: ShoppingTax.included,
-                  child: Text('Included in price'),
-                ),
-                DropdownMenuItem(
-                  value: ShoppingTax.added,
-                  child: Text('Added to price'),
-                ),
-              ],
-              onChanged: (value) => setState(() => _taxMode = value!),
-            ),
-            if (_taxMode != ShoppingTax.none) ...[
-              const SizedBox(height: 14),
+              )
+            else ...[
+              Row(
+                children: [
+                  Expanded(
+                    child: Text('Tax / GST', style: theme.textTheme.titleSmall),
+                  ),
+                  TextButton(
+                    child: const Text('Remove tax'),
+                    onPressed: () =>
+                        setState(() => _taxMode = ShoppingTax.none),
+                  ),
+                ],
+              ),
               _field(_tax, 'Tax rate', 2, suffix: '%', percent: true),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<ShoppingTax>(
+                initialValue: _taxMode,
+                isExpanded: true,
+                decoration: _decoration(context, label: 'Tax treatment'),
+                items: const [
+                  DropdownMenuItem(
+                    value: ShoppingTax.included,
+                    child: Text('Included in original price'),
+                  ),
+                  DropdownMenuItem(
+                    value: ShoppingTax.added,
+                    child: Text('Added after discount'),
+                  ),
+                ],
+                onChanged: (value) => setState(() => _taxMode = value!),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Enter the rate from the price tag or receipt.',
+                style: theme.textTheme.bodySmall,
+              ),
             ],
           ],
         ),
@@ -159,9 +175,13 @@ class _ShoppingCalculatorScreenState extends State<ShoppingCalculatorScreen> {
               const SizedBox(height: 18),
               _moneyRow(context, 'Discount savings', money(result.savings)),
               if (_taxMode != ShoppingTax.none)
-                _moneyRow(context, 'Price before tax', money(result.net)),
-              if (_taxMode != ShoppingTax.none)
-                _moneyRow(context, 'Tax', money(result.tax)),
+                _moneyRow(
+                  context,
+                  _taxMode == ShoppingTax.included
+                      ? 'Tax included'
+                      : 'Tax added',
+                  money(result.tax),
+                ),
             ],
           ],
         ),
@@ -231,11 +251,34 @@ class _ShoppingCalculatorScreenState extends State<ShoppingCalculatorScreen> {
                 ),
               ),
               const SizedBox(height: 12),
-              _moneyRow(context, 'A / ${result.unit}', money(result.first)),
-              _moneyRow(context, 'B / ${result.unit}', money(result.second)),
+              if (result.winner != 0) ...[
+                if (result.savings > 0)
+                  _moneyRow(
+                    context,
+                    'You save per ${result.unit}',
+                    money(result.savings),
+                  )
+                else
+                  Text(
+                    'Savings per ${result.unit} are below the smallest currency unit.',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                const Divider(),
+              ],
+              _moneyRow(
+                context,
+                'Option A per ${result.unit}',
+                money(result.first),
+              ),
+              _moneyRow(
+                context,
+                'Option B per ${result.unit}',
+                money(result.second),
+              ),
               if (result.first == result.second && result.winner != 0)
-                const Text(
+                Text(
                   'Rounded unit prices look the same; comparison uses exact prices.',
+                  style: theme.textTheme.bodySmall,
                 ),
             ],
           ],
@@ -259,16 +302,14 @@ class _ShoppingCalculatorScreenState extends State<ShoppingCalculatorScreen> {
       children: [
         Text(title, style: Theme.of(context).textTheme.titleMedium),
         const SizedBox(height: 12),
-        _field(price, '$title price', digits, suffix: code),
+        _field(price, 'Total price', digits, suffix: code),
         const SizedBox(height: 12),
         Row(
           children: [
-            Expanded(
-              child: _field(quantity, '$title quantity', 3, positive: true),
-            ),
+            Expanded(child: _field(quantity, 'Quantity', 3, positive: true)),
             const SizedBox(width: 10),
             SizedBox(
-              width: 84,
+              width: 120,
               child: DropdownButtonFormField<ShoppingUnit>(
                 initialValue: unit,
                 isExpanded: true,

@@ -117,6 +117,17 @@ void main() {
         scrollable: find.byType(Scrollable).first,
       );
       expect(find.text('₹6,00,000'), findsOneWidget);
+      expect(find.byKey(const ValueKey('salary-deductions')), findsNothing);
+      final expand = find.text('Add overtime or deductions');
+      await tester.scrollUntilVisible(
+        expand,
+        180,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.ensureVisible(expand);
+      await tester.pumpAndSettle();
+      await tester.tap(expand);
+      await tester.pumpAndSettle();
       await tester.scrollUntilVisible(
         find.byKey(const ValueKey('salary-deductions')),
         180,

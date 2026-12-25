@@ -21,12 +21,13 @@ class _FakeRates extends ExchangeRates {
   _FakeRates(super.database, super.client, this.tables);
   final Map<String, ExchangeRateTable> tables;
   int calls = 0;
+  ExchangeRateTable? downloaded;
   @override
   Future<ExchangeRateTable?> cached(String base) async => tables[base];
   @override
   Future<ExchangeRateTable?> refresh(String base, {bool force = false}) async {
     calls++;
-    return tables[base];
+    return downloaded ?? tables[base];
   }
 }
 
@@ -65,13 +66,14 @@ void main() {
     WidgetTester tester,
     Map<String, ExchangeRateTable> tables, {
     bool online = false,
+    ExchangeRateTable? downloaded,
   }) async {
     final db = AppDatabase(NativeDatabase.memory(), false);
     final accounts = AccountStore(AccountRepository(db));
     final client = MockClient(
       (_) async => throw StateError('Unexpected network'),
     );
-    final rates = _FakeRates(db, client, tables);
+    final rates = _FakeRates(db, client, tables)..downloaded = downloaded;
     final controller = MainCurrencyController(
       accounts,
       rates,
@@ -117,6 +119,21 @@ void main() {
       await tester.tap(find.byTooltip('Swap currencies'));
       await tester.pumpAndSettle();
       expect(find.text('₹5,000'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'first online quote loads automatically when nothing was cached',
+    (tester) async {
+      final rates = await setup(
+        tester,
+        {},
+        online: true,
+        downloaded: table('INR', {'USD': 0.02}, DateTime.utc(2026, 12, 25)),
+      );
+      expect(rates.calls, 1);
+      expect(find.textContaining('1 INR = 0.02 USD'), findsOneWidget);
+      expect(find.text(r'$0.02'), findsOneWidget);
     },
   );
 

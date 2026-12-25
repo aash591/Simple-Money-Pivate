@@ -22,7 +22,7 @@ void main() {
           home: const TripCalculatorScreen(),
         ),
       );
-      expect(find.text('Trip calculator'), findsOneWidget);
+      expect(find.text('Trip cost'), findsOneWidget);
       Future<void> fill(String label, String text) async {
         final field = find.widgetWithText(TextField, label);
         await tester.ensureVisible(field);
@@ -34,6 +34,14 @@ void main() {
       await fill('Distance', '200');
       await fill('Vehicle mileage', '20');
       await fill('Fuel price', '100');
+      expect(
+        find.widgetWithText(TextField, 'Tolls & parking (optional)'),
+        findsNothing,
+      );
+      await tester.ensureVisible(find.text('Add tolls or parking'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Add tolls or parking'));
+      await tester.pumpAndSettle();
       await fill('Tolls & parking (optional)', '200');
       Finder amount(int minor) => find.byWidgetPredicate(
         (w) =>
@@ -59,14 +67,13 @@ void main() {
       await tester.pumpAndSettle();
       await tester.scrollUntilVisible(amount(220000), 200, scrollable: scroll);
       expect(amount(220000), findsOneWidget);
-      await tester.scrollUntilVisible(
-        find.text('US MPG'),
-        -200,
-        scrollable: scroll,
-      );
-      await tester.ensureVisible(find.text('US MPG'));
+      final units = find.byWidgetPredicate((w) => w is DropdownButton);
+      await tester.scrollUntilVisible(units, -200, scrollable: scroll);
+      await tester.ensureVisible(units);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('US MPG'));
+      await tester.tap(units);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('US MPG').last);
       await tester.pumpAndSettle();
       await tester.scrollUntilVisible(amount(220000), 200, scrollable: scroll);
       expect(amount(220000), findsOneWidget);

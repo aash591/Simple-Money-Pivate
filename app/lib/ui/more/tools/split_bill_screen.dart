@@ -12,7 +12,7 @@ import '../../components/app_toast.dart';
 import '../../components/common.dart';
 import '../../components/feature_page.dart';
 import '../../components/money_amount_text.dart';
-import '../../components/segmented_pill.dart';
+import '../../components/money_text.dart';
 
 class SplitBillScreen extends StatefulWidget {
   const SplitBillScreen({super.key, this.debtStore});
@@ -46,26 +46,38 @@ class _SplitBillScreenState extends State<SplitBillScreen> {
     super.dispose();
   }
 
+  void _retireCustomControllers(List<TextEditingController> retired) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      for (final controller in retired) {
+        controller.dispose();
+      }
+    });
+  }
+
   void _seedCustom(int total, int digits) {
-    final shares = total > 0
-        ? equalBillShares(total, _people)
-        : List.filled(_people, 0);
-    for (final c in _customAmounts) {
-      c.dispose();
-    }
+    final shares = equalBillShares(total, _people);
+    final retired = _customAmounts.toList();
     _customAmounts.clear();
-    final scale = List.filled(digits, '0').join();
+    _retireCustomControllers(retired);
     for (final amount in shares) {
       final raw = amount.toString().padLeft(digits + 1, '0');
       final value = digits == 0
           ? raw
           : '${raw.substring(0, raw.length - digits)}.${raw.substring(raw.length - digits)}';
-      _customAmounts.add(
-        TextEditingController(
-          text: total == 0 ? (digits == 0 ? '0' : '0.$scale') : value,
-        ),
-      );
+      _customAmounts.add(TextEditingController(text: value));
     }
+  }
+
+  void _changePeople(int delta) {
+    setState(() {
+      _people += delta;
+      if (!_custom) return;
+      if (delta > 0) {
+        _customAmounts.add(TextEditingController());
+      } else {
+        _retireCustomControllers([_customAmounts.removeLast()]);
+      }
+    });
   }
 
   @override
@@ -133,11 +145,7 @@ class _SplitBillScreenState extends State<SplitBillScreen> {
                       tooltip: 'Remove person',
                       onPressed: _locked || _people == 2
                           ? null
-                          : () => setState(() {
-                              _people--;
-                              if (_custom)
-                                _seedCustom(validTotal ? total : 0, digits);
-                            }),
+                          : () => _changePeople(-1),
                       icon: const Icon(Icons.remove),
                     ),
                     Text(
@@ -148,30 +156,28 @@ class _SplitBillScreenState extends State<SplitBillScreen> {
                       tooltip: 'Add person',
                       onPressed: _locked || _people == 20
                           ? null
-                          : () => setState(() {
-                              _people++;
-                              if (_custom)
-                                _seedCustom(validTotal ? total : 0, digits);
-                            }),
+                          : () => _changePeople(1),
                       icon: const Icon(Icons.add),
                     ),
                   ],
                 ),
-                const SizedBox(height: 12),
-                SegmentedPill<bool>(
-                  segments: const [
-                    PillSegment(false, 'Equal'),
-                    PillSegment(true, 'Custom'),
-                  ],
-                  value: _custom,
-                  onChanged: _locked
-                      ? null
-                      : (value) => setState(() {
-                          _custom = value;
-                          if (value)
-                            _seedCustom(validTotal ? total : 0, digits);
-                        }),
-                ),
+                if (validTotal || _custom)
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton(
+                      key: const Key('bill-custom-toggle'),
+                      onPressed: _locked
+                          ? null
+                          : () {
+                              FocusManager.instance.primaryFocus?.unfocus();
+                              setState(() {
+                                _custom = !_custom;
+                                if (_custom) _seedCustom(total!, digits);
+                              });
+                            },
+                      child: Text(_custom ? 'Split equally' : 'Custom split'),
+                    ),
+                  ),
                 if (_custom) ...[
                   const SizedBox(height: 12),
                   for (var i = 0; i < _customAmounts.length; i++)
@@ -195,7 +201,9 @@ class _SplitBillScreenState extends State<SplitBillScreen> {
                     Padding(
                       padding: const EdgeInsets.only(top: 10),
                       child: Text(
-                        'Shares must be valid, non-negative amounts and add up to ${money(total)}.',
+                        customValues.any((v) => v == null || v < 0)
+                            ? 'Enter valid, non-negative shares.'
+                            : _remainingLabel(total, customValues, money),
                         style: TextStyle(color: colors.error),
                       ),
                     ),
@@ -204,46 +212,9 @@ class _SplitBillScreenState extends State<SplitBillScreen> {
             ),
           ),
           if (shares.isNotEmpty) ...[
-            if (store != null) ...[
-              const SizedBox(height: 12),
-              MoneyCard(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    CheckboxListTile(
-                      key: const Key('bill-paid'),
-                      contentPadding: EdgeInsets.zero,
-                      value: _paid,
-                      onChanged: _locked
-                          ? null
-                          : (value) => setState(() => _paid = value ?? false),
-                      title: const Text('I paid the bill'),
-                      subtitle: const Text(
-                        'Record what others owe you, one person at a time. No account money moves.',
-                      ),
-                    ),
-                    if (_paid && _recorded.isEmpty)
-                      const Text(
-                        'Choose Record debt next to each share and confirm the person.',
-                      ),
-                    if (_recorded.isNotEmpty) ...[
-                      const SizedBox(height: 8),
-                      const Text(
-                        'Bill locked so recorded amounts cannot change.',
-                      ),
-                      const SizedBox(height: 8),
-                      PillButton(
-                        label: 'New bill',
-                        primary: false,
-                        onPressed: _saving ? null : _newBill,
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ],
             const SizedBox(height: 12),
             MoneyCard(
+              featured: true,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -251,7 +222,10 @@ class _SplitBillScreenState extends State<SplitBillScreen> {
                     children: [
                       Expanded(
                         child: Text(
-                          'Each share',
+                          !_custom &&
+                                  shares.every((share) => share == shares.first)
+                              ? 'Per person'
+                              : 'Your share',
                           style: Theme.of(context).textTheme.titleMedium,
                         ),
                       ),
@@ -259,74 +233,180 @@ class _SplitBillScreenState extends State<SplitBillScreen> {
                         tooltip: 'Copy summary',
                         icon: const Icon(Icons.copy_outlined),
                         onPressed: () async {
-                          await Clipboard.setData(
-                            ClipboardData(
-                              text: [
-                                'Split bill - ${money(total!)}',
-                                for (var i = 0; i < shares.length; i++)
-                                  '${_recorded[i] ?? _name(i)}: ${money(shares[i])}',
-                              ].join('\n'),
-                            ),
-                          );
-                          if (context.mounted)
-                            showAppToast(context, 'Summary copied');
+                          try {
+                            await Clipboard.setData(
+                              ClipboardData(
+                                text: [
+                                  'Split bill - ${money(total!)}',
+                                  for (var i = 0; i < shares.length; i++)
+                                    '${_recorded[i] ?? _name(i)}: ${money(shares[i])}',
+                                ].join('\n'),
+                              ),
+                            );
+                            if (context.mounted)
+                              showAppToast(context, 'Summary copied');
+                          } catch (_) {
+                            if (context.mounted)
+                              showAppToast(context, 'Could not copy summary');
+                          }
                         },
                       ),
                     ],
                   ),
-                  for (var i = 0; i < shares.length; i++) ...[
-                    if (i > 0) const Divider(),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: MoneyText(
+                      money(shares.first),
+                      color: colors.onSurface,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  if (!_custom &&
+                      shares.every((share) => share == shares.first))
+                    Text(
+                      '$_people people · split equally',
+                      style: TextStyle(color: colors.onSurfaceVariant),
+                    )
+                  else if (!_custom) ...[
+                    for (final amount in shares.skip(1).toSet())
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              '${shares.skip(1).where((v) => v == amount).length} ${shares.skip(1).where((v) => v == amount).length == 1 ? 'other person' : 'other people'}',
+                              style: TextStyle(color: colors.onSurfaceVariant),
+                            ),
+                          ),
+                          MoneyAmountText(money(amount)),
+                        ],
+                      ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Rounded so shares match the bill.',
+                      style: Theme.of(context).textTheme.bodySmall
+                          ?.copyWith(color: colors.onSurfaceVariant),
+                    ),
+                  ] else
                     Row(
                       children: [
-                        Expanded(child: Text(_recorded[i] ?? _name(i))),
-                        MoneyAmountText(
-                          money(shares[i]),
-                          style: Theme.of(context).textTheme.titleMedium,
-                        ),
+                        const Expanded(child: Text('Others combined')),
+                        MoneyAmountText(money(total! - shares.first)),
                       ],
                     ),
-                    if (_recorded.containsKey(i))
-                      Text(
-                        'Debt recorded',
-                        key: Key('bill-saved-$i'),
-                        style: TextStyle(color: colors.primary, fontSize: 12),
-                      )
-                    else if (i > 0 && _paid && store != null && shares[i] > 0)
-                      Align(
-                        alignment: Alignment.centerRight,
-                        child: TextButton(
-                          key: Key('bill-record-$i'),
-                          onPressed: _saving
-                              ? null
-                              : () => _record(
-                                  store,
-                                  i,
-                                  shares[i],
-                                  currency,
-                                  digits,
-                                  money(shares[i]),
-                                ),
-                          child: const Text('Record debt'),
-                        ),
-                      ),
-                  ],
-                  const Divider(),
-                  Row(
-                    children: [
-                      const Expanded(child: Text('Total')),
-                      MoneyAmountText(
-                        money(total!),
-                        style: Theme.of(context).textTheme.titleMedium,
-                      ),
-                    ],
-                  ),
                 ],
               ),
             ),
+            if (store != null && shares.skip(1).any((share) => share > 0)) ...[
+              const SizedBox(height: 12),
+              if (!_paid)
+                Center(
+                  child: TextButton.icon(
+                    key: const Key('bill-paid'),
+                    icon: const Icon(Icons.receipt_long_outlined),
+                    label: const Text('I paid the bill · Record debts'),
+                    onPressed: () {
+                      FocusManager.instance.primaryFocus?.unfocus();
+                      setState(() => _paid = true);
+                    },
+                  ),
+                )
+              else
+                MoneyCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'Record debts',
+                              style: Theme.of(context).textTheme.titleMedium,
+                            ),
+                          ),
+                          if (!_locked)
+                            IconButton(
+                              tooltip: 'Close debt recording',
+                              icon: const Icon(Icons.close),
+                              onPressed: () => setState(() => _paid = false),
+                            ),
+                        ],
+                      ),
+                      Text(
+                        'No account money moves.',
+                        style: TextStyle(color: colors.onSurfaceVariant),
+                      ),
+                      const SizedBox(height: 8),
+                      for (var i = 1; i < shares.length; i++)
+                        if (shares[i] > 0) ...[
+                          const Divider(height: 16),
+                          Row(
+                            children: [
+                              Expanded(child: Text(_recorded[i] ?? _name(i))),
+                              MoneyAmountText(
+                                money(shares[i]),
+                                style: Theme.of(context).textTheme.titleMedium,
+                              ),
+                            ],
+                          ),
+                          if (_recorded.containsKey(i))
+                            Text(
+                              'Debt recorded',
+                              key: Key('bill-saved-$i'),
+                              style: TextStyle(
+                                color: colors.primary,
+                                fontSize: 12,
+                              ),
+                            )
+                          else
+                            Align(
+                              alignment: Alignment.centerRight,
+                              child: TextButton(
+                                key: Key('bill-record-$i'),
+                                onPressed: _saving
+                                    ? null
+                                    : () => _record(
+                                        store,
+                                        i,
+                                        shares[i],
+                                        currency,
+                                        digits,
+                                        money(shares[i]),
+                                      ),
+                                child: const Text('Record debt'),
+                              ),
+                            ),
+                        ],
+                      if (_recorded.isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        const Text('Bill locked after recording.'),
+                        const SizedBox(height: 8),
+                        PillButton(
+                          label: 'New bill',
+                          primary: false,
+                          onPressed: _saving ? null : _newBill,
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+            ],
           ],
         ],
       ),
     );
+  }
+
+  String _remainingLabel(
+    int total,
+    List<int?> values,
+    String Function(int) money,
+  ) {
+    final assigned = values.fold<int>(0, (sum, value) => sum + (value ?? 0));
+    final remaining = total - assigned;
+    return remaining > 0
+        ? '${money(remaining)} left to assign'
+        : '${money(-remaining)} over the bill';
   }
 
   void _newBill() {

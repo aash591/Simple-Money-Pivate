@@ -163,6 +163,23 @@ class _CurrencyConverterScreenState extends State<CurrencyConverterScreen> {
         _notice = 'No downloaded rate available. Enter a manual rate.';
       }
     });
+    // A converter should show an amount without requiring an extra refresh
+    // tap on a fresh install. Keep downloaded rates offline and only ask for
+    // a public rate when there is no usable quote for the current pair.
+    if (!refresh &&
+        _quote == null &&
+        !_manual &&
+        service != null &&
+        from != to) {
+      try {
+        final online = await controller!.isOnline();
+        if (online && mounted && token == _revision && !_manual) {
+          await _load(refresh: true);
+        }
+      } catch (_) {
+        // The offline/manual entry remains available.
+      }
+    }
   }
 
   Future<void> _pick(bool from) async {

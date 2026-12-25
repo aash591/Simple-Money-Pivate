@@ -25,6 +25,8 @@ class _SalaryCalculatorScreenState extends State<SalaryCalculatorScreen> {
   final _multiplier = TextEditingController(text: '1.5');
   final _deductions = TextEditingController();
   SalaryBasis _basis = SalaryBasis.monthly;
+  bool _showWeeks = false;
+  bool _showAdjustments = false;
 
   @override
   void dispose() {
@@ -102,7 +104,10 @@ class _SalaryCalculatorScreenState extends State<SalaryCalculatorScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text('Pay & working time', style: theme.textTheme.titleMedium),
+                Text(
+                  'How much do you earn?',
+                  style: theme.textTheme.titleMedium,
+                ),
                 const SizedBox(height: 14),
                 DropdownButtonFormField<SalaryBasis>(
                   initialValue: _basis,
@@ -148,19 +153,31 @@ class _SalaryCalculatorScreenState extends State<SalaryCalculatorScreen> {
                     error: outside(hours, 2400) ? 'Use 0–24 hours' : null,
                   ),
                 ),
-                const SizedBox(height: 12),
-                _field(
-                  context,
-                  _weeks,
-                  'Paid weeks/year',
-                  'salary-weeks',
-                  error: outside(weeks, 5300) ? 'Use 0–53 weeks' : null,
+                const SizedBox(height: 8),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    onPressed: () => setState(() => _showWeeks = !_showWeeks),
+                    icon: Icon(
+                      _showWeeks ? Icons.expand_less : Icons.expand_more,
+                    ),
+                    label: Text('Paid weeks/year: ${_weeks.text}'),
+                  ),
                 ),
-                const SizedBox(height: 10),
-                Text(
-                  'Edit the example schedule to match your paid time, including any unpaid weeks off.',
-                  style: theme.textTheme.bodySmall,
-                ),
+                if (_showWeeks) ...[
+                  _field(
+                    context,
+                    _weeks,
+                    'Paid weeks/year',
+                    'salary-weeks',
+                    error: outside(weeks, 5300) ? 'Use 1–53 weeks' : null,
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Exclude unpaid weeks off.',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                ],
               ],
             ),
           ),
@@ -178,18 +195,31 @@ class _SalaryCalculatorScreenState extends State<SalaryCalculatorScreen> {
                     style: theme.textTheme.bodyMedium,
                   )
                 else ...[
-                  Text('Average monthly', style: theme.textTheme.bodyMedium),
+                  Text(
+                    _basis == SalaryBasis.monthly
+                        ? 'Per hour'
+                        : 'Average monthly',
+                    style: theme.textTheme.bodyMedium,
+                  ),
                   MoneyAmountText(
-                    money(regular.monthly),
+                    money(
+                      _basis == SalaryBasis.monthly
+                          ? regular.hourly
+                          : regular.monthly,
+                    ),
                     style: theme.textTheme.headlineLarge?.copyWith(
                       fontWeight: FontWeight.w700,
                     ),
                   ),
                   const SizedBox(height: 14),
-                  _amountRow(context, 'Per hour', money(regular.hourly)),
+                  if (_basis != SalaryBasis.hourly &&
+                      _basis != SalaryBasis.monthly)
+                    _amountRow(context, 'Per hour', money(regular.hourly)),
                   _amountRow(context, 'Per working day', money(regular.daily)),
-                  _amountRow(context, 'Per paid week', money(regular.weekly)),
-                  _amountRow(context, 'Per year', money(regular.annual)),
+                  if (_basis != SalaryBasis.weekly)
+                    _amountRow(context, 'Per paid week', money(regular.weekly)),
+                  if (_basis != SalaryBasis.annual)
+                    _amountRow(context, 'Per year', money(regular.annual)),
                 ],
               ],
             ),
@@ -199,52 +229,60 @@ class _SalaryCalculatorScreenState extends State<SalaryCalculatorScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(
-                  'Overtime & deductions',
-                  style: theme.textTheme.titleMedium,
-                ),
-                const SizedBox(height: 4),
-                Text('Optional', style: theme.textTheme.bodySmall),
-                const SizedBox(height: 14),
-                _pair(
-                  _field(
-                    context,
-                    _overtime,
-                    'OT hours/week',
-                    'salary-ot',
-                    error: ot == null || ot > 16800 ? 'Invalid hours' : null,
+                TextButton.icon(
+                  onPressed: () =>
+                      setState(() => _showAdjustments = !_showAdjustments),
+                  icon: Icon(_showAdjustments ? Icons.expand_less : Icons.add),
+                  label: Text(
+                    _showAdjustments
+                        ? 'Overtime & deductions'
+                        : 'Add overtime or deductions',
                   ),
+                ),
+                if (_showAdjustments) ...[
+                  const SizedBox(height: 8),
+                  _pair(
+                    _field(
+                      context,
+                      _overtime,
+                      'Overtime hours/week',
+                      'salary-ot',
+                      error: ot == null || ot > 16800 ? 'Invalid hours' : null,
+                    ),
+                    _field(
+                      context,
+                      _multiplier,
+                      'Overtime rate',
+                      'salary-multiplier',
+                      suffix: '×',
+                      error: ot != 0 && (multiplier == null || multiplier <= 0)
+                          ? 'Use a rate above 0'
+                          : null,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
                   _field(
                     context,
-                    _multiplier,
-                    'OT pay multiplier',
-                    'salary-multiplier',
-                    suffix: '×',
-                    error: ot != 0 && (multiplier == null || multiplier <= 0)
-                        ? 'Use a rate above 0'
+                    _deductions,
+                    'Monthly deductions',
+                    'salary-deductions',
+                    suffix: code,
+                    error: deductions == null || deductions < 0
+                        ? 'Enter a valid amount'
                         : null,
                   ),
-                ),
-                const SizedBox(height: 12),
-                _field(
-                  context,
-                  _deductions,
-                  'Monthly deductions',
-                  'salary-deductions',
-                  suffix: code,
-                  error: deductions == null || deductions < 0
-                      ? 'Enter a valid amount'
-                      : null,
-                ),
-                const SizedBox(height: 10),
-                Text(
-                  'Overtime is paid at your regular hourly rate multiplied by this factor. Enter your own total monthly deductions.',
-                  style: theme.textTheme.bodySmall,
-                ),
+                  const SizedBox(height: 10),
+                  Text(
+                    '1.5× means time and a half. Enter the deductions from your payslip.',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                ],
               ],
             ),
           ),
-          if (regular != null && (ot != 0 || deductions != 0)) ...[
+          if (_showAdjustments &&
+              regular != null &&
+              (ot != 0 || deductions != 0)) ...[
             const SizedBox(height: 16),
             MoneyCard(
               featured: true,
@@ -280,21 +318,18 @@ class _SalaryCalculatorScreenState extends State<SalaryCalculatorScreen> {
                         'Monthly overtime',
                         money(adjusted.overtimeMonthly),
                       ),
-                    _amountRow(
-                      context,
-                      'Monthly gross',
-                      money(adjusted.grossMonthly),
-                    ),
-                    _amountRow(
-                      context,
-                      'Annual gross',
-                      money(adjusted.grossAnnual),
-                    ),
-                    _amountRow(
-                      context,
-                      'Annual take-home',
-                      money(adjusted.netAnnual),
-                    ),
+                    if (deductions != 0)
+                      _amountRow(
+                        context,
+                        'Monthly deductions',
+                        money(deductions!),
+                      ),
+                    if (ot != 0)
+                      _amountRow(
+                        context,
+                        'Monthly before deductions',
+                        money(adjusted.grossMonthly),
+                      ),
                   ],
                 ],
               ),
@@ -302,7 +337,7 @@ class _SalaryCalculatorScreenState extends State<SalaryCalculatorScreen> {
           ],
           const SizedBox(height: 16),
           Text(
-            'Estimates only, based on the paid schedule and deductions you enter. No employment rules, taxes or benefits are assumed.',
+            'Estimates based on your schedule. Taxes and benefits are not calculated.',
             style: theme.textTheme.bodySmall,
             textAlign: TextAlign.center,
           ),

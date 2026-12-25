@@ -40,6 +40,56 @@ void main() {
     expect(validCustomBillShares(100, [-1, 101]), false);
     expect(validCustomBillShares(100, [0, 100]), true);
   });
+  testWidgets(
+    'default split is concise, custom can be opened only after entering a bill',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 740);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: appTheme(Brightness.dark),
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: const TextScaler.linear(1.3)),
+            child: child!,
+          ),
+          home: const SplitBillScreen(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('bill-custom-toggle')), findsNothing);
+      expect(find.byKey(const Key('bill-paid')), findsNothing);
+      await tester.enterText(find.byKey(const Key('bill-total')), '100');
+      await tester.pumpAndSettle();
+      expect(find.text('Per person'), findsOneWidget);
+      expect(find.text('\u20B950'), findsOneWidget);
+      expect(find.byKey(const Key('bill-custom-0')), findsNothing);
+      await tester.tap(find.byKey(const Key('bill-custom-toggle')));
+      await tester.pumpAndSettle();
+      final first = find.byKey(const Key('bill-custom-0'));
+      final second = find.byKey(const Key('bill-custom-1'));
+      await tester.enterText(first, '40');
+      await tester.pumpAndSettle();
+      expect(find.textContaining('left to assign'), findsOneWidget);
+      await tester.enterText(second, '60');
+      await tester.pumpAndSettle();
+      expect(find.text('Your share'), findsOneWidget);
+      expect(find.textContaining('left to assign'), findsNothing);
+      await tester.tap(find.byTooltip('Add person'));
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(first).controller!.text, '40');
+      expect(tester.widget<TextField>(second).controller!.text, '60');
+      expect(find.byKey(const Key('bill-custom-2')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('bill-custom-toggle')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('bill-custom-0')), findsNothing);
+      expect(find.text('Your share'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets('explicit record-only share never writes a ledger transaction', (
     tester,
   ) async {
@@ -79,10 +129,13 @@ void main() {
     expect(find.text('₹50.01'), findsOneWidget);
     expect(find.text('₹50'), findsOneWidget);
     expect(find.byKey(const Key('bill-record-1')), findsNothing);
+    expect(find.text('No account money moves.'), findsNothing);
     await tester.ensureVisible(find.byKey(const Key('bill-paid')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('bill-paid')));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.byKey(const Key('bill-record-1')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('bill-record-1')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('New person'));

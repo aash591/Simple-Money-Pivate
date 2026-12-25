@@ -105,24 +105,37 @@ void main() {
     await shot('tools_menu');
     for (final (label, type, key) in [
       ('Split bill', SplitBillScreen, 'split_bill'),
-      ('Shopping calculator', ShoppingCalculatorScreen, 'shopping_calculator'),
-      ('Loan calculator', LoanCalculatorScreen, 'loan_calculator'),
-      ('Currency converter', CurrencyConverterScreen, 'currency_converter'),
-      ('Trip calculator', TripCalculatorScreen, 'trip_calculator'),
       ('Cash counter', CashCounterScreen, 'cash_counter'),
-      ('Savings planner', SavingsPlannerScreen, 'savings_planner'),
+      ('Currency converter', CurrencyConverterScreen, 'currency_converter'),
+      ('Trip cost', TripCalculatorScreen, 'trip_calculator'),
+      ('Discount calculator', DiscountCalculatorScreen, 'discount_calculator'),
+      ('Compare unit prices', UnitPriceCalculatorScreen, 'unit_prices'),
+      ('EMI calculator', LoanCalculatorScreen, 'loan_calculator'),
+      ('Loan prepayment', LoanPrepaymentScreen, 'loan_prepayment'),
+      ('Save by a date', SavingsPlannerScreen, 'savings_planner'),
+      ('Savings timeline', SavingsTimelineScreen, 'savings_rate'),
+      ('Work time to afford', WorkTimeToAffordScreen, 'affordability'),
       ('Salary calculator', SalaryCalculatorScreen, 'salary_calculator'),
     ]) {
       final row = find.text(label);
+      if (row.evaluate().isEmpty) {
+        await tester.scrollUntilVisible(
+          row,
+          240,
+          scrollable: find.byType(Scrollable).first,
+        );
+      }
       await tester.ensureVisible(row);
       await tester.pumpAndSettle();
       await tester.tap(row);
       await tester.pumpAndSettle();
       expect(find.byType(type), findsOneWidget);
-      Future<void> enter(String label, String value) async {
-        final field = find.byWidgetPredicate(
-          (w) => w is TextField && w.decoration?.labelText == label,
-        );
+      Future<void> enter(String label, String value, {int index = 0}) async {
+        final field = find
+            .byWidgetPredicate(
+              (w) => w is TextField && w.decoration?.labelText == label,
+            )
+            .at(index);
         await tester.ensureVisible(field);
         await tester.enterText(field, value);
         await tester.pumpAndSettle();
@@ -137,11 +150,19 @@ void main() {
         await tester.ensureVisible(add);
         await tester.tap(add);
         await tester.pumpAndSettle();
-      } else if (type == ShoppingCalculatorScreen) {
+      } else if (type == DiscountCalculatorScreen) {
         await enter('Original price', '2499');
         await enter('Discount', '15');
+      } else if (type == UnitPriceCalculatorScreen) {
+        await enter('Total price', '120');
+        await enter('Quantity', '6');
+        await enter('Total price', '180', index: 1);
+        await enter('Quantity', '10', index: 1);
       } else if (type == LoanCalculatorScreen) {
         await enter('Loan amount', '150000');
+      } else if (type == LoanPrepaymentScreen) {
+        await enter('Loan amount', '150000');
+        await enter('Extra principal payment', '20000');
       } else if (type == CurrencyConverterScreen) {
         for (final key in ['5', '00', '0']) {
           final button = find.text(key);
@@ -185,26 +206,14 @@ void main() {
       } else if (type == SavingsPlannerScreen) {
         await enter('Savings goal', '25000');
         await enter('Saved already (optional)', '5000');
-        await shot(key);
-        final work = find.text('Work time');
-        await tester.ensureVisible(work);
-        await tester.pumpAndSettle();
-        await tester.tap(work);
-        await tester.pumpAndSettle();
-        await enter('Take-home hourly pay', '250');
-        await shot('affordability');
-        final saveRate = find.text('Save rate');
-        await tester.ensureVisible(saveRate);
-        await tester.pumpAndSettle();
-        await tester.tap(saveRate);
-        await tester.pumpAndSettle();
+      } else if (type == SavingsTimelineScreen) {
+        await enter('Savings goal', '25000');
+        await enter('Saved already (optional)', '5000');
         await enter('Planned contribution', '2000');
-        await shot('savings_rate');
-        final deadline = find.text('Deadline');
-        await tester.ensureVisible(deadline);
-        await tester.pumpAndSettle();
-        await tester.tap(deadline);
-        await tester.pumpAndSettle();
+      } else if (type == WorkTimeToAffordScreen) {
+        await enter('Purchase price', '25000');
+        await enter('Already set aside (optional)', '5000');
+        await enter('Take-home hourly pay', '250');
       } else if (type == SalaryCalculatorScreen) {
         await enter('Gross pay', '50000');
       }

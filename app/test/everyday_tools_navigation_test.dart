@@ -61,15 +61,26 @@ void main() {
     expect(find.byType(ToolsScreen), findsOneWidget);
     for (final (label, type) in [
       ('Split bill', SplitBillScreen),
-      ('Shopping calculator', ShoppingCalculatorScreen),
-      ('Loan calculator', LoanCalculatorScreen),
-      ('Currency converter', CurrencyConverterScreen),
-      ('Trip calculator', TripCalculatorScreen),
       ('Cash counter', CashCounterScreen),
-      ('Savings planner', SavingsPlannerScreen),
+      ('Currency converter', CurrencyConverterScreen),
+      ('Trip cost', TripCalculatorScreen),
+      ('Discount calculator', DiscountCalculatorScreen),
+      ('Compare unit prices', UnitPriceCalculatorScreen),
+      ('EMI calculator', LoanCalculatorScreen),
+      ('Loan prepayment', LoanPrepaymentScreen),
+      ('Save by a date', SavingsPlannerScreen),
+      ('Savings timeline', SavingsTimelineScreen),
+      ('Work time to afford', WorkTimeToAffordScreen),
       ('Salary calculator', SalaryCalculatorScreen),
     ]) {
       final row = find.text(label);
+      if (row.evaluate().isEmpty) {
+        await tester.scrollUntilVisible(
+          row,
+          250,
+          scrollable: find.byType(Scrollable).first,
+        );
+      }
       await tester.ensureVisible(row);
       await tester.pumpAndSettle();
       await tester.tap(row);

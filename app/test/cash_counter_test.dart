@@ -104,7 +104,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.enterText(rare, '1');
       await tester.pumpAndSettle();
-      final reset = find.text('Reset');
+      final reset = find.byKey(const Key('cash-reset'));
       await tester.scrollUntilVisible(
         reset,
         -280,
@@ -115,7 +115,7 @@ void main() {
       expect(total(tester), '\u20B94,900');
       await tester.tap(reset);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Reset').last);
+      await tester.tap(find.text('Reset'));
       await tester.pumpAndSettle();
       expect(total(tester), '\u20B90');
       expect(find.byKey(const Key('cash-count-200000')), findsOneWidget);

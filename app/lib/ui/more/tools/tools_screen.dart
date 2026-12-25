@@ -20,11 +20,13 @@ class ToolsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    Widget row(IconData icon, String title, Widget page) => MenuRow(
-      icon: icon,
-      title: title,
-      onTap: () => Navigator.of(context).push(FeatureRoute<void>(page)),
-    );
+    Widget row(IconData icon, String title, String purpose, Widget page) =>
+        MenuRow(
+          icon: icon,
+          title: title,
+          subtitle: purpose,
+          onTap: () => Navigator.of(context).push(FeatureRoute<void>(page)),
+        );
     return FeaturePage(
       title: 'Tools',
       child: ListView(
@@ -36,47 +38,91 @@ class ToolsScreen extends StatelessWidget {
               row(
                 Icons.groups_rounded,
                 'Split bill',
+                'How much each person owes',
                 SplitBillScreen(debtStore: debtStore),
-              ),
-              row(
-                Icons.receipt_long_rounded,
-                'Shopping calculator',
-                const ShoppingCalculatorScreen(),
-              ),
-              row(
-                Icons.currency_exchange_rounded,
-                'Currency converter',
-                const CurrencyConverterScreen(),
-              ),
-              row(
-                Icons.local_gas_station_rounded,
-                'Trip calculator',
-                const TripCalculatorScreen(),
               ),
               row(
                 Icons.savings_outlined,
                 'Cash counter',
+                'Count notes and coins',
                 const CashCounterScreen(),
+              ),
+              row(
+                Icons.currency_exchange_rounded,
+                'Currency converter',
+                'Convert money between currencies',
+                const CurrencyConverterScreen(),
+              ),
+              row(
+                Icons.local_gas_station_rounded,
+                'Trip cost',
+                'Estimate fuel and travel costs',
+                const TripCalculatorScreen(),
               ),
             ],
           ),
           const SizedBox(height: 24),
           MenuGroup(
-            label: 'Planning',
+            label: 'Shopping',
+            children: [
+              row(
+                Icons.receipt_long_rounded,
+                'Discount calculator',
+                'Find the final sale price',
+                const DiscountCalculatorScreen(),
+              ),
+              row(
+                Icons.compare_arrows_rounded,
+                'Compare unit prices',
+                'Find which pack is better value',
+                const UnitPriceCalculatorScreen(),
+              ),
+            ],
+          ),
+          const SizedBox(height: 24),
+          MenuGroup(
+            label: 'Loans',
             children: [
               row(
                 Icons.table_chart_rounded,
-                'Loan calculator',
+                'EMI calculator',
+                'Find the monthly loan payment',
                 const LoanCalculatorScreen(),
               ),
               row(
-                Icons.flag_rounded,
-                'Savings planner',
+                Icons.price_check_rounded,
+                'Loan prepayment',
+                'See savings from paying extra',
+                const LoanPrepaymentScreen(),
+              ),
+            ],
+          ),
+          const SizedBox(height: 24),
+          MenuGroup(
+            label: 'Savings & income',
+            children: [
+              row(
+                Icons.calendar_month_rounded,
+                'Save by a date',
+                'How much do I need to save?',
                 const SavingsPlannerScreen(),
+              ),
+              row(
+                Icons.flag_rounded,
+                'Savings timeline',
+                'When will I reach my goal?',
+                const SavingsTimelineScreen(),
+              ),
+              row(
+                Icons.access_time_rounded,
+                'Work time to afford',
+                'How many hours of work is it?',
+                const WorkTimeToAffordScreen(),
               ),
               row(
                 Icons.payments_rounded,
                 'Salary calculator',
+                'Hourly, monthly and annual pay',
                 const SalaryCalculatorScreen(),
               ),
             ],
