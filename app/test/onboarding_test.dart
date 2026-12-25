@@ -1,8 +1,11 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -21,14 +24,19 @@ import 'package:simple_money/state/sms_import_store.dart';
 import 'package:simple_money/state/sync_controller.dart';
 import 'package:simple_money/ui/welcome/onboarding_screen.dart';
 import 'package:simple_money/ui/welcome/privacy_card.dart';
+import 'package:simple_money/ui/welcome/onboarding_design.dart';
+import 'package:simple_money/ui/theme/app_theme.dart';
 import 'package:universal_bank_sms_parser/universal_bank_sms_parser.dart';
+
+import 'preview_fonts.dart';
 
 class _Inbox extends SmsInboxPlatform {
   bool granted = true;
+  bool available = true;
   int requests = 0;
   List<InboxSms> rows = [];
   @override
-  bool get supported => true;
+  bool get supported => available;
   @override
   Future<void> setRealtimeEnabled(bool enabled) async {}
   @override
@@ -140,14 +148,23 @@ void main() {
     await open(tester, sync: sync);
     await waitFor(tester, () => shows('Welcome to Simple Money'));
     expect(find.bySemanticsLabel('Step 1 of 5'), findsOneWidget);
+    expect(shows('same Google account'), isTrue);
+    expect(shows('No Simple Money account needed'), isTrue);
     final heroTop = tester.getRect(find.byType(HeroSlot).last).top;
     final heroSize = tester.getSize(find.byType(HeroSlot).last);
     await tester.tap(find.text('Get started'));
-    await waitFor(tester, () => shows('Keep your story safe'));
+    await waitFor(tester, () => shows('Sync and back up'));
     expect(find.text('Continue with Google'), findsOneWidget);
+    expect(
+      shows(
+        'sync devices online through Google Drive with the same Google account',
+      ),
+      isTrue,
+    );
+    expect(shows('No Simple Money account needed'), isTrue);
     // Says where the backup lives, before asking to sign in.
     expect(shows('private, hidden app data folder'), isTrue);
-    expect(shows('Only Simple Money can open it'), isTrue);
+    expect(shows('Only Simple Money can access its app data'), isTrue);
     expect(find.bySemanticsLabel('Step 2 of 5'), findsOneWidget);
     // The picture is the same size and in the same place on every page.
     expect(tester.getRect(find.byType(HeroSlot).last).top, heroTop);
@@ -155,15 +172,16 @@ void main() {
     expect(tester.takeException(), isNull);
 
     await tester.tap(find.text('Skip'));
-    await waitFor(tester, () => shows('Let your bank texts do the typing'));
+    await waitFor(tester, () => shows('Track spending automatically'));
     expect(tester.getRect(find.byType(HeroSlot).last).top, heroTop);
     expect(tester.takeException(), isNull);
 
-    // Back returns to the backup step.
-    await tester.binding.handlePopRoute();
-    await waitFor(tester, () => shows('Keep your story safe'));
+    // Back returns to the backup step, including the visible affordance
+    // needed on desktop.
+    await tester.tap(find.byKey(const Key('onboarding-back')));
+    await waitFor(tester, () => shows('Sync and back up'));
     await tester.tap(find.text('Skip'));
-    await waitFor(tester, () => shows('Let your bank texts do the typing'));
+    await waitFor(tester, () => shows('Track spending automatically'));
 
     await tester.tap(find.text('Skip'));
     await waitFor(tester, () => done);
@@ -203,7 +221,7 @@ void main() {
     await waitFor(tester, () => shows('Each account can still keep'));
     expect(find.text('USD'), findsOneWidget);
     await tester.tap(find.text('Continue'));
-    await waitFor(tester, () => shows('Let your bank texts do the typing'));
+    await waitFor(tester, () => shows('Track spending automatically'));
     expect(controller.code, 'USD');
     expect(
       (await prefs()).getString(MainCurrencyController.preferenceKey),
@@ -215,7 +233,7 @@ void main() {
     await open(tester);
     await waitFor(tester, () => shows('Welcome to Simple Money'));
     await tester.tap(find.text('Get started'));
-    await waitFor(tester, () => shows('Let your bank texts do the typing'));
+    await waitFor(tester, () => shows('Track spending automatically'));
     await tester.tap(find.text('Skip'));
     await waitFor(tester, () => done);
     // No backup step was shown, so it isn't marked seen.
@@ -226,13 +244,13 @@ void main() {
     await open(tester);
     await waitFor(tester, () => shows('Welcome to Simple Money'));
     await tester.tap(find.text('Get started'));
-    await waitFor(tester, () => shows('Let your bank texts do the typing'));
-    expect(shows('added the moment its SMS arrives'), isTrue);
+    await waitFor(tester, () => shows('Track spending automatically'));
+    expect(shows('Recognize supported bank messages'), isTrue);
     expect(
-      find.text('Only bank messages. OTPs and chats are skipped'),
+      find.text('Only bank messages are used. OTPs and chats are skipped.'),
       findsOneWidget,
     );
-    expect(find.text('Read on your phone, never uploaded'), findsOneWidget);
+    expect(find.text('SMS processing happens on your phone.'), findsOneWidget);
     expect(shows('ask to allow SMS and notifications'), isTrue);
     // Skip is at the top right; Allow SMS is the one bottom button.
     expect(find.text('Skip'), findsOneWidget);
@@ -248,9 +266,9 @@ void main() {
     await open(tester);
     await waitFor(tester, () => shows('Welcome to Simple Money'));
     await tester.tap(find.text('Get started'));
-    await waitFor(tester, () => shows('Let your bank texts do the typing'));
+    await waitFor(tester, () => shows('Track spending automatically'));
     await tester.tap(find.text('Allow SMS'));
-    await waitFor(tester, () => shows('Permission wasn’t given'));
+    await waitFor(tester, () => shows('Permission was not given'));
     // Still on the same page, nothing finished, SMS off.
     expect(inbox.requests, 1);
     expect(done, isFalse);
@@ -261,7 +279,7 @@ void main() {
     // Trying again asks again, and is refused again.
     await tester.tap(find.text('Allow SMS'));
     await waitFor(tester, () => inbox.requests == 2);
-    await waitFor(tester, () => shows('Permission wasn’t given'));
+    await waitFor(tester, () => shows('Permission was not given'));
     expect(done, isFalse);
 
     await tester.tap(find.text('Skip'));
@@ -286,12 +304,12 @@ void main() {
     await open(tester);
     await waitFor(tester, () => shows('Welcome to Simple Money'));
     await tester.tap(find.text('Get started'));
-    await waitFor(tester, () => shows('Let your bank texts do the typing'));
+    await waitFor(tester, () => shows('Track spending automatically'));
     await tester.tap(find.text('Allow SMS'));
     await waitFor(tester, () => inbox.requests == 1);
     await waitFor(tester, () => store.enabled);
     // The scan ends on its result; the balances wait for the person to go on.
-    await waitFor(tester, () => shows('Your money, in one place'));
+    await waitFor(tester, () => shows('Here is what we found'));
     expect(shows('Check your balances'), isFalse);
     expect(inbox.requests, 1);
     expect(store.enabled, isTrue);
@@ -306,11 +324,190 @@ void main() {
 
     // Then the choice: save what was found, or only what comes from now on.
     await tester.tap(find.text('Continue'));
-    await waitFor(tester, () => shows('Bring in your past?'));
+    await waitFor(tester, () => shows('Import past transactions?'));
     await tester.tap(find.text('Save found transactions'));
     await waitFor(tester, () => done);
     expect((await prefs()).getBool(Onboarding.doneKey), isTrue);
   });
+
+  testWidgets(
+    'actual welcome is readable at narrow text scale and wide window, CTA remains reachable',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 680);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: appTheme(Brightness.dark, style: AppStyle.aurora),
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: const TextScaler.linear(1.3)),
+            child: child!,
+          ),
+          home: OnboardingScreen(
+            database: db,
+            sms: store,
+            onDone: () => done = true,
+          ),
+        ),
+      );
+      await waitFor(tester, () => shows('Welcome to Simple Money'));
+      expect(find.byType(OnboardingSmsExample), findsOneWidget);
+      expect(shows('Suggested category'), isTrue);
+      expect(shows('No ads'), isTrue);
+      expect(shows('Pro'), isFalse);
+      final getStarted = find.text('Get started');
+      expect(tester.getRect(getStarted).bottom, lessThan(680));
+      expect(inbox.requests, 0);
+      expect(tester.takeException(), isNull);
+      tester.view.physicalSize = const Size(1400, 960);
+      await tester.pumpAndSettle();
+      expect(tester.getCenter(getStarted).dx, closeTo(700, 1));
+      expect(tester.getRect(getStarted).bottom, lessThan(920));
+      expect(find.byType(OnboardingSmsExample), findsOneWidget);
+      await tester.tap(getStarted);
+      await waitFor(tester, () => shows('Track spending automatically'));
+      expect(inbox.requests, 0);
+      await tester.binding.handlePopRoute();
+      await waitFor(tester, () => shows('Welcome to Simple Money'));
+      await tester.tap(getStarted);
+      await waitFor(tester, () => shows('Track spending automatically'));
+      await tester.tap(find.text('Skip'));
+      await waitFor(tester, () => done);
+      expect(inbox.requests, 0);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'non-SMS platform welcome shows manual benefits, not SMS claims',
+    (tester) async {
+      inbox.available = false;
+      final sync = _Sync(SyncRepository(db));
+      addTearDown(sync.dispose);
+      await open(tester, sync: sync);
+      await waitFor(tester, () => shows('Welcome to Simple Money'));
+      expect(find.byType(OnboardingSmsExample), findsNothing);
+      expect(shows('Track accounts and everyday expenses'), isTrue);
+      expect(shows('No ads'), isTrue);
+      await tester.tap(find.text('Get started'));
+      await waitFor(tester, () => shows('Sync and back up'));
+      await tester.tap(find.text('Skip'));
+      await waitFor(tester, () => done);
+      expect(inbox.requests, 0);
+    },
+  );
+
+  // Opt in to an actual Flutter widget-rendered preview with the real
+  // production fonts. This is not a device screenshot and never uses live SMS.
+  if (const bool.fromEnvironment('ONBOARDING_VISUAL_PREVIEW'))
+    testWidgets('capture onboarding stages with production fonts', (
+      tester,
+    ) async {
+      await tester.runAsync(() async {
+        await loadPreviewFonts();
+        final roboto = File(
+          "${Platform.environment['FLUTTER_ROOT'] ?? 'C:/Users/ADMIN/develop/flutter'}/bin/cache/artifacts/material_fonts/roboto-regular.ttf",
+        );
+        if (await roboto.exists()) {
+          final bytes = ByteData.sublistView(await roboto.readAsBytes());
+          await (FontLoader('Roboto')..addFont(Future.value(bytes))).load();
+          await (FontLoader('Ahem')..addFont(Future.value(bytes))).load();
+        }
+      });
+      SharedPreferences.setMockInitialValues({
+        MainCurrencyController.preferenceKey: jsonEncode({
+          'code': 'INR',
+          'digits': 2,
+          'territory': 'IN',
+        }),
+      });
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final main = MainCurrencyController(
+        AccountStore(AccountRepository(db)),
+        ExchangeRates(db, MockClient((_) async => http.Response('{}', 404))),
+        isOnline: () async => false,
+      );
+      final sync = _Sync(SyncRepository(db));
+      addTearDown(main.accounts.dispose);
+      addTearDown(main.dispose);
+      addTearDown(sync.dispose);
+      tester.platformDispatcher.localesTestValue = const [Locale('en', 'IN')];
+      addTearDown(tester.platformDispatcher.clearLocalesTestValue);
+      inbox.rows = [
+        InboxSms(
+          1,
+          BankSms(
+            sender: 'ATMSBI',
+            body: 'Rs.500 debited from A/c X1234 on 13Sep25. Avl Bal Rs.12500',
+            receivedAt: DateTime.now(),
+          ),
+        ),
+      ];
+      final boundary = GlobalKey();
+      await tester.pumpWidget(
+        RepaintBoundary(
+          key: boundary,
+          child: MaterialApp(
+            debugShowCheckedModeBanner: false,
+            theme: appTheme(Brightness.dark, style: AppStyle.aurora),
+            builder: (context, child) =>
+                MainCurrencyScope(controller: main, child: child!),
+            home: OnboardingScreen(
+              database: db,
+              sms: store,
+              sync: sync,
+              onDone: () => done = true,
+            ),
+          ),
+        ),
+      );
+      final out = Directory('build/onboarding-preview')
+        ..createSync(recursive: true);
+      Future<void> shot(String name) async {
+        await tester.pump(const Duration(seconds: 2));
+        await tester.pumpAndSettle();
+        await tester.runAsync(() async {
+          final render =
+              boundary.currentContext!.findRenderObject()!
+                  as RenderRepaintBoundary;
+          final image = await render.toImage(pixelRatio: 2);
+          final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+          File('${out.path}/$name.png')
+              .writeAsBytesSync(bytes!.buffer.asUint8List());
+          image.dispose();
+        });
+      }
+
+      await waitFor(tester, () => shows('Welcome to Simple Money'));
+      await shot('01-welcome');
+      await tester.tap(find.text('Get started'));
+      await waitFor(tester, () => shows('Choose your currency'));
+      await shot('02-currency');
+      await tester.tap(find.text('Continue'));
+      await waitFor(tester, () => shows('Sync and back up'));
+      await shot('03-backup');
+      await tester.tap(find.text('Skip'));
+      await waitFor(tester, () => shows('Track spending automatically'));
+      await shot('04-sms');
+      await tester.tap(find.text('Allow SMS'));
+      await waitFor(tester, () => shows('Here is what we found'));
+      await shot('05-scan');
+      await tester.tap(find.text('Check accounts'));
+      await waitFor(tester, () => shows('Check your balances'));
+      await shot('06-accounts');
+      await tester.tap(find.text('Continue'));
+      await waitFor(tester, () => shows('Import past transactions?'));
+      await shot('07-save');
+      await tester.tap(find.text('Start from today'));
+      await waitFor(tester, () => done);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
 
   testWidgets('SMS already on: one step, Finish only', (tester) async {
     inbox.requests = 1; // granted earlier
@@ -318,7 +515,7 @@ void main() {
     await open(tester);
     await waitFor(tester, () => shows('Welcome to Simple Money'));
     await tester.tap(find.text('Get started'));
-    await waitFor(tester, () => shows('Let your bank texts do the typing'));
+    await waitFor(tester, () => shows('SMS tracking is already on'));
     expect(find.text('Skip'), findsNothing);
     expect(find.bySemanticsLabel('Step 2 of 2'), findsOneWidget);
     await tester.tap(find.text('Finish'));

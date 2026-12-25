@@ -7,14 +7,15 @@ import '../components/empty_art.dart' show EmptyArtwork, menuArtFor;
 /// The fixed space at the top of a setup page that its picture sits in, so
 /// the picture is the same size and in the same place on every page.
 class HeroSlot extends StatelessWidget {
-  const HeroSlot({super.key, required this.child});
+  const HeroSlot({super.key, required this.child, this.slotHeight = height});
   final Widget child;
+  final double slotHeight;
 
   static const height = 160.0;
 
   @override
   Widget build(BuildContext context) => SizedBox(
-    height: height,
+    height: slotHeight,
     child: Center(child: child),
   );
 }

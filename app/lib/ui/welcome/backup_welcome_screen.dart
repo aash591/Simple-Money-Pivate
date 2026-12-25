@@ -1,31 +1,31 @@
 import 'package:flutter/material.dart';
 
+import 'onboarding_design.dart';
 import 'setup_art.dart';
 
-/// The setup's backup step: a picture, a line, and where the backup lives.
-/// Its buttons belong to the setup's bottom bar.
+/// The optional backup/restore choice is explained before opening Google.
 class BackupWelcomeContent extends StatelessWidget {
   const BackupWelcomeContent({super.key});
 
   @override
-  Widget build(BuildContext context) => const SetupContent(
+  Widget build(BuildContext context) => const OnboardingStage(
     art: SetupArtwork(SetupArt.backup),
-    title: SetupTitle(
-      'Keep your story safe',
-      'Every entry backs up to your own Google Drive. New phone? It all '
-          'comes with you.',
-    ),
+    title: 'Sync and back up',
+    description: 'Optionally sync devices online through Google Drive with the same Google account, back up and restore your data. No Simple Money account needed.',
     children: [
-      SizedBox(height: 26),
-      SetupPoints([
-        (Icons.lock_outline_rounded, 'Only Simple Money can open it'),
+      SizedBox(height: 18),
+      OnboardingInfoCard([
         (
           Icons.folder_off_outlined,
-          'Kept in a private, hidden app data folder, not in My Drive',
+          'Stored in a private, hidden app data folder, not in My Drive.',
+        ),
+        (
+          Icons.lock_outline_rounded,
+          'Only Simple Money can access its app data. You can add an optional backup PIN.',
         ),
         (
           Icons.delete_outline_rounded,
-          'Delete it anytime: More › Settings › Your data',
+          'Manage or delete your backup in Settings anytime.',
         ),
       ]),
     ],
