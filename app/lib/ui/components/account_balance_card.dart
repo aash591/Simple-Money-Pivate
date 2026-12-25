@@ -136,7 +136,7 @@ class _AccountBalanceCardState extends State<AccountBalanceCard> {
                 final height = rowMode
                     ? stackedH + (rowH - stackedH) * f2
                     : stackedH;
-                final amountX = rowMode ? (fullW - amountW) * f2 : 0.0;
+                final amountX = selectable ? (fullW - amountW) * f2 : 0.0;
                 final amountY = rowMode
                     ? stackedY + ((rowH - amountH) / 2 - stackedY) * f2
                     : stackedY;
@@ -205,6 +205,11 @@ class _AccountBalanceCardState extends State<AccountBalanceCard> {
                               height: blockH,
                               label: widget.balanceLabel,
                               maskStyle: amountStyle,
+                              alignment: Alignment.lerp(
+                                Alignment.centerLeft,
+                                Alignment.centerRight,
+                                selectable ? f2 : 0,
+                              )!,
                               child: Semantics(
                                 label: widget.balance < 0 && account != null
                                     ? '${account.name} owes ${widget.format(widget.balance).substring(1)}'

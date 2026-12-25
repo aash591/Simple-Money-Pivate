@@ -15,11 +15,13 @@ class PrivateAmount extends StatefulWidget {
     required this.child,
     this.maskStyle,
     this.height = 40,
+    this.alignment = Alignment.centerLeft,
   });
   final String label;
   final Widget child;
   final TextStyle? maskStyle;
   final double height;
+  final Alignment alignment;
 
   /// Whether [context] is being shown by the eye being pressed just now, so
   /// an amount appearing then can roll into view, and one that appears for
@@ -113,10 +115,10 @@ class _PrivateAmountState extends State<PrivateAmount>
       return SizedBox(
         height: widget.height,
         child: Align(
-          alignment: Alignment.centerLeft,
+          alignment: widget.alignment,
           child: FittedBox(
             fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
+            alignment: widget.alignment,
             child: widget.child,
           ),
         ),
@@ -144,43 +146,47 @@ class _PrivateAmountState extends State<PrivateAmount>
       onTap: _pending ? () {} : _toggle,
       child: SizedBox(
         height: widget.height,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Flexible(
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerLeft,
-                child: visible
-                    ? _Revealed(now: revealedNow, child: widget.child)
-                    : Text(
-                        '\u2022\u2022\u2022\u2022\u2022\u2022',
-                        maxLines: 1,
-                        semanticsLabel: 'Amount hidden',
-                        style:
-                            widget.maskStyle ??
-                            Theme.of(context).textTheme.headlineSmall,
-                      ),
+        child: Align(
+          alignment: widget.alignment,
+          widthFactor: 1,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: visible
+                      ? _Revealed(now: revealedNow, child: widget.child)
+                      : Text(
+                          '\u2022\u2022\u2022\u2022\u2022\u2022',
+                          maxLines: 1,
+                          semanticsLabel: 'Amount hidden',
+                          style:
+                              widget.maskStyle ??
+                              Theme.of(context).textTheme.headlineSmall,
+                        ),
+                ),
               ),
-            ),
-            IconButton(
-              tooltip:
-                  '${visible ? 'Hide' : 'Show'} ${widget.label.toLowerCase()}',
-              onPressed: _pending ? null : _toggle,
-              padding: const EdgeInsets.all(6),
-              constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
-              visualDensity: VisualDensity.compact,
-              style: IconButton.styleFrom(
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              IconButton(
+                tooltip:
+                    '${visible ? 'Hide' : 'Show'} ${widget.label.toLowerCase()}',
+                onPressed: _pending ? null : _toggle,
+                padding: const EdgeInsets.all(6),
+                constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
+                visualDensity: VisualDensity.compact,
+                style: IconButton.styleFrom(
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                icon: Icon(
+                  visible
+                      ? Icons.visibility_off_outlined
+                      : Icons.visibility_outlined,
+                  size: 16,
+                ),
               ),
-              icon: Icon(
-                visible
-                    ? Icons.visibility_off_outlined
-                    : Icons.visibility_outlined,
-                size: 16,
-              ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
