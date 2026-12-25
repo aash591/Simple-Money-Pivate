@@ -105,7 +105,22 @@ class GoogleSignInButton extends StatelessWidget {
             Flexible(
               child: Text(
                 busy ? busyLabel ?? 'Connecting…' : label,
+                maxLines: 1,
                 overflow: TextOverflow.ellipsis,
+                // Use the Google button's own contrast colors instead of
+                // inheriting the glass theme's text paint on web.
+                style: TextStyle(
+                  inherit: false,
+                  fontFamily: Theme.of(context)
+                      .textTheme
+                      .labelLarge
+                      ?.fontFamily,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                  color: busy || onPressed == null
+                      ? foreground.withValues(alpha: .6)
+                      : foreground,
+                ),
               ),
             ),
           ],
