@@ -1,5 +1,6 @@
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/testing.dart';
 import 'package:simple_money/data/db/app_database.dart';
@@ -98,13 +99,16 @@ void main() {
       final rates = await setup(tester, {
         'INR': table('INR', {'USD': 0.02}, DateTime.utc(2020, 1, 1)),
       });
-      await tester.enterText(find.byType(TextField).first, '100');
+      expect(find.byType(TextField), findsNothing);
+      await tester.sendKeyEvent(LogicalKeyboardKey.digit1);
+      await tester.sendKeyEvent(LogicalKeyboardKey.numpad0);
+      await tester.sendKeyEvent(LogicalKeyboardKey.digit0);
       await tester.pumpAndSettle();
       expect(find.text(r'$2'), findsOneWidget);
       expect(find.textContaining('Old rate'), findsOneWidget);
-      await tester.ensureVisible(find.text('Refresh rate'));
+      await tester.ensureVisible(find.byTooltip('Refresh rate'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Refresh rate'));
+      await tester.tap(find.byTooltip('Refresh rate'));
       await tester.pumpAndSettle();
       expect(rates.calls, 0);
       expect(find.textContaining('Offline.'), findsOneWidget);
@@ -125,14 +129,62 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     final rates = await setup(tester, {});
     expect(find.textContaining('No downloaded rate.'), findsOneWidget);
-    await tester.tap(find.text('Manual'));
+    await tester.tap(find.text('Manual rate'));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.byType(TextField).last);
     await tester.enterText(find.byType(TextField).last, '0.02');
-    await tester.enterText(find.byType(TextField).first, '200');
+    FocusManager.instance.primaryFocus?.unfocus();
     await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('2'),
+      100,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.text('2'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('00'),
+      100,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.text('00'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('currency-result-amount')),
+      -100,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(find.text(r'$4'), findsOneWidget);
     expect(rates.calls, 0);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'calculator buttons clear and edit typed amounts without an OS keyboard',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await setup(tester, {
+        'INR': table('INR', {'USD': 0.02}, DateTime.utc(2020, 1, 1)),
+      });
+      expect(find.byType(TextField), findsNothing);
+      for (final digit in ['5', '00', '.', '5']) {
+        final key = find.text(digit);
+        await tester.ensureVisible(key);
+        await tester.tap(key);
+        await tester.pumpAndSettle();
+      }
+      expect(find.text('₹500.5'), findsOneWidget);
+      expect(find.text(r'$10.01'), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.backspace_outlined));
+      await tester.pumpAndSettle();
+      expect(find.text(r'$10'), findsOneWidget);
+      await tester.tap(find.text('AC'));
+      await tester.pumpAndSettle();
+      expect(find.text(r'$0'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

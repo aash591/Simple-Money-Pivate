@@ -143,7 +143,20 @@ void main() {
       } else if (type == LoanCalculatorScreen) {
         await enter('Loan amount', '150000');
       } else if (type == CurrencyConverterScreen) {
-        await enter('Amount', '5000');
+        for (final key in ['5', '00', '0']) {
+          final button = find.text(key);
+          await tester.ensureVisible(button);
+          await tester.tap(button);
+          await tester.pumpAndSettle();
+        }
+        expect(
+          find.byKey(const ValueKey('currency-source-amount')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('currency-result-amount')),
+          findsOneWidget,
+        );
       } else if (type == TripCalculatorScreen) {
         await enter('Distance', '120');
         await enter('Vehicle mileage', '20');

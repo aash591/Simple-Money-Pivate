@@ -13,7 +13,8 @@ import '../../components/currency_flag.dart';
 import '../../components/currency_notice.dart';
 import '../../components/feature_page.dart';
 import '../../components/money_amount_text.dart';
-import '../../components/segmented_pill.dart';
+import '../../components/number_keypad.dart';
+import '../../transactions/amount_typing.dart';
 import '../../theme/sheet_colors.dart';
 import '../accounts/currency_screen.dart';
 
@@ -26,7 +27,9 @@ class CurrencyConverterScreen extends StatefulWidget {
 }
 
 class _CurrencyConverterScreenState extends State<CurrencyConverterScreen> {
-  final _amount = TextEditingController(text: '1');
+  String _amount = '1';
+  bool _replaceAmount = true;
+  final _keypadFocus = FocusNode();
   final _manualRate = TextEditingController();
   late Currency _from;
   late Currency _to;
@@ -81,11 +84,26 @@ class _CurrencyConverterScreenState extends State<CurrencyConverterScreen> {
     final table = main?.table;
     _quote = ConverterQuote.best(_from.code, _to.code, [table]);
     unawaited(_load());
+    unawaited(_loadCurrencyName());
+  }
+
+  Future<void> _loadCurrencyName() async {
+    try {
+      final currencies = await Currency.load();
+      if (!mounted || _from.name != _from.code) return;
+      final candidates = currencies.where((c) => c.code == _from.code);
+      final match =
+          candidates.where((c) => c.territory == _from.territory).firstOrNull ??
+          candidates.firstOrNull;
+      if (match != null) setState(() => _from = match);
+    } catch (_) {
+      /* Keep the currency code as a readable fallback. */
+    }
   }
 
   @override
   void dispose() {
-    _amount.dispose();
+    _keypadFocus.dispose();
     _manualRate.dispose();
     super.dispose();
   }
@@ -162,33 +180,95 @@ class _CurrencyConverterScreenState extends State<CurrencyConverterScreen> {
     if (!mounted || picked == null) return;
     setState(() {
       if (from) {
-        _from = picked;
+        _changeSource(picked);
       } else {
         _to = picked;
       }
       _manualRate.clear();
     });
     await _load();
+    _focusKeypad();
   }
 
   void _swap() {
     final rate = converterManualRate(_manualRate.text);
     setState(() {
       final old = _from;
-      _from = _to;
+      _changeSource(_to);
       _to = old;
       _manualRate.text = rate == null ? '' : (1 / rate).toString();
     });
     unawaited(_load());
+    _focusKeypad();
+  }
+
+  void _changeSource(Currency next) {
+    final current = _amount.endsWith('.')
+        ? _amount.substring(0, _amount.length - 1)
+        : _amount;
+    final value = parseAccountAmount(current, _from.digits);
+    final rounded = value == null
+        ? null
+        : converterAmount(value, _from.digits, next.digits, 1);
+    if (_from.digits != next.digits && _amount.isNotEmpty && rounded != null) {
+      _amount = AmountTyping.fromMinor(rounded, next.digits);
+    }
+    _from = next;
+  }
+
+  void _focusKeypad() {
+    if (!mounted) return;
+    if (_keypadFocus.context != null) {
+      _keypadFocus.requestFocus();
+    } else {
+      FocusScope.of(context).unfocus();
+    }
+  }
+
+  void _digit(String digits) {
+    _focusKeypad();
+    setState(() {
+      if (_replaceAmount) _amount = '';
+      _replaceAmount = false;
+      for (final char in digits.split('')) {
+        _amount = AmountTyping.digit(_amount, char, _from.digits);
+      }
+    });
+  }
+
+  void _decimal() {
+    _focusKeypad();
+    setState(() {
+      if (_replaceAmount) _amount = '';
+      _replaceAmount = false;
+      _amount = AmountTyping.point(_amount, _from.digits);
+    });
+  }
+
+  void _delete() {
+    _focusKeypad();
+    setState(() {
+      _replaceAmount = false;
+      _amount = AmountTyping.backspace(_amount);
+    });
+  }
+
+  void _clear() {
+    _focusKeypad();
+    setState(() {
+      _replaceAmount = false;
+      _amount = '';
+    });
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final same = _from.code == _to.code;
-    final source = _amount.text.isEmpty
-        ? null
-        : parseAccountAmount(_amount.text, _from.digits);
+    final sourceText = _amount.endsWith('.')
+        ? _amount.substring(0, _amount.length - 1)
+        : _amount;
+    final source = parseAccountAmount(sourceText, _from.digits);
     final manual = converterManualRate(_manualRate.text);
     final rate = same
         ? 1.0
@@ -211,170 +291,276 @@ class _CurrencyConverterScreenState extends State<CurrencyConverterScreen> {
       return parts.length == 2 ? '${mantissa}e${parts.last}' : mantissa;
     }
 
+    final fromText = AmountTyping.display(
+      _amount,
+      currency: _from.code,
+      decimals: _from.digits,
+    );
+    final resultText = result == null
+        ? '—'
+        : formatAccountMoney(result, digits: _to.digits, currency: _to.code);
     return FeaturePage(
       title: 'Currency converter',
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
         keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         children: [
-          MoneyCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _currencyRow('From', _from, () => _pick(true)),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: _amount,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
-                  ),
-                  maxLength: 15,
-                  decoration: _decoration(
-                    context,
-                    'Amount',
-                    _from.code,
-                    error:
-                        source == null && _amount.text.isNotEmpty ||
-                            (source ?? 0) < 0
-                        ? 'Enter a valid positive amount'
-                        : null,
-                  ),
-                  onChanged: (_) => setState(() {}),
+          Stack(
+            children: [
+              Padding(
+                padding: const EdgeInsetsDirectional.only(end: 60),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _currencyCard(
+                      context,
+                      _from,
+                      fromText,
+                      true,
+                      () => _pick(true),
+                    ),
+                    const SizedBox(height: 10),
+                    _currencyCard(
+                      context,
+                      _to,
+                      resultText,
+                      false,
+                      () => _pick(false),
+                    ),
+                  ],
                 ),
-                Align(
-                  alignment: Alignment.center,
-                  child: IconButton.filledTonal(
-                    tooltip: 'Swap currencies',
-                    icon: const Icon(Icons.swap_vert_rounded),
-                    onPressed: _swap,
-                  ),
-                ),
-                _currencyRow('To', _to, () => _pick(false)),
-                const SizedBox(height: 12),
-                Text('Converted amount', style: theme.textTheme.bodyMedium),
-                const SizedBox(height: 6),
-                MoneyAmountText(
-                  result == null
-                      ? '—'
-                      : formatAccountMoney(
-                          result,
-                          digits: _to.digits,
-                          currency: _to.code,
+              ),
+              PositionedDirectional(
+                top: 0,
+                bottom: 0,
+                end: 0,
+                width: 50,
+                child: Tooltip(
+                  message: 'Swap currencies',
+                  child: MoneyCard(
+                    padding: EdgeInsets.zero,
+                    child: Material(
+                      type: MaterialType.transparency,
+                      child: InkWell(
+                        onTap: _swap,
+                        borderRadius: BorderRadius.circular(26),
+                        mouseCursor: SystemMouseCursors.click,
+                        child: const Center(
+                          child: Icon(Icons.swap_vert_rounded, size: 28),
                         ),
-                  style: theme.textTheme.headlineLarge?.copyWith(
-                    fontWeight: FontWeight.w700,
+                      ),
+                    ),
                   ),
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
-          const SizedBox(height: 16),
-          MoneyCard(
+          const SizedBox(height: 8),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 3),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text('Exchange rate', style: theme.textTheme.titleMedium),
-                const SizedBox(height: 12),
-                if (!same)
-                  SegmentedPill<bool>(
-                    segments: const [
-                      PillSegment(false, 'Downloaded'),
-                      PillSegment(true, 'Manual'),
-                    ],
-                    value: _manual,
-                    onChanged: (v) => setState(() => _manual = v),
-                  ),
-                const SizedBox(height: 12),
                 if (same)
                   const Text('Same currency. No exchange rate needed.')
-                else if (_manual)
-                  TextField(
-                    controller: _manualRate,
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
-                    ),
-                    maxLength: 24,
-                    decoration: _decoration(
-                      context,
-                      'Rate for 1 ${_from.code}',
-                      _to.code,
-                      error: _manualRate.text.isNotEmpty && manual == null
-                          ? 'Enter a valid rate above zero'
-                          : null,
-                    ),
-                    onChanged: (_) => setState(() {}),
-                  )
                 else ...[
-                  if (_quote != null)
-                    Text(
-                      'Rate dated ${DateFormat.yMMMd().format(_quote!.date.toUtc())}${stale ? ' · Old rate' : ''}',
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: stale ? theme.colorScheme.error : null,
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              rate == null
+                                  ? _loading
+                                        ? 'Checking saved rates…'
+                                        : _manual
+                                        ? 'Enter manual rate'
+                                        : 'No downloaded rate. Refresh or enter a manual rate.'
+                                  : '1 ${_from.code} = ${rateText(rate)} ${_to.code}',
+                              style: theme.textTheme.titleSmall,
+                            ),
+                            if (_manual)
+                              Text(
+                                'Manual rate · Your estimate',
+                                style: theme.textTheme.bodySmall,
+                              )
+                            else if (_quote != null)
+                              Text(
+                                'Rate dated ${DateFormat.yMMMd().format(_quote!.date.toUtc())}${stale ? ' · Old rate' : ''}',
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: stale ? theme.colorScheme.error : null,
+                                ),
+                              ),
+                          ],
+                        ),
                       ),
-                    )
-                  else
-                    Text(
-                      _loading ? 'Checking saved rates…' : 'No downloaded rate. Refresh or enter a manual rate.',
-                    ),
-                  if (_notice != null) ...[
-                    const SizedBox(height: 8),
+                      if (!_manual)
+                        IconButton(
+                          tooltip: 'Refresh rate',
+                          onPressed: _refreshing || _loading
+                              ? null
+                              : () => _load(refresh: true),
+                          icon: _refreshing
+                              ? const SizedBox.square(
+                                  dimension: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : const Icon(Icons.refresh_rounded),
+                        ),
+                      TextButton(
+                        onPressed: () {
+                          setState(() => _manual = !_manual);
+                          if (!_manual) _focusKeypad();
+                        },
+                        child: Text(_manual ? 'Downloaded' : 'Manual rate'),
+                      ),
+                    ],
+                  ),
+                  if (_notice != null && !_manual)
                     Text(_notice!, style: theme.textTheme.bodySmall),
-                  ],
-                  const SizedBox(height: 12),
-                  FilledButton.icon(
-                    onPressed: _refreshing || _loading
-                        ? null
-                        : () => _load(refresh: true),
-                    icon: _refreshing
-                        ? const SizedBox.square(
-                            dimension: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.refresh),
-                    label: Text(_refreshing ? 'Refreshing…' : 'Refresh rate'),
-                  ),
+                  if (_manual)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4, bottom: 8),
+                      child: TextField(
+                        controller: _manualRate,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        maxLength: 24,
+                        decoration: _decoration(
+                          context,
+                          'Rate for 1 ${_from.code}',
+                          _to.code,
+                          error: _manualRate.text.isNotEmpty && manual == null
+                              ? 'Enter a valid rate above zero'
+                              : null,
+                        ),
+                        onChanged: (_) => setState(() {}),
+                        onSubmitted: (_) => _focusKeypad(),
+                      ),
+                    ),
                 ],
-                if (!same && rate != null) ...[
-                  const SizedBox(height: 12),
-                  Text(
-                    '1 ${_from.code} = ${rateText(rate)} ${_to.code}',
-                    style: theme.textTheme.titleSmall,
-                  ),
-                ],
-                const SizedBox(height: 12),
-                Text(
-                  _manual && !same
-                      ? 'Manual rate entered by you. No rate is downloaded.'
-                      : 'Indicative estimate only. Actual payment rates and fees may differ.',
-                  style: theme.textTheme.bodySmall,
-                ),
-                if (!_manual && !same)
-                  Text(
-                    'Rates: Fawaz Ahmed Currency API',
-                    style: theme.textTheme.bodySmall,
-                  ),
               ],
             ),
           ),
+          const SizedBox(height: 10),
+          NumberKeypad(
+            doubleZero: true,
+            focusNode: _keypadFocus,
+            onDigit: _digit,
+            onDecimalPoint: _decimal,
+            onBackspace: _delete,
+            onClear: _clear,
+            decimalEnabled:
+                _from.digits > 0 && (_replaceAmount || !_amount.contains('.')),
+          ),
+          const SizedBox(height: 12),
+          Text(
+            _manual && !same
+                ? 'Manual rate; actual payment rates and fees may differ.'
+                : 'Indicative estimate only. Actual payment rates and fees may differ.',
+            style: theme.textTheme.bodySmall,
+            textAlign: TextAlign.center,
+          ),
+          if (!_manual && !same)
+            Text(
+              'Rates: Fawaz Ahmed Currency API',
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodySmall,
+            ),
         ],
       ),
     );
   }
 
-  Widget _currencyRow(String label, Currency currency, VoidCallback onTap) =>
-      Material(
+  Widget _currencyCard(
+    BuildContext context,
+    Currency currency,
+    String amount,
+    bool source,
+    VoidCallback onTap,
+  ) {
+    final theme = Theme.of(context);
+    return MoneyCard(
+      padding: EdgeInsets.zero,
+      child: Material(
         type: MaterialType.transparency,
-        child: ListTile(
-          contentPadding: EdgeInsets.zero,
-          leading: currency.territory.isEmpty
-              ? const Icon(Icons.currency_exchange_rounded)
-              : CurrencyFlag(currency.territory),
-          title: Text(currency.code),
-          subtitle: Text(label),
-          trailing: const Icon(Icons.chevron_right_rounded),
+        child: InkWell(
           onTap: onTap,
+          borderRadius: BorderRadius.circular(26),
+          mouseCursor: SystemMouseCursors.click,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    currency.territory.isEmpty
+                        ? const Icon(Icons.currency_exchange_rounded, size: 28)
+                        : CurrencyFlag(
+                            currency.territory,
+                            width: 30,
+                            height: 26,
+                          ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            currency.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          Text(currency.code, style: theme.textTheme.bodySmall),
+                        ],
+                      ),
+                    ),
+                    const Icon(Icons.keyboard_arrow_down_rounded, size: 20),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Semantics(
+                  label: source ? 'Amount' : 'Converted amount',
+                  liveRegion: !source,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerRight,
+                    child: MoneyAmountText(
+                      amount,
+                      key: ValueKey(
+                        source
+                            ? 'currency-source-amount'
+                            : 'currency-result-amount',
+                      ),
+                      style:
+                          (source
+                                  ? theme.textTheme.headlineMedium
+                                  : theme.textTheme.headlineLarge)
+                              ?.copyWith(
+                                fontWeight: FontWeight.w700,
+                                color: source
+                                    ? theme.colorScheme.primary
+                                    : null,
+                              ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
-      );
+      ),
+    );
+  }
 
   InputDecoration _decoration(
     BuildContext context,

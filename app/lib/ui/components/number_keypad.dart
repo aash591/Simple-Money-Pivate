@@ -17,6 +17,8 @@ class NumberKeypad extends StatelessWidget {
     this.decimalEnabled = true,
     this.onOperation,
     this.onSubmit,
+    this.doubleZero = false,
+    this.focusNode,
   });
   final ValueChanged<String> onDigit;
   final VoidCallback onDecimalPoint;
@@ -32,6 +34,11 @@ class NumberKeypad extends StatelessWidget {
 
   /// Optional action when the hardware Enter key is pressed on the keypad.
   final VoidCallback? onSubmit;
+
+  /// A calculator-style amount-only layout with a clear/backspace row and
+  /// an extra 00 key. Its callback receives '00' as two digits.
+  final bool doubleZero;
+  final FocusNode? focusNode;
 
   static const _gap = 10.0;
   static const _digitRows = [
@@ -138,6 +145,7 @@ class NumberKeypad extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final compactAmount = doubleZero && MediaQuery.sizeOf(context).height < 680;
     final rows = onOperation != null
         ? [
             for (final labels in const [
@@ -185,6 +193,51 @@ class NumberKeypad extends StatelessWidget {
                   ),
               ],
           ]
+        : doubleZero
+        ? [
+            [
+              _Key(
+                label: 'AC',
+                semanticLabel: 'Clear all',
+                compact: true,
+                onTap: onClear,
+              ),
+              _Key(
+                icon: Icons.backspace_outlined,
+                semanticLabel: 'Delete',
+                compact: true,
+                onTap: onBackspace,
+                onLongPress: onClear,
+              ),
+            ],
+            for (final row in _digitRows)
+              [
+                for (final d in row)
+                  _Key(
+                    label: d,
+                    compact: compactAmount,
+                    onTap: () => onDigit(d),
+                  ),
+              ],
+            [
+              _Key(
+                label: '00',
+                compact: compactAmount,
+                onTap: () => onDigit('00'),
+              ),
+              _Key(
+                label: '0',
+                compact: compactAmount,
+                onTap: () => onDigit('0'),
+              ),
+              _Key(
+                label: '.',
+                semanticLabel: 'Decimal point',
+                compact: compactAmount,
+                onTap: decimalEnabled ? onDecimalPoint : null,
+              ),
+            ],
+          ]
         : [
             for (final row in _digitRows)
               [for (final d in row) _Key(label: d, onTap: () => onDigit(d))],
@@ -231,6 +284,7 @@ class NumberKeypad extends StatelessWidget {
     // Focus only the keypad while the step is visible. Other sheet fields
     // retain normal typing and traversal; covered routes cannot handle keys.
     return Focus(
+      focusNode: focusNode,
       autofocus: true,
       skipTraversal: true,
       onKeyEvent: (_, event) => _handleKey(context, event),
