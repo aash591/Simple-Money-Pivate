@@ -1117,7 +1117,7 @@ void main() {
       ),
     );
     await settle();
-    expect(find.text('Pending 1'), findsOneWidget);
+    expect(find.text('Review 1'), findsOneWidget);
     expect(find.text('“Food delivery”'), findsOneWidget);
 
     // The transaction shows as it does everywhere, before and after.
@@ -1144,7 +1144,7 @@ void main() {
     await tester.runAsync(() async {
       expect((await row(id))['category_id'], category['Restaurants']);
     });
-    await tester.tap(find.text('Applied'));
+    await tester.tap(find.text('Done'));
     await settle();
     expect(find.text('Approved'), findsOneWidget);
     expect(find.text('Before'), findsOneWidget);
@@ -1156,7 +1156,7 @@ void main() {
     });
 
     // Undone, it waits under Rejected, where it can be applied again.
-    await tester.tap(find.text('Rejected'));
+    await tester.tap(find.text('Skipped'));
     await settle();
     expect(find.text('Undone'), findsOneWidget);
     await tester.tap(find.text('Apply'));
@@ -1164,6 +1164,6 @@ void main() {
     await tester.runAsync(() async {
       expect((await row(id))['category_id'], category['Restaurants']);
     });
-    expect(find.textContaining('Nothing rejected'), findsOneWidget);
+    expect(find.textContaining('Nothing skipped'), findsOneWidget);
   });
 }

@@ -131,7 +131,7 @@ void main() {
         4,
       );
       expect((await AccountRepository(db).load()).single.balanceMinor, before);
-      await tester.tap(find.text('Applied'));
+      await tester.tap(find.text('Done'));
       await tester.pumpAndSettle();
       expect(find.text('Transactions categorized'), findsOneWidget);
       await shot('assignment_applied');

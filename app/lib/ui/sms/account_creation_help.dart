@@ -59,7 +59,7 @@ const smsImportGuide = InfoGuide(
         'Let AI fill in accounts and categories',
         'Claude or ChatGPT can pick them for SMS waiting in review. You approve '
             'each change.',
-        ['More', 'Claude / ChatGPT (MCP)'],
+        ['More', 'AI assistant'],
       ),
       GuideTip(
         Icons.sms_failed_outlined,

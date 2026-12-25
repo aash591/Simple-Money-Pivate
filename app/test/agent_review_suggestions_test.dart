@@ -187,7 +187,7 @@ void main() {
         expect(tx.receivedMinor, 10000);
         expect(tx.amountMinor, 850000);
       });
-      await tester.tap(find.text('Applied'));
+      await tester.tap(find.text('Done'));
       await settle();
       expect(find.text('Transfer to Demo USD'), findsOneWidget);
       expect(find.text('Transaction recorded'), findsOneWidget);

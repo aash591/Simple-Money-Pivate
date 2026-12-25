@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'ai_assistant_guide.dart';
 import 'category_assignment_preview.dart';
 import 'structured_suggestion_preview.dart';
@@ -23,6 +25,11 @@ import '../../../state/account_store.dart';
 import '../../../state/category_store.dart';
 import '../../../state/transaction_store.dart';
 import '../../components/app_toast.dart';
+import '../../components/action_buttons.dart';
+import '../../components/app_form_controls.dart';
+import '../../components/choice_list_sheet.dart';
+import '../../components/confirmation_alert.dart';
+import '../../components/more_popup_button.dart';
 import '../../components/card_action.dart';
 import '../../components/segmented_pill.dart';
 import '../../components/common.dart';
@@ -86,6 +93,8 @@ class _AiSuggestionsScreenState extends State<AiSuggestionsScreen>
   bool _stores = false;
   List<AgentSuggestion>? _suggestions;
   bool _busy = false;
+  int? _expandedId;
+  final _filters = <_Tab, _ReviewGroup>{};
   String? _error;
 
   @override
@@ -872,55 +881,117 @@ class _AiSuggestionsScreenState extends State<AiSuggestionsScreen>
     return error == null;
   }, done: 'Change undone');
 
-  void _approveAll() async {
-    final fixes = [
-      for (final s in _suggestions ?? const <AgentSuggestion>[])
-        if (s.status == AgentSuggestionStatus.pending &&
-            shareableFix(s) != null)
-          s,
-    ];
-    await _approveEverything();
-    final applied = {
-      for (final s in _suggestions ?? const <AgentSuggestion>[])
-        if (s.status == AgentSuggestionStatus.applied) s.id,
+  List<AgentSuggestion> get _pending => [
+    for (final s in _suggestions ?? const <AgentSuggestion>[])
+      if (s.status == AgentSuggestionStatus.pending) s,
+  ];
+
+  Future<void> _approveAll() async {
+    final selected = _pending;
+    if (_busy || selected.isEmpty) return;
+    if (!await showConfirmationAlert(
+          context,
+          title: 'Approve ${selected.length} suggestions?',
+          message:
+              'This applies every listed pending change, including hidden types. '
+              'Balances, transactions, and rules may change; some changes cannot be undone.',
+          confirmLabel: 'Approve all',
+        ) ||
+        !mounted)
+      return;
+    final selectedPayloads = {
+      for (final s in selected) s.id: jsonEncode(s.payload),
     };
-    final approved = fixes.where((s) => applied.contains(s.id)).toList();
-    await _offerToShare(approved);
-    await _offerImports(
-      approved.where((s) => s.kind == AgentSuggestionKind.statementLayout),
+    final approved = <AgentSuggestion>[];
+    await _run(() async {
+      final current = await _repository.load(
+        statuses: {AgentSuggestionStatus.pending},
+        limit: -1,
+      );
+      for (final s in current.where(
+        (s) => selectedPayloads[s.id] == jsonEncode(s.payload),
+      )) {
+        if (await _repository.apply(s.id) == null) approved.add(s);
+      }
+      _rulesChanged(approved);
+      final failed = selected.length - approved.length;
+      if (failed > 0)
+        _error = '$failed could not be applied. Review the remaining changes.';
+      return approved.isNotEmpty;
+    });
+    if (!mounted || approved.isEmpty) return;
+    showAppToast(
+      context,
+      '${approved.length} approved',
+      icon: Icons.check_circle_rounded,
     );
+    await _offerToShare(approved);
+    await _offerImports(approved);
   }
 
-  Future<void> _approveEverything() => _run(() async {
-    final rules = {
-      for (final s in _suggestions ?? const <AgentSuggestion>[])
-        if (s.status == AgentSuggestionStatus.pending &&
-            s.kind == AgentSuggestionKind.parserRule)
-          s.id,
-    };
-    final (applied, failed) = await _repository.applyAll();
-    if (rules.isNotEmpty) {
-      _rulesChanged(
-        (await _repository.load(statuses: {AgentSuggestionStatus.applied}))
-            .where((s) => rules.contains(s.id)),
+  Future<void> _rejectAll() async {
+    final selected = _pending;
+    if (_busy || selected.isEmpty) return;
+    if (!await showConfirmationAlert(
+          context,
+          title: 'Skip ${selected.length} suggestions?',
+          message: 'No records will change. You can find these suggestions again in Skipped.',
+          confirmLabel: 'Skip all',
+        ) ||
+        !mounted)
+      return;
+    await _run(() async {
+      final selectedPayloads = {
+        for (final s in selected) s.id: jsonEncode(s.payload),
+      };
+      final current = await _repository.load(
+        statuses: {AgentSuggestionStatus.pending},
+        limit: -1,
       );
-    }
-    if (failed > 0) {
-      _error = failed == 1
-          ? 'One suggestion couldn’t be applied; it says why below.'
-          : '$failed suggestions couldn’t be applied; each says why below.';
-    }
-    return applied > 0;
-  }, done: 'Approved');
-
-  void _rejectAll() => _run(() async {
-    await _repository.rejectAll();
-    return false;
-  });
+      for (final s in current.where(
+        (s) => selectedPayloads[s.id] == jsonEncode(s.payload),
+      )) {
+        await _repository.reject(s.id);
+      }
+      return false;
+    }, done: 'Suggestions skipped');
+  }
 
   @override
-  Widget build(BuildContext context) =>
-      FeaturePage(title: 'AI suggestions', child: _body(context));
+  Widget build(BuildContext context) => FeaturePage(
+    title: 'AI suggestions',
+    actions: [
+      IconButton(
+        tooltip: 'Refresh suggestions',
+        onPressed: _busy ? null : _load,
+        icon: const Icon(Icons.refresh_rounded),
+      ),
+      if (_pending.length > 1)
+        MorePopupButton<bool>(
+          tooltip: 'Manage pending suggestions',
+          items: const [
+            MorePopupItem(
+              value: true,
+              label: 'Approve all',
+              icon: Icons.check_rounded,
+            ),
+            MorePopupItem(
+              value: false,
+              label: 'Skip all',
+              icon: Icons.close_rounded,
+            ),
+          ],
+          onSelected: (approve) {
+            if (approve) {
+              _approveAll();
+            } else {
+              _rejectAll();
+            }
+          },
+        ),
+    ],
+    child: _body(context),
+  );
 
   Widget _body(BuildContext context) {
     final suggestions = _suggestions;
@@ -951,11 +1022,17 @@ class _AiSuggestionsScreenState extends State<AiSuggestionsScreen>
       AgentSuggestionStatus.undone,
     });
     Widget page(_Tab tab) {
-      final shown = switch (tab) {
+      final items = switch (tab) {
         _Tab.pending => pending,
         _Tab.applied => applied,
         _Tab.rejected => rejected,
       };
+      final groups = items.map(_groupFor).toSet();
+      final requested = _filters[tab] ?? _ReviewGroup.all;
+      final filter = groups.contains(requested) ? requested : _ReviewGroup.all;
+      final shown = filter == _ReviewGroup.all
+          ? items
+          : items.where((s) => _groupFor(s) == filter).toList();
       final grouped = <int>{};
       final headers = _dayHeaders(shown, grouped);
       return RefreshIndicator(
@@ -968,31 +1045,49 @@ class _AiSuggestionsScreenState extends State<AiSuggestionsScreen>
               padding: const EdgeInsets.fromLTRB(18, 4, 18, 0),
               sliver: SliverList(
                 delegate: SliverChildListDelegate([
-                  if (tab == _Tab.pending && pending.length > 1)
+                  if (items.isNotEmpty)
                     Padding(
-                      padding: const EdgeInsets.fromLTRB(4, 0, 0, 4),
-                      child: Wrap(
-                        spacing: 8,
-                        alignment: WrapAlignment.spaceBetween,
-                        crossAxisAlignment: WrapCrossAlignment.center,
+                      padding: const EdgeInsets.fromLTRB(4, 2, 4, 8),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            '${pending.length} waiting for you',
-                            style: muted,
+                            tab == _Tab.pending
+                                ? '${items.length} ${items.length == 1 ? 'change' : 'changes'} to review'
+                                : '${items.length} ${tab == _Tab.applied ? 'approved' : 'skipped'}',
+                            style: theme.textTheme.titleMedium,
                           ),
-                          Wrap(
-                            spacing: 4,
-                            children: [
-                              TextButton(
-                                onPressed: _busy ? null : _rejectAll,
-                                child: const Text('Reject all'),
-                              ),
-                              TextButton(
-                                onPressed: _busy ? null : _approveAll,
-                                child: const Text('Approve all'),
-                              ),
-                            ],
-                          ),
+                          if (tab == _Tab.pending)
+                            Text(
+                              'Open a change to review its effect. Nothing is applied until you approve.',
+                              style: muted,
+                            ),
+                          if (groups.length > 1) ...[
+                            const SizedBox(height: 12),
+                            AppChoiceField<_ReviewGroup>(
+                              label: 'Show changes',
+                              value: filter,
+                              items: [
+                                const ChoiceItem(
+                                  value: _ReviewGroup.all,
+                                  label: 'All types',
+                                  icon: Icon(Icons.list_alt_rounded),
+                                ),
+                                for (final group in _ReviewGroup.values)
+                                  if (groups.contains(group))
+                                    ChoiceItem(
+                                      value: group,
+                                      label:
+                                          '${group.label} (${items.where((s) => _groupFor(s) == group).length})',
+                                      icon: Icon(group.icon),
+                                    ),
+                              ],
+                              onChanged: (value) => setState(() {
+                                _filters[tab] = value;
+                                _expandedId = null;
+                              }),
+                            ),
+                          ],
                         ],
                       ),
                     ),
@@ -1016,6 +1111,7 @@ class _AiSuggestionsScreenState extends State<AiSuggestionsScreen>
                 delegate: SliverChildBuilderDelegate(
                   (context, index) {
                     final s = shown[index];
+                    final expanded = shown.length == 1 || _expandedId == s.id;
                     return Column(
                       key: ValueKey(s.id),
                       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1023,19 +1119,38 @@ class _AiSuggestionsScreenState extends State<AiSuggestionsScreen>
                         ?headers[s.id],
                         Padding(
                           padding: const EdgeInsets.only(bottom: appCardGap),
-                          child: _SuggestionCard(
-                            key: ValueKey(s.id),
-                            suggestion: s,
-                            preview: _preview(s),
-                            hideReason: false,
-                            bare:
-                                s.kind == AgentSuggestionKind.transactionAdd ||
-                                s.kind == AgentSuggestionKind.parserRule,
-                            onApprove: _busy ? null : () => _approve(s),
-                            onReject: _busy || tab != _Tab.pending
-                                ? null
-                                : () => _reject(s),
-                            onUndo: s.canUndo && !_busy ? () => _undo(s) : null,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              if (shown.length > 1)
+                                _SuggestionSummary(
+                                  suggestion: s,
+                                  expanded: expanded,
+                                  onTap: () => setState(
+                                    () => _expandedId = expanded ? null : s.id,
+                                  ),
+                                ),
+                              if (expanded) ...[
+                                if (shown.length > 1) const SizedBox(height: 8),
+                                _SuggestionCard(
+                                  key: ValueKey('detail-${s.id}'),
+                                  suggestion: s,
+                                  preview: _preview(s),
+                                  hideReason: false,
+                                  bare:
+                                      s.kind ==
+                                          AgentSuggestionKind.transactionAdd ||
+                                      s.kind == AgentSuggestionKind.parserRule,
+                                  onApprove: _busy ? null : () => _approve(s),
+                                  onReject: _busy || tab != _Tab.pending
+                                      ? null
+                                      : () => _reject(s),
+                                  onUndo: s.canUndo && !_busy
+                                      ? () => _undo(s)
+                                      : null,
+                                ),
+                              ],
+                            ],
                           ),
                         ),
                       ],
@@ -1079,8 +1194,9 @@ class _AiSuggestionsScreenState extends State<AiSuggestionsScreen>
                         _Tab.rejected => const EmptyState(
                           icon: Icons.archive_outlined,
                           art: EmptyArt.archive,
-                          title: 'Nothing rejected',
-                          message: 'Suggestions you reject are listed here.',
+                          title: 'Nothing skipped',
+                          message:
+                              'Suggestions you skip or undo are listed here.',
                         ),
                       },
                     )
@@ -1111,9 +1227,9 @@ class _AiSuggestionsScreenState extends State<AiSuggestionsScreen>
           child: SegmentedPillTabBar(
             controller: _tabs,
             labels: [
-              pending.isEmpty ? 'Pending' : 'Pending ${pending.length}',
-              'Applied',
-              'Rejected',
+              pending.isEmpty ? 'Review' : 'Review ${pending.length}',
+              'Done',
+              'Skipped',
             ],
           ),
         ),
@@ -1129,6 +1245,133 @@ class _AiSuggestionsScreenState extends State<AiSuggestionsScreen>
 }
 
 enum _Tab { pending, applied, rejected }
+
+enum _ReviewGroup {
+  all('All types', Icons.list_alt_rounded),
+  transactions('Transactions', Icons.receipt_long_outlined),
+  categories('Categories', Icons.category_outlined),
+  messages('SMS & statements', Icons.sms_outlined),
+  accounts('Accounts', Icons.account_balance_wallet_outlined),
+  loans('Loans & debts', Icons.handshake_outlined),
+  recurring('Recurring payments', Icons.autorenew_rounded),
+  investments('Investments', Icons.show_chart_rounded),
+  feedback('Feedback', Icons.forum_outlined);
+
+  const _ReviewGroup(this.label, this.icon);
+  final String label;
+  final IconData icon;
+}
+
+_ReviewGroup _groupFor(AgentSuggestion s) {
+  if (s.isCategoryAssignment) return _ReviewGroup.categories;
+  return switch (s.kind) {
+    AgentSuggestionKind.transactionAdd ||
+    AgentSuggestionKind.transactionEdit => _ReviewGroup.transactions,
+    AgentSuggestionKind.newCategory => _ReviewGroup.categories,
+    AgentSuggestionKind.smsCorrection ||
+    AgentSuggestionKind.parserRule ||
+    AgentSuggestionKind.statementLayout => _ReviewGroup.messages,
+    AgentSuggestionKind.account => _ReviewGroup.accounts,
+    AgentSuggestionKind.newLoan ||
+    AgentSuggestionKind.debtEntry => _ReviewGroup.loans,
+    AgentSuggestionKind.recurringPayment => _ReviewGroup.recurring,
+    AgentSuggestionKind.portfolio => _ReviewGroup.investments,
+    AgentSuggestionKind.developerFeedback => _ReviewGroup.feedback,
+  };
+}
+
+class _SuggestionSummary extends StatelessWidget {
+  const _SuggestionSummary({
+    required this.suggestion,
+    required this.expanded,
+    required this.onTap,
+  });
+  final AgentSuggestion suggestion;
+  final bool expanded;
+  final VoidCallback onTap;
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final group = _groupFor(suggestion);
+    return MoneyCard(
+      padding: EdgeInsets.zero,
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Row(
+              children: [
+                IconTile(group.icon, size: 36),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        group.label,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        suggestion.kind == AgentSuggestionKind.newCategory &&
+                                !suggestion.isCategoryAssignment &&
+                                suggestion.payload['name'] is String
+                            ? 'Create ${suggestion.payload['name']}'
+                            : suggestion.summary,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.titleSmall,
+                      ),
+                      const SizedBox(height: 6),
+                      Row(
+                        children: [
+                          if (suggestion.source case final source?) ...[
+                            AiAppLogo(source, size: 18),
+                            const SizedBox(width: 6),
+                          ],
+                          Expanded(
+                            child: Text(
+                              DateFormat('d MMM, HH:mm').format(
+                                suggestion.decidedAt ?? suggestion.createdAt,
+                              ),
+                              style: theme.textTheme.bodySmall,
+                            ),
+                          ),
+                          if (suggestion.error != null)
+                            Text(
+                              'Needs attention',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: theme.colorScheme.error,
+                              ),
+                            )
+                          else if (suggestion.status !=
+                              AgentSuggestionStatus.pending)
+                            _Status(suggestion.status),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Icon(
+                  expanded
+                      ? Icons.expand_less_rounded
+                      : Icons.chevron_right_rounded,
+                  color: theme.colorScheme.primary,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
 
 class _SuggestionCard extends StatelessWidget {
   const _SuggestionCard({
@@ -1303,21 +1546,35 @@ class _SuggestionCard extends StatelessWidget {
                     if (bare && !pending) _Status(s.status),
                   ],
                 );
+                if (pending) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      meta,
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: PillButton(
+                              label: 'Skip',
+                              primary: false,
+                              onPressed: onReject,
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: PillButton(
+                              label: 'Approve',
+                              onPressed: onApprove,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  );
+                }
                 final actions = <Widget>[
-                  if (pending) ...[
-                    CardAction(
-                      label: 'Reject',
-                      icon: Icons.close_rounded,
-                      color: scheme.onSurfaceVariant,
-                      onTap: onReject,
-                    ),
-                    CardAction(
-                      label: 'Approve',
-                      icon: Icons.check_rounded,
-                      color: scheme.primary,
-                      onTap: onApprove,
-                    ),
-                  ] else if (s.canUndo)
+                  if (s.canUndo)
                     CardAction(
                       label: 'Undo',
                       icon: Icons.undo_rounded,
@@ -1475,7 +1732,7 @@ class _Status extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final (label, color) = switch (status) {
       AgentSuggestionStatus.applied => ('Approved', scheme.primary),
-      AgentSuggestionStatus.rejected => ('Rejected', scheme.onSurfaceVariant),
+      AgentSuggestionStatus.rejected => ('Skipped', scheme.onSurfaceVariant),
       AgentSuggestionStatus.undone => ('Undone', scheme.onSurfaceVariant),
       AgentSuggestionStatus.pending => ('Pending', scheme.onSurfaceVariant),
     };

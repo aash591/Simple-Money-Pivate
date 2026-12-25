@@ -90,7 +90,10 @@ class MoreScreen extends StatelessWidget {
   void _openAi(BuildContext context) => Navigator.of(context).push(
     FeatureRoute<void>(
       aiSession != null
-          ? AiAssistantScreen(controller: aiSession!)
+          ? AiAssistantScreen(
+              controller: aiSession!,
+              onOpenSuggestions: _openSuggestions,
+            )
           : _suggestionsScreen(),
     ),
   );
@@ -317,7 +320,8 @@ class MoreScreen extends StatelessWidget {
                       ),
                     MenuRow(
                       icon: Icons.auto_awesome_rounded,
-                      title: 'Claude / ChatGPT (MCP)',
+                      title: 'AI assistant',
+                      subtitle: 'Connect ChatGPT or Claude',
                       onTap: () => _openAi(context),
                     ),
                     _suggestionsRow(context),

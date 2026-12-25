@@ -295,7 +295,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.pump(const Duration(milliseconds: 850));
       await tester.pumpAndSettle();
-      expect(find.text('Pending 1'), findsOneWidget, reason: kind);
+      expect(find.text('Review 1'), findsOneWidget, reason: kind);
       expect(tester.takeException(), isNull, reason: kind);
       Future<void> shot(String name) async {
         final box =

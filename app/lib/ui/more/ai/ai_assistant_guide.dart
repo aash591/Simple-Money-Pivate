@@ -63,44 +63,57 @@ class AiLogos extends StatelessWidget {
 }
 
 const aiAssistantGuide = InfoGuide(
-  title: 'About Claude / ChatGPT',
+  title: 'About AI assistant',
   art: AiLogos(size: 56),
-  headline: 'Ask Claude or ChatGPT about your money',
-  summary: 'Connects through MCP, a standard way for AI apps to reach your data. Nothing changes without your OK.',
+  headline: 'Ask an AI app about your money',
+  summary:
+      'Connect ChatGPT or Claude once using a custom connection (MCP). '
+      'They can help during a timed session. Review suggested changes before applying them.',
   steps: [
     GuideStep(
-      'Copy the address',
-      'Tap the address to copy it.',
-      path: ['More', 'Claude / ChatGPT (MCP)', 'Address'],
+      'Connect an app',
+      'Choose ChatGPT or Claude and follow the setup shown for your AI app.',
+      path: ['More', 'AI assistant', 'Connect an AI app'],
     ),
     GuideStep(
-      'Add it in Claude',
-      'Paste the address and save.',
-      path: ['Claude', 'Settings', 'Connectors', 'Add custom connector'],
+      'Start access',
+      'Choose a time limit. The session stops automatically, or you can stop it yourself.',
+      path: ['AI assistant', 'Start session'],
     ),
     GuideStep(
-      'Or add it in ChatGPT',
-      'Turn on developer mode first, then paste the address.',
-      path: ['ChatGPT', 'Settings', 'Apps & Connectors', 'Create'],
+      'Review changes',
+      'Suggested changes wait for you. Open a suggestion to see its effect before approving.',
+      path: ['AI assistant', 'Review suggestions'],
     ),
     GuideStep(
-      'When it asks for a code, come back',
-      'Only then get the code. It’s copied and a session starts. Paste it in Claude or ChatGPT.',
-      path: ['More', 'Claude / ChatGPT (MCP)', 'Get pairing code'],
-    ),
-    GuideStep(
-      'Ask away',
-      'A session ends on its own. Next time, just tap Start.',
-      path: ['More', 'Claude / ChatGPT (MCP)', 'Start'],
-    ),
-    GuideStep(
-      'Approve or skip fixes',
-      'You can undo them later.',
-      path: ['More', 'AI suggestions'],
+      'Disconnect anytime',
+      'Remove an app if you no longer want it to access your records.',
+      path: ['AI assistant', 'Connected apps'],
     ),
   ],
   sections: [
-    GuideSection('Prompts to copy', [
+    GuideSection('Privacy', [
+      GuideTip(
+        Icons.shield_outlined,
+        'Access is time limited',
+        'AI apps can access data only during a session. The AI provider handles data according to its own privacy policy.',
+      ),
+      GuideTip(
+        Icons.fact_check_outlined,
+        'You approve changes',
+        'Check what the suggestion will change. Some approved changes cannot be undone.',
+      ),
+    ]),
+  ],
+);
+
+const aiPromptGuide = InfoGuide(
+  title: 'What to ask AI',
+  art: AiLogos(size: 48),
+  headline: 'Start with a question',
+  summary: 'Tap an example to copy it, then paste it into your connected AI app while a session is active.',
+  sections: [
+    GuideSection('Record and organize', [
       GuideTip.prompt(
         'Add transactions',
         'Add these to SimpleMoney as transactions, using my accounts and '
@@ -115,9 +128,8 @@ const aiAssistantGuide = InfoGuide(
       ),
       GuideTip.prompt(
         'Fix loan payments read as income',
-        'My bank’s SMS for loan payments say “credited”, so SimpleMoney reads '
-            'them as income. Find them, in SMS review and saved, and suggest '
-            'them as payments to my loan, for the ones still to come too.',
+        'My bank\'s loan recovery SMS says "credited" but money leaves my account. '
+            'Suggest a debit parser rule for that format and help match payments to my configured loan.',
       ),
       GuideTip.prompt(
         'Read a waiting statement',
@@ -134,6 +146,8 @@ const aiAssistantGuide = InfoGuide(
         'Find my transactions still under Personal and suggest a category for '
             'each payee.',
       ),
+    ]),
+    GuideSection('Loans, recurring and investments', [
       GuideTip.prompt(
         'Find recurring payments',
         'Find my subscriptions, rent, premiums and other payments that repeat, '
@@ -159,28 +173,12 @@ const aiAssistantGuide = InfoGuide(
         'I bought 10 units of Parag Parikh Flexi Cap today at today’s NAV. '
             'Record it in my portfolio.',
       ),
+    ]),
+    GuideSection('Understand your money', [
       GuideTip.prompt(
         'See where money went',
         'Where did my money go last month? Break it down by category and top '
             'payees.',
-      ),
-    ]),
-    GuideSection('Good to know', [
-      GuideTip(
-        Icons.verified_user_outlined,
-        'The AI sees your data only during a session',
-        'When no session is on, it can’t reach anything.',
-      ),
-      GuideTip(
-        Icons.shield_outlined,
-        'Your data goes only to the AI you connect',
-        'Claude follows Anthropic’s privacy policy, ChatGPT follows OpenAI’s.',
-      ),
-      GuideTip(
-        Icons.link_off_rounded,
-        'Disconnect an AI app anytime',
-        'Tap the unlink icon next to it.',
-        ['More', 'Claude / ChatGPT (MCP)', 'Connected apps'],
       ),
     ]),
   ],
