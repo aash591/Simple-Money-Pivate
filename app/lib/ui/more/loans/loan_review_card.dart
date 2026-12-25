@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../components/money_amount_text.dart';
+import '../../components/charts/chart_palette.dart';
 
 import '../../components/adaptive_sheet.dart';
 import '../../theme/sheet_colors.dart';
@@ -203,6 +204,8 @@ class LoanSummaryCard extends StatelessWidget {
     required this.title,
     this.subtitle,
     required this.amount,
+    this.amountLabel = 'Loan amount',
+    this.compact = false,
     required this.progress,
     required this.repaid,
     required this.remaining,
@@ -213,6 +216,8 @@ class LoanSummaryCard extends StatelessWidget {
   final String title;
   final String? subtitle;
   final String amount, repaid, remaining;
+  final String amountLabel;
+  final bool compact;
   final double progress;
   final VoidCallback? onEditName, onEditAmount;
 
@@ -252,7 +257,7 @@ class LoanSummaryCard extends StatelessWidget {
 
     return SheetCard(
       child: Padding(
-        padding: const EdgeInsets.all(20),
+        padding: EdgeInsets.all(compact ? 18 : 20),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -278,16 +283,33 @@ class LoanSummaryCard extends StatelessWidget {
                   ),
               ],
             ),
-            const SizedBox(height: 20),
+            SizedBox(height: compact ? 12 : 20),
             Row(
               children: [
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        'Loan amount',
-                        style: TextStyle(fontSize: 14, color: colors.muted),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              amountLabel,
+                              style: TextStyle(
+                                fontSize: 14,
+                                color: colors.muted,
+                              ),
+                            ),
+                          ),
+                          if (compact)
+                            Text(
+                              '${(progress * 100).floor()}% repaid',
+                              style: text.bodySmall?.copyWith(
+                                color: colors.income,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                        ],
                       ),
                       const SizedBox(height: 4),
                       FittedBox(
@@ -315,10 +337,10 @@ class LoanSummaryCard extends StatelessWidget {
                   ),
               ],
             ),
-            const SizedBox(height: 20),
+            SizedBox(height: compact ? 12 : 20),
             Semantics(
               label: 'Principal repaid',
-              value: '${(progress * 100).round()}%',
+              value: '${(progress * 100).floor()}%',
               child: ExcludeSemantics(
                 child: SettledProgress(
                   value: progress,
@@ -327,7 +349,7 @@ class LoanSummaryCard extends StatelessWidget {
                     minHeight: 8,
                     borderRadius: BorderRadius.circular(8),
                     color: colors.income,
-                    backgroundColor: colors.outline,
+                    backgroundColor: ChartPalette.of(context).ringTrack,
                   ),
                 ),
               ),
@@ -336,13 +358,19 @@ class LoanSummaryCard extends StatelessWidget {
             LoanReviewGrid(
               children: [
                 legend('Principal repaid', repaid, colors.income),
-                legend('Principal remaining', remaining, colors.outline),
+                legend(
+                  'Principal remaining',
+                  remaining,
+                  ChartPalette.of(context).ringTrack,
+                ),
               ],
             ),
             const SizedBox(height: 2),
             Text(
               'Principal only · excludes interest and fees',
-              style: text.bodySmall,
+              style: compact
+                  ? text.bodySmall?.copyWith(fontSize: 11)
+                  : text.bodySmall,
             ),
           ],
         ),

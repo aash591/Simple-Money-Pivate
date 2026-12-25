@@ -1,0 +1,261 @@
+import 'package:drift/native.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:simple_money/data/db/app_database.dart';
+import 'package:simple_money/data/repositories/account_repository.dart';
+import 'package:simple_money/data/repositories/category_repository.dart';
+import 'package:simple_money/data/repositories/loan_repository.dart';
+import 'package:simple_money/data/repositories/transaction_repository.dart';
+import 'package:simple_money/domain/currency_scope.dart';
+import 'package:simple_money/domain/loan.dart';
+import 'package:simple_money/state/account_store.dart';
+import 'package:simple_money/state/category_store.dart';
+import 'package:simple_money/state/loan_store.dart';
+import 'package:simple_money/state/transaction_store.dart';
+import 'package:simple_money/ui/home/cards/loan_payoff_card.dart';
+import 'package:simple_money/ui/more/loans/loan_detail_screen.dart';
+import 'package:simple_money/ui/more/loans/loan_payoff_chart.dart';
+import 'package:simple_money/ui/more/loans/loan_widgets.dart';
+import 'package:simple_money/ui/theme/app_theme.dart';
+
+Loan exampleLoan({
+  required int id,
+  required String lender,
+  required int principal,
+  required int balance,
+  required double rate,
+  required int emi,
+  int charges = 0,
+  String currency = 'INR',
+  LoanRepaymentMode mode = LoanRepaymentMode.emi,
+}) {
+  final now = DateTime.now();
+  final start = DateTime(now.year, now.month - 2, 1);
+  return Loan(
+    id: id,
+    accountId: null,
+    terms: LoanTerms(
+      lender: lender,
+      kind: LoanKind.personal,
+      icon: 'bank',
+      principal: principal,
+      openingBalance: balance,
+      rate: rate,
+      months: 24,
+      emi: emi,
+      paidBefore: 0,
+      firstDue: DateTime(now.year, now.month + 1, 5),
+      day: 5,
+      currency: currency,
+      digits: 2,
+      startDate: start,
+      snapshotDate: start,
+      openingInterest: 0,
+      maturityDate: DateTime(start.year + 2, start.month, 5),
+      chargesMinor: charges,
+      mode: mode,
+    ),
+  );
+}
+
+void main() {
+  late AppDatabase db;
+  late AccountStore accounts;
+  late CategoryStore categories;
+  late TransactionStore transactions;
+  late LoanStore loans;
+  final interest = exampleLoan(
+    id: 1,
+    lender: 'Demo interest loan',
+    principal: 10000000,
+    balance: 8000000,
+    rate: 12,
+    emi: 500000,
+  );
+  final zero = exampleLoan(
+    id: 2,
+    lender: 'Demo zero-interest loan',
+    principal: 2500000,
+    balance: 2500000,
+    rate: 0,
+    emi: 250000,
+    charges: 56900,
+  );
+  final flexible = exampleLoan(
+    id: 3,
+    lender: 'Demo flexible loan',
+    principal: 1000000,
+    balance: 1000000,
+    rate: 0,
+    emi: 0,
+    mode: LoanRepaymentMode.flexible,
+  );
+
+  setUp(() {
+    db = AppDatabase(NativeDatabase.memory(), false);
+    accounts = AccountStore(AccountRepository(db));
+    categories = CategoryStore(CategoryRepository(db));
+    transactions = TransactionStore(TransactionRepository(db), accounts);
+    loans = LoanStore(
+      LoanRepository(db),
+      accountStore: accounts,
+      categoryStore: categories,
+      transactionStore: transactions,
+    );
+    loans.loans = [interest, zero, flexible];
+    loans.loading = false;
+  });
+  tearDown(() async {
+    loans.dispose();
+    transactions.dispose();
+    categories.dispose();
+    accounts.dispose();
+    await db.close();
+  });
+
+  test('remaining scheduled payments include the full scheduled interest; milestones sort', () {
+    final payoff = LoanPayoff([interest, zero, flexible]);
+    expect(payoff.loans, hasLength(2));
+    expect(
+      payoff.scheduledTotal,
+      interest.schedule.fold(0, (n, row) => n + row.amount) +
+          zero.schedule.fold(0, (n, row) => n + row.amount),
+    );
+    expect(payoff.completions.first.id, zero.id);
+    expect(payoff.debtFree, interest.schedule.last.due);
+    expect(interest.unpaidInterestAt(DateTime.now()), greaterThan(0));
+  });
+
+  testWidgets(
+    'zero-interest detail avoids repeated balance and interest rows',
+    (tester) async {
+      tester.view
+        ..physicalSize = const Size(430, 1900)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: appTheme(Brightness.light),
+          home: LoanDetailScreen(store: loans, id: zero.id),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Borrowed'), findsOneWidget);
+      expect(find.text('Estimated payoff'), findsOneWidget);
+      expect(find.text('Scheduled total'), findsNothing);
+      expect(find.text('Accrued interest (est.)'), findsNothing);
+      expect(find.text('Opening balance'), findsNothing);
+      expect(find.text('Future interest (est.)'), findsNothing);
+      expect(find.text('Fees and charges only'), findsOneWidget);
+      expect(find.text('Total loan cost'), findsOneWidget);
+      expect(find.text('History'), findsOneWidget);
+      expect(find.text('Schedule'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    'interest detail retains accrued and scheduled cost with no duplicated payoff chart',
+    (tester) async {
+      tester.view
+        ..physicalSize = const Size(430, 1900)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: appTheme(Brightness.dark, style: AppStyle.aurora),
+          home: LoanDetailScreen(store: loans, id: interest.id),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Borrowed'), findsOneWidget);
+      expect(find.text('Accrued interest (est.)'), findsOneWidget);
+      expect(find.text('Total outstanding (est.)'), findsOneWidget);
+      expect(find.text('Opening balance'), findsOneWidget);
+      expect(find.text('Scheduled total'), findsOneWidget);
+      expect(
+        find.text(
+          loanMoney(
+            interest.terms,
+            interest.schedule.fold(0, (n, r) => n + r.amount),
+          ),
+        ),
+        findsWidgets,
+      );
+      expect(find.text('Estimated payoff'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets('Home separates total principal from projected completions', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: appTheme(Brightness.light),
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: LoanPayoffCard(
+              store: loans,
+              currency: const SingleCurrency('INR', 2),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Monthly payments'), findsOneWidget);
+    expect(find.text('\u20b97,500'), findsOneWidget);
+    expect(find.text('Principal left'), findsOneWidget);
+    expect(find.text('\u20b91,15,000'), findsOneWidget);
+    expect(find.text('Projected loans finish by'), findsOneWidget);
+    expect(find.text('Estimated debt-free by'), findsNothing);
+    expect(
+      find.text('1 loan has no projected repayment schedule.'),
+      findsOneWidget,
+    );
+    expect(find.text(zero.title), findsOneWidget);
+    expect(find.text(interest.title), findsOneWidget);
+    expect(find.text(flexible.title), findsNothing);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('missing conversion cannot imply debt-free date for every loan', (
+    tester,
+  ) async {
+    loans.loans = [
+      zero,
+      exampleLoan(
+        id: 4,
+        lender: 'Demo foreign',
+        principal: 100000,
+        balance: 100000,
+        rate: 0,
+        emi: 10000,
+        currency: 'USD',
+      ),
+    ];
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: appTheme(Brightness.light),
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: LoanPayoffCard(
+              store: loans,
+              currency: const CombinedCurrency('INR', 2),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Projected loans finish by'), findsOneWidget);
+    expect(find.textContaining('Excludes USD'), findsOneWidget);
+    expect(find.text('Estimated debt-free by'), findsNothing);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+}

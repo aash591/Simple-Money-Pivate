@@ -1,14 +1,15 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../../../domain/account.dart';
 import '../../../domain/loan.dart';
 import '../../../domain/currency_scope.dart';
-import '../../components/charts/charts.dart';
+import '../../components/app_icon.dart';
+import '../../components/money_amount_text.dart';
+import '../../theme/app_theme.dart' show green;
 
-/// When a set of open loans — all in one currency — will be paid off.
+/// Loans whose payoff date can be estimated with their existing schedules
+/// and the chosen currency scope; no new repayment assumptions are made.
 class LoanPayoff {
   LoanPayoff(Iterable<Loan> loans, {this.scope})
     : loans = [
@@ -27,127 +28,119 @@ class LoanPayoff {
       ];
   final List<Loan> loans;
   final CurrencyScope? scope;
-  int _convert(Loan loan, int amount) => scope == null
+  int convert(Loan loan, int amount) => scope == null
       ? amount
       : scope!.convert(amount, loan.terms.currency, loan.terms.digits)!;
 
   bool get isEmpty => loans.isEmpty;
-  int get outstanding =>
-      loans.fold(0, (n, l) => n + _convert(l, l.outstanding));
-  int get futureInterest =>
-      loans.fold(0, (n, l) => n + _convert(l, l.futureInterest));
-  DateTime get debtFree => loans
-      .map((l) => l.schedule.last.due)
-      .reduce((a, b) => a.isAfter(b) ? a : b);
+  List<Loan> get completions =>
+      [...loans]
+        ..sort((a, b) => a.schedule.last.due.compareTo(b.schedule.last.due));
+  DateTime get debtFree => completions.last.schedule.last.due;
 
-  /// What's still owed at the end of each month from this one until the
-  /// last payment, as the schedules have it.
-  List<({DateTime month, int balance})> balances(DateTime now) {
-    final start = DateTime(now.year, now.month);
-    final end = DateTime(debtFree.year, debtFree.month);
-    final count = (end.year - start.year) * 12 + end.month - start.month + 1;
-    return [
-      for (var i = 0; i < math.max(1, count); i++)
-        () {
-          final month = DateTime(start.year, start.month + i);
-          final after = DateTime(month.year, month.month + 1);
-          var balance = 0;
-          for (final loan in loans) {
-            balance += _convert(
-              loan,
-              loan.schedule
-                  .lastWhere(
-                    (row) => row.due.isBefore(after),
-                    orElse: () =>
-                        LoanInstallment(0, month, 0, 0, loan.outstanding),
-                  )
-                  .balance,
-            );
-          }
-          return (month: month, balance: balance);
-        }(),
-    ];
-  }
+  /// Includes all the scheduled payment amounts (principal and interest).
+  /// Unlike futureInterest alone this includes interest accrued so far that
+  /// is scheduled to be paid, without adding it a second time.
+  int get scheduledTotal => loans.fold(
+    0,
+    (sum, loan) =>
+        sum + convert(loan, loan.schedule.fold(0, (n, row) => n + row.amount)),
+  );
 }
 
-/// The balance falling to zero over the schedule, with the principal and
-/// interest still to pay beneath it.
-class LoanPayoffChart extends StatelessWidget {
-  const LoanPayoffChart({
+/// An easy-to-scan list of projected loan completion milestones. The same
+/// row is used on the loan itself and the Home payoff widget.
+class LoanPayoffTimeline extends StatelessWidget {
+  const LoanPayoffTimeline({
     super.key,
     required this.payoff,
     required this.currency,
     required this.digits,
-    this.now,
+    this.singleDetail = false,
+    this.maxEntries = 3,
   });
   final LoanPayoff payoff;
   final String currency;
   final int digits;
+  final bool singleDetail;
+  final int maxEntries;
 
-  /// Stands in for the clock in tests.
-  final DateTime? now;
-
-  String _money(num minor) =>
-      '${payoff.scope is CombinedCurrency ? '≈ ' : ''}${formatAccountMoney(minor.round(), digits: digits, currency: currency)}';
+  String _money(Loan loan) =>
+      '${payoff.scope is CombinedCurrency ? '\u2248 ' : ''}${formatAccountMoney(payoff.convert(loan, loan.outstanding), digits: digits, currency: currency)}';
 
   @override
   Widget build(BuildContext context) {
-    final palette = ChartPalette.of(context);
-    final primary = Theme.of(context).colorScheme.primary;
-    var points = payoff.balances(now ?? DateTime.now());
-    // Past three years, one point a year keeps the line and labels legible.
-    final yearly = points.length > 36;
-    if (yearly) {
-      points = [
-        for (var i = 0; i < points.length; i++)
-          if (i == 0 || points[i].month.month == 12 || i == points.length - 1)
-            points[i],
-      ];
-    }
-    final format = yearly ? DateFormat.y() : DateFormat('MMM yy');
+    final text = Theme.of(context).textTheme;
+    final scheme = Theme.of(context).colorScheme;
+    final completions = payoff.completions;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        LineChart(
-          height: 140,
-          filled: true,
-          series: [
-            ChartSeries(
-              label: 'Balance left',
-              values: [for (final p in points) p.balance],
-              color: primary,
+        for (final (i, loan) in completions.take(maxEntries).indexed) ...[
+          if (i > 0) const Divider(height: 18),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              if (singleDetail)
+                Icon(Icons.event_available_rounded, color: green, size: 22)
+              else
+                AppIcon(loan.icon, size: 30),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      singleDetail ? 'Estimated payoff' : loan.title,
+                      style: text.bodyMedium?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      '${loan.schedule.length} ${loan.schedule.length == 1 ? 'payment' : 'payments'} left',
+                      style: text.bodySmall,
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(
+                      DateFormat('d MMM yyyy').format(loan.schedule.last.due),
+                      textAlign: TextAlign.end,
+                      style: text.bodyMedium?.copyWith(
+                        color: scheme.onSurface,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    if (!singleDetail) ...[
+                      const SizedBox(height: 3),
+                      MoneyAmountText(
+                        _money(loan),
+                        textAlign: TextAlign.end,
+                        style: text.bodySmall,
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ],
+        if (completions.length > maxEntries)
+          Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: Text(
+              '+${completions.length - maxEntries} more projected completions',
+              style: text.bodySmall,
             ),
-          ],
-          labels: [for (final p in points) format.format(p.month)],
-          formatValue: _money,
-          formatAxis: (v) =>
-              '${currencyPrefix(currency)}'
-              '${NumberFormat.compact().format(v / math.pow(10, digits))}',
-        ),
-        const SizedBox(height: 14),
-        ChartLegend(
-          direction: Axis.vertical,
-          entries: [
-            ChartEntry(
-              label: 'Principal left',
-              value: payoff.outstanding.toDouble(),
-              color: primary,
-            ),
-            ChartEntry(
-              label: 'Interest still to pay',
-              value: payoff.futureInterest.toDouble(),
-              color: palette.expense,
-            ),
-            // What clearing the loan takes from today: principal plus interest.
-            ChartEntry(
-              label: 'Total to pay',
-              value: (payoff.outstanding + payoff.futureInterest).toDouble(),
-              color: Theme.of(context).colorScheme.onSurface
-                  .withValues(alpha: .55),
-            ),
-          ],
-          formatValue: _money,
-        ),
+          ),
       ],
     );
   }

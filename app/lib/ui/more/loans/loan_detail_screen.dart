@@ -100,7 +100,19 @@ class _LoanDetailScreenState extends State<LoanDetailScreen>
       final colors = SheetColors.of(context);
       String money(int n) => loanMoney(loan.terms, n);
       final schedule = loan.schedule;
-      final progress = loan.closed ? 1.0 : loan.progress.clamp(0.0, 1.0);
+      final progress = loan.terms.principal <= 0
+          ? 0.0
+          : ((loan.terms.principal - loan.outstanding) / loan.terms.principal)
+                .clamp(0.0, 1.0);
+      final repaymentAccount = widget.store.accountStore.byId(loan.accountId);
+      final payoff = LoanPayoff([loan]);
+      final now = DateTime.now();
+      final untilDue = DateTime.utc(
+        loan.nextDue.year,
+        loan.nextDue.month,
+        loan.nextDue.day,
+      ).difference(DateTime.utc(now.year, now.month, now.day)).inDays;
+      final scheduledTotal = payoff.scheduledTotal;
       final children = <Widget>[
         if (_error != null) LoanNote(_error!, error: true),
         LoanSummaryCard(
@@ -112,6 +124,8 @@ class _LoanDetailScreenState extends State<LoanDetailScreen>
           title: loan.title,
           subtitle: loan.terms.mode.label,
           amount: money(loan.terms.principal),
+          amountLabel: 'Borrowed',
+          compact: true,
           progress: progress,
           repaid: money(loan.terms.principal - loan.outstanding),
           remaining: money(loan.outstanding),
@@ -146,9 +160,12 @@ class _LoanDetailScreenState extends State<LoanDetailScreen>
               LoanValue(
                 'Final due date',
                 loan.terms.maturityDate == null
-                    ? 'No fixed duration'
+                    ? (loan.terms.months == 0
+                          ? 'No fixed duration'
+                          : 'Not projected')
                     : loanDate(loan.terms.maturityDate!),
               ),
+              LoanValue('Paid from', repaymentAccount?.name ?? 'Not set'),
               const LoanNote(
                 'Record the lender’s actual interest and principal allocation for each payment.',
               ),
@@ -177,9 +194,32 @@ class _LoanDetailScreenState extends State<LoanDetailScreen>
                   style: theme.textTheme.headlineMedium,
                 ),
                 const SizedBox(height: 14),
-                LoanValue('Due date', loanDate(loan.nextDue)),
-                LoanValue('Principal', money(schedule.first.principal)),
-                LoanValue('Interest', money(schedule.first.interest)),
+                // The chip already names the exact date for a distant payment.
+                if (untilDue <= 3)
+                  LoanValue('Due date', loanDate(loan.nextDue)),
+                if (schedule.first.interest > 0) ...[
+                  LoanValue('Principal', money(schedule.first.principal)),
+                  LoanValue('Interest', money(schedule.first.interest)),
+                ],
+                if (loan.terms.mode.amortises &&
+                    schedule.first.amount != loan.emi)
+                  LoanValue('Regular EMI', money(loan.emi)),
+                LoanValue('Paid from', repaymentAccount?.name ?? 'Not set'),
+                const Divider(height: 24),
+                LoanPayoffTimeline(
+                  payoff: payoff,
+                  currency: loan.terms.currency,
+                  digits: loan.terms.digits,
+                  singleDetail: true,
+                ),
+                if (scheduledTotal != loan.outstanding) ...[
+                  const SizedBox(height: 8),
+                  LoanValue('Scheduled total', money(scheduledTotal)),
+                  Text(
+                    'Remaining principal and interest at the current rate.',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                ],
                 const SizedBox(height: 12),
                 DetailActions(
                   primaryLabel: isFuturePayment(loan.nextDue)
@@ -204,17 +244,6 @@ class _LoanDetailScreenState extends State<LoanDetailScreen>
           ),
           const SizedBox(height: 22),
         ],
-        if (!loan.closed && schedule.length > 1)
-          LoanSection(
-            title: 'Payoff',
-            children: [
-              LoanPayoffChart(
-                payoff: LoanPayoff([loan]),
-                currency: loan.terms.currency,
-                digits: loan.terms.digits,
-              ),
-            ],
-          ),
         ..._infoGrids(loan),
       ];
       return FeaturePage(
@@ -297,104 +326,164 @@ class _LoanDetailScreenState extends State<LoanDetailScreen>
     final t = loan.terms;
     final schedule = loan.schedule;
     String money(int n) => loanMoney(t, n);
-    final emi = t.mode.amortises;
-    final unpaid = loan.unpaidInterestAt(DateTime.now());
-    final total = loan.totalOutstandingAt(DateTime.now());
+    final today = DateTime.now();
+    final unpaid = loan.unpaidInterestAt(today);
+    final total = loan.totalOutstandingAt(today);
     final rate = loan.rate.toStringAsFixed(loan.rate % 1 == 0 ? 0 : 2);
     final months = t.months;
+    final start = t.startDate ?? t.firstDue;
+    final trackedFrom = t.snapshotDate ?? start;
+    bool sameDay(DateTime a, DateTime b) => DateUtils.isSameDay(a, b);
+    final projectedEnd = schedule.lastOrNull?.due;
+    final originalEndDiffers =
+        t.maturityDate != null &&
+        (loan.closed ||
+            (projectedEnd != null && !sameDay(t.maturityDate!, projectedEnd)));
+    final showBalance = !loan.closed && t.tracked && unpaid != 0;
+    final knownZeroInterest =
+        t.rateKnown &&
+        t.rate == 0 &&
+        loan.rate == 0 &&
+        loan.events.every(
+          (event) => event.rateAfter == null || event.rateAfter == 0,
+        ) &&
+        loan.interestPaid == 0 &&
+        loan.futureInterest == 0 &&
+        (!t.tracked || unpaid == 0);
+    final earlierCostsMayBeMissing =
+        t.paidBefore > 0 || (t.existing && t.openingBalance < t.principal);
+    final costTitle = earlierCostsMayBeMissing
+        ? (loan.closed ? 'Known loan cost' : 'Known loan cost (est.)')
+        : (loan.closed ? 'Total loan cost' : 'Total loan cost (est.)');
+    final costFacts = <DetailFact>[];
+    if (knownZeroInterest) {
+      costFacts.add(
+        DetailFact(
+          'Total loan cost',
+          money(loan.charges),
+          emphasized: true,
+          caption: loan.charges == 0
+              ? 'No interest or fees'
+              : 'Fees and charges only',
+        ),
+      );
+    } else {
+      if (loan.interestPaid > 0)
+        costFacts.add(DetailFact('Interest paid', money(loan.interestPaid)));
+      if (!loan.closed && schedule.isNotEmpty && loan.futureInterest > 0)
+        costFacts.add(
+          DetailFact(
+            'Future interest (est.)',
+            money(loan.futureInterest),
+            caption: unpaid != null && unpaid > 0 ? 'After today' : null,
+          ),
+        );
+      if (loan.charges > 0)
+        costFacts.add(DetailFact('Fees and charges', money(loan.charges)));
+      final costKnown = loan.closed || schedule.isNotEmpty;
+      final componentCount = costFacts.length + ((unpaid ?? 0) > 0 ? 1 : 0);
+      final onlyCost =
+          costKnown && componentCount == 1 && costFacts.length == 1;
+      if (onlyCost) {
+        final caption = costFacts.single.label;
+        costFacts.clear();
+        costFacts.add(
+          DetailFact(
+            loan.closed ? 'Total loan cost' : 'Total loan cost (est.)',
+            money(loan.totalCost),
+            emphasized: true,
+            caption: '$caption only',
+          ),
+        );
+      } else {
+        costFacts.add(
+          DetailFact(
+            costTitle,
+            costKnown ? money(loan.totalCost) : 'Not projected',
+            emphasized: costKnown,
+            quiet: !costKnown,
+            caption: costKnown
+                ? (earlierCostsMayBeMissing
+                      ? 'Earlier costs may not be recorded'
+                      : 'Interest and fees only')
+                : 'Remaining interest cannot be estimated',
+          ),
+        );
+      }
+    }
     Widget section(String title, List<DetailFact> facts) => Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(4, 24, 4, 10),
+          padding: const EdgeInsets.fromLTRB(4, 20, 4, 8),
           child: Text(title, style: Theme.of(context).textTheme.titleSmall),
         ),
         DetailFacts(facts: facts),
       ],
     );
-    final account = widget.store.accountStore.byId(loan.accountId);
     return [
-      section('Loan terms', [
-        DetailFact('Borrowed', money(t.principal)),
-        DetailFact('Start date', loanDate(t.startDate ?? t.firstDue)),
-        DetailFact(
-          'Interest',
-          !t.rateKnown
-              ? 'Unknown'
-              : t.rate == 0
-              ? 'None'
-              : '$rate% a year',
-          quiet: !t.rateKnown,
-        ),
-        DetailFact(
-          'Duration',
-          months == 0
-              ? 'No fixed term'
-              : months % 12 == 0
-              ? '${months ~/ 12} ${months == 12 ? 'year' : 'years'}'
-              : '$months months',
-          caption: t.maturityDate == null
-              ? null
-              : 'Ends ${loanDate(t.maturityDate!)}',
-        ),
-        if (t.tracked)
+      if (showBalance)
+        section('Outstanding today', [
+          DetailFact('Principal remaining', money(loan.outstanding)),
           DetailFact(
-            'Opening balance',
-            money(t.openingBalance),
-            caption: 'As of ${loanDate(t.snapshotDate ?? t.startDate!)}',
-          ),
-      ]),
-      section('Repayment', [
-        DetailFact('Payments', t.mode.label),
-        if (emi) DetailFact('Monthly EMI', money(loan.emi)),
-        DetailFact(
-          'Paid from',
-          account?.name ?? 'Not set',
-          leading: account == null ? null : AppIcon(account.icon, size: 24),
-          quiet: account == null,
-        ),
-        if (!loan.closed && schedule.isNotEmpty)
-          DetailFact('Payments left', '${schedule.length}'),
-        if (!loan.closed && schedule.isNotEmpty)
-          DetailFact('Estimated end', loanDate(schedule.last.due)),
-      ]),
-      section('Balance', [
-        DetailFact('Remaining principal', money(loan.outstanding)),
-        if (t.tracked) ...[
-          DetailFact(
-            'Unpaid interest (est.)',
+            'Accrued interest (est.)',
             unpaid == null ? 'Unknown' : money(unpaid),
             quiet: unpaid == null,
           ),
           DetailFact(
-            'Total outstanding',
+            'Total outstanding (est.)',
             total == null ? 'Unknown' : money(total),
             emphasized: total != null,
             quiet: total == null,
             caption: total == null ? 'Interest not confirmed' : null,
           ),
-        ],
-      ]),
-      section('Cost', [
-        if (!loan.closed)
-          DetailFact(
-            'Future interest (est.)',
-            schedule.isEmpty ? 'Not projected' : money(loan.futureInterest),
-            quiet: schedule.isEmpty,
-          ),
-        DetailFact('Interest paid', money(loan.interestPaid)),
-        DetailFact('Fees and charges', money(loan.charges)),
+        ]),
+      section('Interest & fees', costFacts),
+      section('Loan terms', [
         DetailFact(
-          loan.closed ? 'Loan cost' : 'Loan cost (est.)',
-          !loan.closed && schedule.isEmpty
-              ? 'Not projected'
-              : money(loan.totalCost),
-          emphasized: loan.closed || schedule.isNotEmpty,
-          quiet: !loan.closed && schedule.isEmpty,
-          caption: 'Interest and fees only',
+          t.startDate == null ? 'First tracked due date' : 'Start date',
+          loanDate(start),
         ),
+        DetailFact(
+          'Annual interest rate',
+          !t.rateKnown
+              ? 'Unknown'
+              : loan.rate == 0
+              ? 'None'
+              : '$rate%',
+          quiet: !t.rateKnown,
+        ),
+        if (months > 0)
+          DetailFact(
+            'Original term',
+            months % 12 == 0
+                ? '${months ~/ 12} ${months == 12 ? 'year' : 'years'}'
+                : '$months months',
+            caption: originalEndDiffers
+                ? 'Original end: ${loanDate(t.maturityDate!)}'
+                : null,
+          ),
+        if (loan.closed && months == 0 && t.maturityDate != null)
+          DetailFact('Original end', loanDate(t.maturityDate!)),
+        if (loan.closed && t.mode.amortises)
+          DetailFact('Last monthly EMI', money(loan.emi)),
+        if (loan.closed)
+          DetailFact(
+            'Paid from',
+            widget.store.accountStore.byId(loan.accountId)?.name ?? 'Not set',
+          ),
+        if (t.tracked && t.openingBalance != t.principal)
+          DetailFact(
+            'Opening balance',
+            money(t.openingBalance),
+            caption: 'As of ${loanDate(trackedFrom)}',
+          )
+        else if (t.tracked && !sameDay(trackedFrom, start))
+          DetailFact('Tracked from', loanDate(trackedFrom)),
+        if (t.tracked && t.openingInterest != null && t.openingInterest! > 0)
+          DetailFact('Opening interest', money(t.openingInterest!)),
       ]),
-      const SizedBox(height: 22),
+      const SizedBox(height: 20),
     ];
   }
 
