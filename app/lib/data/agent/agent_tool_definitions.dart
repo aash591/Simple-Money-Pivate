@@ -24,6 +24,7 @@ extension _AgentToolDefinitions on AgentTools {
           'one level deep. debt_loan categories belong to debts and loans '
           'and can\'t be chosen for ordinary transactions.',
       inputSchema: AgentTools._schema({
+        'query': {'type': 'string', 'description': 'Filter by name or parent'},
         'type': {
           'type': 'string',
           'enum': ['expense', 'income', 'debt_loan'],
@@ -51,6 +52,11 @@ extension _AgentToolDefinitions on AgentTools {
             'enum': ['expense', 'income', 'transfer'],
           },
           'include_notes': {'type': 'boolean', 'default': false},
+          'ids_only': {
+            'type': 'boolean',
+            'default': false,
+            'description': 'Only ids and exact totals for a known filtered set; use next_offset to page.',
+          },
           'limit': {
             'type': 'integer',
             'minimum': 1,
@@ -171,6 +177,13 @@ extension _AgentToolDefinitions on AgentTools {
           'Suggestions made earlier and what the user decided. A pending one '
           'with an error failed to apply and says why.',
       inputSchema: AgentTools._schema({
+        'limit': {
+          'type': 'integer',
+          'minimum': 1,
+          'maximum': 100,
+          'default': 30,
+        },
+        'offset': {'type': 'integer', 'minimum': 0, 'default': 0},
         'status': {
           'type': 'string',
           'enum': ['pending', 'applied', 'rejected', 'undone'],
@@ -184,7 +197,7 @@ extension _AgentToolDefinitions on AgentTools {
       title: 'Suggest new categories',
       description:
           'Proposes categories for the user to approve. A subcategory names '
-          'a top-level parent of the same type. Changes nothing until '
+          'a top-level parent of the same type. To create a new path and assign saved transactions together, use suggest_category_assignment. Changes nothing until '
           'approved.',
       readOnly: false,
       inputSchema: AgentTools._items(
@@ -201,6 +214,43 @@ extension _AgentToolDefinitions on AgentTools {
         required: ['name', 'type'],
       ),
       handler: _suggestNewCategories,
+    ),
+    AgentTool(
+      name: 'suggest_category_assignment',
+      title: 'Create category and assign transactions',
+      description: 'One approval creates or reuses the parent/subcategory and assigns the selected saved transactions. Category only; nothing changes until approved.',
+      readOnly: false,
+      inputSchema: AgentTools._schema(
+        {
+          'type': {
+            'type': 'string',
+            'enum': ['expense', 'income'],
+          },
+          'parent_name': {'type': 'string', 'maxLength': 40},
+          'subcategory_name': {
+            'type': 'string',
+            'maxLength': 40,
+            'description': 'Optional; omit to assign to parent',
+          },
+          'parent_icon': {
+            'type': 'string',
+            'description': 'Optional key from list_icons',
+          },
+          'subcategory_icon': {
+            'type': 'string',
+            'description': 'Optional key from list_icons',
+          },
+          'transaction_ids': {
+            'type': 'array',
+            'items': {'type': 'integer'},
+            'minItems': 1,
+            'maxItems': 500,
+          },
+          'reason': AgentTools._reasonField,
+        },
+        required: ['type', 'parent_name', 'transaction_ids'],
+      ),
+      handler: _suggestCategoryAssignment,
     ),
     AgentTool(
       name: 'suggest_developer_feedback',

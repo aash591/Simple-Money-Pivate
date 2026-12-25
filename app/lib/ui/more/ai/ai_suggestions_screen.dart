@@ -1,4 +1,5 @@
 import 'ai_assistant_guide.dart';
+import 'category_assignment_preview.dart';
 import 'loan_suggestion_card.dart';
 import 'account_suggestion_card.dart';
 import 'portfolio_suggestion_card.dart';
@@ -515,6 +516,7 @@ class _AiSuggestionsScreenState extends State<AiSuggestionsScreen>
   /// An edit suggestion as two rows, the transaction before and after; null
   /// when its transaction is gone.
   Widget? _preview(AgentSuggestion s) {
+    if (s.isCategoryAssignment) return CategoryAssignmentPreview(suggestion: s);
     if (s.kind == AgentSuggestionKind.newLoan) {
       final pending = s.status == AgentSuggestionStatus.pending;
       return LoanSuggestionPreview(
@@ -1104,56 +1106,84 @@ class _SuggestionCard extends StatelessWidget {
           const SizedBox(height: 8),
           Padding(
             padding: inset,
-            child: Row(
-              children: [
-                // With no reason to sit beside, the app's mark leads the date.
-                if (logo != null && !(s.reason != null && !hideReason)) ...[
-                  logo,
-                  const SizedBox(width: 8),
-                ],
-                Expanded(
-                  child: Text(
-                    DateFormat('d MMM, HH:mm')
-                        .format(s.decidedAt ?? s.createdAt),
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: scheme.onSurfaceVariant,
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final meta = Row(
+                  children: [
+                    if (logo != null && !(s.reason != null && !hideReason)) ...[
+                      logo,
+                      const SizedBox(width: 8),
+                    ],
+                    Expanded(
+                      child: Text(
+                        DateFormat('d MMM, HH:mm')
+                            .format(s.decidedAt ?? s.createdAt),
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
                     ),
-                  ),
-                ),
-                if (bare && !pending) ...[
-                  _Status(s.status),
-                  const SizedBox(width: 10),
-                ],
-                if (pending) ...[
-                  CardAction(
-                    label: 'Reject',
-                    icon: Icons.close_rounded,
-                    color: scheme.onSurfaceVariant,
-                    onTap: onReject,
-                  ),
-                  const SizedBox(width: 8),
-                  CardAction(
-                    label: 'Approve',
-                    icon: Icons.check_rounded,
-                    color: scheme.primary,
-                    onTap: onApprove,
-                  ),
-                ] else if (s.canUndo)
-                  CardAction(
-                    label: 'Undo',
-                    icon: Icons.undo_rounded,
-                    color: scheme.primary,
-                    outlined: true,
-                    onTap: onUndo,
-                  )
-                else if (s.status != AgentSuggestionStatus.applied)
-                  CardAction(
-                    label: 'Apply',
-                    icon: Icons.check_rounded,
-                    color: scheme.primary,
-                    onTap: onApprove,
-                  ),
-              ],
+                    if (bare && !pending) _Status(s.status),
+                  ],
+                );
+                final actions = <Widget>[
+                  if (pending) ...[
+                    CardAction(
+                      label: 'Reject',
+                      icon: Icons.close_rounded,
+                      color: scheme.onSurfaceVariant,
+                      onTap: onReject,
+                    ),
+                    CardAction(
+                      label: 'Approve',
+                      icon: Icons.check_rounded,
+                      color: scheme.primary,
+                      onTap: onApprove,
+                    ),
+                  ] else if (s.canUndo)
+                    CardAction(
+                      label: 'Undo',
+                      icon: Icons.undo_rounded,
+                      color: scheme.primary,
+                      outlined: true,
+                      onTap: onUndo,
+                    )
+                  else if (s.status != AgentSuggestionStatus.applied)
+                    CardAction(
+                      label: 'Apply',
+                      icon: Icons.check_rounded,
+                      color: scheme.primary,
+                      onTap: onApprove,
+                    ),
+                ];
+                if (constraints.maxWidth < 310 ||
+                    MediaQuery.textScalerOf(context).scale(14) > 17) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      meta,
+                      if (actions.isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        Wrap(
+                          alignment: WrapAlignment.end,
+                          spacing: 8,
+                          runSpacing: 6,
+                          children: actions,
+                        ),
+                      ],
+                    ],
+                  );
+                }
+                return Row(
+                  children: [
+                    Expanded(child: meta),
+                    for (final action in actions) ...[
+                      const SizedBox(width: 8),
+                      action,
+                    ],
+                  ],
+                );
+              },
             ),
           ),
         ],

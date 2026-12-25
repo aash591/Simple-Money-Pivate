@@ -13,6 +13,9 @@ import 'package:simple_money/data/repositories/sms_review_repository.dart';
 import 'package:simple_money/data/repositories/sms_import_repository.dart';
 import 'package:simple_money/data/repositories/transaction_repository.dart';
 import 'package:simple_money/domain/account.dart';
+import 'package:simple_money/domain/category.dart';
+import 'package:simple_money/ui/more/ai/category_assignment_preview.dart';
+import 'package:simple_money/ui/components/app_back_button.dart';
 import 'package:simple_money/domain/transaction.dart';
 import 'package:simple_money/ui/more/ai/ai_suggestions_screen.dart';
 import 'package:simple_money/ui/theme/app_theme.dart';
@@ -622,6 +625,285 @@ void main() {
       ]);
     },
   );
+
+  group('Atomic category assignment', () {
+    Map<String, Object?> request(
+      List<int> ids, {
+      String parent = 'Work expenses',
+      String child = 'Broadband',
+    }) => {
+      'type': 'expense',
+      'parent_name': parent,
+      'subcategory_name': child,
+      'parent_icon': 'bank',
+      'subcategory_icon': 'wifi',
+      'transaction_ids': ids,
+    };
+    Future<List<Category>> categories() => CategoryRepository(db).load();
+    Future<int> balance() async => (await AccountRepository(
+      db,
+    ).load()).firstWhere((a) => a.id == hdfc).balanceMinor;
+
+    test('one approval creates both levels, moves exact rows, preserves balance, undo and reapply', () async {
+      final a = await expense(118100, 'Shopping', title: 'Demo broadband A');
+      final b = await expense(150000, 'Personal', title: 'Demo broadband B');
+      final unrelated = await expense(10000, 'Shopping', title: 'Unrelated');
+      final beforeBalance = await balance();
+      final beforeA = await row(a), beforeB = await row(b);
+      final reply = await call(
+        'suggest_category_assignment',
+        request([b, a, a]),
+      );
+      expect(reply['suggested'], 1);
+      expect(reply['transactions'], 2);
+      expect(reply['category'], 'Work expenses > Broadband');
+      expect(changes, 1);
+      expect(
+        (await categories()).any((c) => c.name == 'Work expenses'),
+        isFalse,
+      );
+      expect(await row(a), beforeA);
+      final repository = AgentSuggestionRepository(db);
+      final draft = (await repository.load()).single;
+      expect(draft.isCategoryAssignment, isTrue);
+      expect(await repository.apply(draft.id), isNull);
+      final all = await categories();
+      final parent = all.singleWhere((c) => c.name == 'Work expenses');
+      final child = all.singleWhere(
+        (c) => c.name == 'Broadband' && c.parentId == parent.id,
+      );
+      expect(await row(a), {...beforeA, 'category_id': child.id});
+      expect(await row(b), {...beforeB, 'category_id': child.id});
+      expect((await row(unrelated))['category_id'], category['Shopping']);
+      expect(await balance(), beforeBalance);
+      expect((await repository.load()).single.canUndo, isTrue);
+      expect(await repository.undo(draft.id), isNull);
+      expect(await row(a), beforeA);
+      expect(await row(b), beforeB);
+      expect(await balance(), beforeBalance);
+      expect((await categories()).any((c) => c.id == child.id), isTrue);
+      expect(await repository.apply(draft.id), isNull);
+      expect(
+        (await categories()).where((c) => c.name == 'Work expenses'),
+        hasLength(1),
+      );
+      expect(
+        (await categories()).where(
+          (c) => c.name == 'Broadband' && c.parentId == parent.id,
+        ),
+        hasLength(1),
+      );
+    });
+
+    test('reuses an existing parent, rejects mixed types and invalid ids and never partially applies stale proposals', () async {
+      final a = await expense(9000, 'Personal');
+      final b = await expense(8000, 'Personal');
+      final income = await TransactionRepository(db).addExpenseOrIncome(
+        type: TransactionType.income,
+        amountMinor: 1000,
+        accountId: hdfc,
+        categoryId: category['Salary']!,
+        date: DateTime(2026, 10, 12),
+      );
+      expect(
+        (await call(
+          'suggest_category_assignment',
+          request([a, income]),
+        ))['error'],
+        contains('not expense'),
+      );
+      expect(
+        (await call('suggest_category_assignment', request([a, 999])))['error'],
+        contains('999'),
+      );
+      final repo = AgentSuggestionRepository(db);
+      expect(await repo.load(), isEmpty);
+      expect(
+        (await call(
+          'suggest_category_assignment',
+          request([a, b], parent: 'Shopping', child: 'Demo devices'),
+        ))['suggested'],
+        1,
+      );
+      final suggestion = (await repo.load()).single;
+      expect(suggestion.payload['parentId'], category['Shopping']);
+      // A concurrent categorization after preview must invalidate the entire batch.
+      await db.customStatement(
+        'UPDATE transactions SET category_id = ? WHERE id = ?',
+        [category['Shopping'], b],
+      );
+      expect(await repo.apply(suggestion.id), contains('changed since review'));
+      expect((await row(a))['category_id'], category['Personal']);
+      expect(
+        (await categories()).any((c) => c.name == 'Demo devices'),
+        isFalse,
+      );
+    });
+
+    test('reuses categories created since the proposal and protects later edits on undo', () async {
+      final a = await expense(1000, 'Shopping');
+      final b = await expense(2000, 'Shopping');
+      final repo = AgentSuggestionRepository(db);
+      await call('suggest_category_assignment', request([a, b]));
+      final pending = (await repo.load()).single;
+      final catRepo = CategoryRepository(db);
+      await catRepo.save(name: 'Work expenses', type: CategoryType.expense);
+      final parent = (await categories()).singleWhere(
+        (c) => c.name == 'Work expenses',
+      );
+      await catRepo.save(
+        name: 'Broadband',
+        parentId: parent.id,
+        type: CategoryType.expense,
+      );
+      final child = (await categories()).singleWhere(
+        (c) => c.name == 'Broadband' && c.parentId == parent.id,
+      );
+      expect(await repo.apply(pending.id), isNull);
+      expect((await row(a))['category_id'], child.id);
+      expect((await row(b))['category_id'], child.id);
+      expect(
+        (await categories()).where((c) => c.name == 'Work expenses'),
+        hasLength(1),
+      );
+      await db.customStatement(
+        'UPDATE transactions SET category_id = ? WHERE id = ?',
+        [category['Shopping'], a],
+      );
+      expect(await repo.undo(pending.id), contains('recategorized later'));
+      expect((await row(b))['category_id'], child.id);
+    });
+
+    test('list suggestions pages without repeating all review cards', () async {
+      for (var i = 0; i < 3; i++) {
+        await call(
+          'suggest_category_assignment',
+          request([await expense(1000 + i, 'Shopping')], parent: 'Work $i'),
+        );
+      }
+      final a = await call('list_suggestions', {'limit': 1});
+      expect(a['next_offset'], 1);
+      expect(a['suggestions'], hasLength(1));
+      final b = await call('list_suggestions', {'limit': 2, 'offset': 1});
+      expect(b['suggestions'], hasLength(2));
+      expect(b.containsKey('next_offset'), isFalse);
+      expect(
+        (a['suggestions'] as List).single['id'],
+        isNot(isIn((b['suggestions'] as List).map((e) => e['id']))),
+      );
+    });
+
+    test('compact filtered search keeps exact totals and ids with pagination', () async {
+      for (var i = 0; i < 20; i++) {
+        await expense(99900, 'Personal', title: 'Demo broadband $i');
+      }
+      final args = {
+        'from': '2026-10-01',
+        'to': '2026-10-31',
+        'query': 'Demo broadband',
+        'type': 'expense',
+        'limit': 10,
+      };
+      final detailed = await call('search_transactions', args);
+      final compact = await call('search_transactions', {
+        ...args,
+        'ids_only': true,
+      });
+      expect(compact['total'], detailed['total']);
+      expect(compact['totals'], detailed['totals']);
+      expect(
+        compact['transaction_ids'],
+        (detailed['transactions'] as List).map((t) => t['id']).toList(),
+      );
+      expect(compact['next_offset'], 10);
+      expect(compact.containsKey('transactions'), isFalse);
+      final next = await call('search_transactions', {
+        ...args,
+        'ids_only': true,
+        'offset': 10,
+      });
+      final ids = [
+        ...(compact['transaction_ids'] as List),
+        ...(next['transaction_ids'] as List),
+      ];
+      expect(ids.toSet(), hasLength(20));
+      expect(
+        jsonEncode(compact).length,
+        lessThan(jsonEncode(detailed).length ~/ 3),
+      );
+      print(
+        'MCP_CONTEXT_BYTES compact=${utf8.encode(jsonEncode(compact)).length} detailed=${utf8.encode(jsonEncode(detailed)).length} instructions=${utf8.encode(AgentTools.instructions).length} definitions=${utf8.encode(jsonEncode(tools.definitions)).length}',
+      );
+      final filtered = await call('list_categories', {
+        'query': 'Shopping',
+        'type': 'expense',
+      });
+      expect(
+        (filtered['categories'] as List).every(
+          (c) => c['name'] == 'Shopping' || c['parent'] == 'Shopping',
+        ),
+        isTrue,
+      );
+    });
+
+    testWidgets(
+      'Shows one combined suggestion, list drilldown and one approval',
+      (tester) async {
+        final ids = <int>[];
+        for (var i = 0; i < 5; i++) {
+          ids.add(
+            await expense(100000 + i, 'Personal', title: 'Demo broadband $i'),
+          );
+        }
+        await call('suggest_category_assignment', request(ids));
+        tester.view
+          ..physicalSize = const Size(320, 740)
+          ..devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: appTheme(Brightness.dark),
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context)
+                  .copyWith(textScaler: const TextScaler.linear(1.3)),
+              child: child!,
+            ),
+            home: AiSuggestionsScreen(database: db),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byType(CategoryAssignmentPreview), findsOneWidget);
+        expect(find.text('Work expenses'), findsOneWidget);
+        expect(find.text('Broadband'), findsOneWidget);
+        expect(find.text('New'), findsNWidgets(2));
+        final all = find.text('View all 5 transactions');
+        await tester.ensureVisible(all);
+        await tester.pumpAndSettle();
+        await tester.tap(all);
+        await tester.pumpAndSettle();
+        expect(find.text('Transactions to categorize'), findsOneWidget);
+        expect(find.text('Demo broadband 4'), findsOneWidget);
+        await tester.tap(find.byType(AppBackButton).last);
+        await tester.pumpAndSettle();
+        final approve = find.text('Approve');
+        await tester.ensureVisible(approve);
+        await tester.pumpAndSettle();
+        await tester.tap(approve);
+        await tester.pumpAndSettle();
+        final result = (await AgentSuggestionRepository(db).load()).single;
+        expect(result.status, AgentSuggestionStatus.applied);
+        final cats = await CategoryRepository(db).load();
+        final parent = cats.singleWhere((c) => c.name == 'Work expenses');
+        final child = cats.singleWhere(
+          (c) => c.name == 'Broadband' && c.parentId == parent.id,
+        );
+        for (final id in ids) {
+          expect((await row(id))['category_id'], child.id);
+        }
+        expect(tester.takeException(), isNull);
+      },
+    );
+  });
 
   test('A new category is approved before the edits that use it', () async {
     final id = await expense(64900, 'Shopping');

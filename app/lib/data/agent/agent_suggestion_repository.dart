@@ -25,6 +25,7 @@ import '../repositories/statement_import_repository.dart';
 import '../repositories/transaction_repository.dart';
 import '../user_sms_rules.dart';
 import 'agent_accounts.dart';
+import 'agent_category_assignments.dart';
 import 'agent_loans.dart';
 import 'agent_portfolio.dart';
 import 'agent_sms_saver.dart';
@@ -108,9 +109,13 @@ class AgentSuggestion {
   /// (what it already imported stays), and a loan or debt entry taken back.
   /// A category may already be in use, and a reviewed SMS is already in the
   /// ledger.
+  bool get isCategoryAssignment =>
+      kind == AgentSuggestionKind.newCategory && payload['assignments'] is List;
+
   bool get canUndo =>
       status == AgentSuggestionStatus.applied &&
-      (kind == AgentSuggestionKind.transactionEdit ||
+      (isCategoryAssignment ||
+          kind == AgentSuggestionKind.transactionEdit ||
           kind == AgentSuggestionKind.parserRule ||
           kind == AgentSuggestionKind.statementLayout ||
           kind == AgentSuggestionKind.newLoan ||
@@ -1413,6 +1418,7 @@ class AgentSuggestionRepository {
   Future<List<AgentSuggestion>> load({
     Set<AgentSuggestionStatus>? statuses,
     int limit = 200,
+    int offset = 0,
   }) async {
     await _tidy();
     final names = (statuses ?? AgentSuggestionStatus.values.toSet())
@@ -1423,8 +1429,8 @@ class AgentSuggestionRepository {
           '''SELECT * FROM agent_suggestions WHERE status IN ($names)
           ORDER BY status != 'pending', kind != 'new_category',
             coalesce(decided_at, created_at) DESC, id
-          LIMIT ?''',
-          variables: [Variable(limit)],
+          LIMIT ? OFFSET ?''',
+          variables: [Variable(limit), Variable(offset)],
         )
         .get();
     return [
@@ -1501,7 +1507,15 @@ class AgentSuggestionRepository {
         final suggestion = await _pending(id);
         switch (suggestion.kind) {
           case AgentSuggestionKind.newCategory:
-            await _applyNewCategory(suggestion.payload);
+            if (suggestion.isCategoryAssignment) {
+              await _keepForUndo(
+                id,
+                await AgentCategoryAssignments(database)
+                    .apply(suggestion.payload),
+              );
+            } else {
+              await _applyNewCategory(suggestion.payload);
+            }
           case AgentSuggestionKind.smsCorrection:
             await _applySmsCorrection(suggestion.target, suggestion.payload);
           case AgentSuggestionKind.transactionEdit:
@@ -1790,7 +1804,7 @@ class AgentSuggestionRepository {
       await database.transaction(() async {
         final row = await database
             .customSelect(
-              "SELECT kind, target, before FROM agent_suggestions WHERE id = ? AND status = 'applied' AND kind IN ('transaction_edit', 'parser_rule', 'statement_layout', 'new_loan', 'debt_entry', 'transaction_add', 'recurring_payment', 'account', 'portfolio')",
+              "SELECT kind, target, before FROM agent_suggestions WHERE id = ? AND status = 'applied' AND kind IN ('transaction_edit', 'parser_rule', 'statement_layout', 'new_loan', 'debt_entry', 'transaction_add', 'recurring_payment', 'account', 'portfolio', 'new_category') AND before IS NOT NULL",
               variables: [Variable(id)],
             )
             .getSingleOrNull();
@@ -1804,7 +1818,11 @@ class AgentSuggestionRepository {
             'This is a loan payment now. Remove it from the loan’s screen.',
           );
         }
-        if (row.read<String>('kind') == 'portfolio') {
+        if (row.read<String>('kind') == 'new_category') {
+          if (before['assignmentCategoryId'] == null)
+            throw StateError("This category can't be undone.");
+          await AgentCategoryAssignments(database).undo(before);
+        } else if (row.read<String>('kind') == 'portfolio') {
           await AgentPortfolio(database)
               .undo(before['action'] as String, before);
         } else if (row.read<String>('kind') == 'account') {
@@ -2204,6 +2222,7 @@ class AgentSuggestionRepository {
     final waiting = pending.any((r) {
       final p = jsonDecode(r.read<String>('payload')) as Map;
       return p['type'] == type.storageValue &&
+          p['name'] is String &&
           (p['name'] as String).toLowerCase() == leaf.toLowerCase();
     });
     if (!waiting) {

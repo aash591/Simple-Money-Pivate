@@ -37,6 +37,7 @@ import '../repositories/sms_review_repository.dart';
 import '../statements/statement_table.dart';
 import '../statements/upi_statement.dart';
 import 'agent_accounts.dart';
+import 'agent_category_assignments.dart';
 import 'agent_loans.dart';
 import 'agent_portfolio.dart';
 import 'agent_sms_saver.dart';
@@ -159,77 +160,35 @@ class AgentTools {
 
   /// The server instructions MCP's `initialize` sends.
   static const instructions =
-      'SimpleMoney is the user\'s money manager, answered live by their phone. '
-      'Amounts are decimal strings with a currency code: never add or compare '
-      'amounts in different currencies as one number. Dates are YYYY-MM-DD in '
-      'the user\'s local time. Look up ids with list_accounts and '
-      'list_categories before suggesting changes. Suggestion tools change '
-      'nothing by themselves: tell the user to open SimpleMoney → More → AI '
-      'suggestions to approve them. To use a category that doesn\'t exist, '
-      'suggest it with suggest_new_categories first, then refer to it by name. '
-      'To sort "Personal" transactions: list_payees_to_categorize, then '
-      'categorize_payee per payee. When a balance or total looks wrong: '
-      'account_activity. Totals come exact from spending_summary (it groups '
-      'by payee too) and search_transactions: never add amounts up '
-      'yourself. To find money paid to or received from a phone number: '
-      'find_by_phone, and tell the user its accuracy (a UPI ID based on an '
-      'email or name doesn\'t show the number). '
-      'To teach the app a bank SMS it misses: list_missed_sms, then '
-      'label_sms with values copied exactly from one message. To teach it a '
-      'statement layout: list_statements_to_map, then map_statement with '
-      'column names. When the user shares a loan statement or sanction '
-      'letter: read it, then suggest_loan with what it says and every payment '
-      'from the start, with the statement date and principal outstanding; '
-      'never invent individual interest splits or undocumented fees. The app '
-      'reconciles any unsplit interest and labels estimates, and finds payments '
-      'in the ledger so nothing is recorded twice. Its reply lists other bank SMS that look like the '
-      'loan\'s repayments (saved, waiting for review or unparsed): ask the '
-      'user whether to mark them as repayments before suggesting again with '
-      'the ones they confirm. For an EMI funded by a friend or family member, '
-      'open the loan, choose Record EMI and turn off Count as my expense. '
-      'It records the payment in loan history, reduces the outstanding loan, '
-      'and changes no account balance, transaction, budget or spending report. '
-      'Keep it on when the user actually bears the cost. Loan-only entries may '
-      'also be imported statement payments; never assume who funded them. '
-      'Money lent to or borrowed from a person: '
-      'suggest_debt_entries. To add a new expense or income the user tells '
-      'you about or shows you: suggest_transactions. Things that repeat, '
-      'such as subscriptions, rent paid or received, premiums and SIPs: '
-      'list_recurring_payments, then suggest_recurring_payments; to find '
-      'them in the user\'s SMS and transactions, find_recurring_payments '
-      'first and ask which to track. '
-      'The Portfolio (stocks, ETFs, mutual funds, crypto, gold and other '
-      'metals, held at a broker or in hand): list_portfolio first. To find '
-      'a security\'s symbol: find_security. Then suggest_portfolio_changes '
-      '(add a holding, record a buy, sell or dividend, set a price, edit, '
-      'archive or delete). The broker or in-hand place itself is an '
-      'account: suggest_account_changes with place. Money moved from a '
-      'bank to a broker is a transfer: suggest_transactions with type '
-      'transfer. To fix saved transactions (a category, the account, the '
-      'amount or date, an expense or income that was really a transfer '
-      'between the user\'s accounts): suggest_transaction_edits, with '
-      'transaction_ids to change many at once. Duplicates and transfers '
-      'saved twice: find_duplicates, then suggest_transaction_edits (delete '
-      'a copy, or make one leg a transfer). Budgets: list_budgets. '
-      'To add, edit, rebalance, archive, merge or delete accounts: '
-      'list_accounts, then suggest_account_changes; when SMS scanning made '
-      'two accounts for one (a bank account and its debit card), merge them. '
-      'Work these out yourself rather than asking the user '
-      'which value or column is which: they approve the result in the app. '
-      'Each reply\'s next says what usually comes next; follow it, or take '
-      'your own route when you can see a better one. These are the simplest '
-      'paths, not the only ones: combine any tools, e.g. '
-      'suggest_transaction_edits for many transactions in one call, or write '
-      'a full SMS format with get_parser_rules, test_parser_rule and '
-      'suggest_parser_rule. '
-      'When the user needs something no tool here can do, the app may still '
-      'do it by hand. Say so, and ask whether they want you to check the '
-      'guides at https://simplemoney.aashglobal.in/guides for the steps '
-      '(reading them uses time and tokens, and you may have no web access: '
-      'never open them without a yes). If the tools should have covered it, '
-      'ask whether they want you to send feedback to the developer; if yes, '
-      'show them the text and call suggest_developer_feedback, which they '
-      'approve in the app before it is sent.';
+      'SimpleMoney answers from the user\'s phone. Amounts are decimal strings '
+      'with currency; never combine currencies. Dates are local YYYY-MM-DD. '
+      'Use exact totals from spending_summary, search_transactions and account_activity. '
+      'Use filters, short pages and summaries before requesting details; '
+      'search_transactions ids_only returns IDs for a precisely known set. '
+      'Use list_categories with query/type and list_accounts to look up IDs. '
+      'Suggestions do not change the ledger until approved in More > AI suggestions. '
+      'For creating a parent/subcategory and assigning saved entries together, '
+      'use suggest_category_assignment with transaction_ids in one call. Category only: suggest_new_categories. '
+      'For other bulk edits use suggest_transaction_edits with transaction_ids. '
+      'Personal payees: list_payees_to_categorize, categorize_payee. '
+      'Duplicates: find_duplicates, then suggest edits; transfers are not spending. '
+      'Phone-number matches: find_by_phone; explain that name/email UPI IDs may be missed. '
+      'SMS/statement rules: list_missed_sms then label_sms with exact message values; '
+      'list_statements_to_map then map_statement. For new rules get_parser_rules, '
+      'test_parser_rule, suggest_parser_rule. '
+      'Loan statements: suggest_loan with documented amounts, dates, principal outstanding '
+      'and payments from the start; never invent interest splits or fees. Confirm '
+      'related_sms with the user before linking. For an EMI funded by someone else, '
+      'Record EMI > Count as my expense off: loan history only, no account or '
+      'spending entry. Keep on for personal cost; loan-only imports do not prove who paid. '
+      'For debts use suggest_debt_entries; recurring payments use find_recurring_payments '
+      'then suggest_recurring_payments. Portfolio: list_portfolio, find_security, '
+      'suggest_portfolio_changes; transfers to brokers are transfers, not expenses. '
+      'Use list_accounts then suggest_account_changes for account edits or duplicate merges. '
+      'Budgets: list_budgets. For new transactions use suggest_transactions. '
+      'Use tool instructions and next hints; inspect results before proposing changes. '
+      'If a tool is missing, ask before reading https://simplemoney.aashglobal.in/guides '
+      'or drafting suggest_developer_feedback. Never send feedback without its approval.';
 
   static const _maxItems = 200;
 
@@ -334,10 +293,16 @@ class AgentTools {
   Future<Object?> _listCategories(Map<String, Object?> args) async {
     final type = _enum(args, 'type', const ['expense', 'income', 'debt_loan']);
     final categories = await CategoryRepository(database).load();
+    final query = _string(args, 'query')?.toLowerCase();
+    final byId = {for (final c in categories) c.id: c};
     return {
       'categories': [
         for (final c in categoriesInDisplayOrder(categories))
-          if (type == null || c.type.storageValue == type)
+          if ((type == null || c.type.storageValue == type) &&
+              (query == null ||
+                  c.name.toLowerCase().contains(query) ||
+                  (byId[c.parentId]?.name.toLowerCase().contains(query) ??
+                      false)))
             {
               'id': c.id,
               'name': c.name,
@@ -361,6 +326,9 @@ class AgentTools {
     final accountId = _int(args, 'account_id');
     final query = _string(args, 'query')?.toLowerCase();
     final notes = _bool(args, 'include_notes') ?? false;
+    final idsOnly = _bool(args, 'ids_only') ?? false;
+    if (idsOnly && notes)
+      throw const _BadInput('ids_only cannot include notes.');
     final limit = (_int(args, 'limit') ?? 50).clamp(1, 200);
     final offset = math.max(0, _int(args, 'offset') ?? 0);
     final where = <String>['t.date >= ?', 't.date < ?'];
@@ -403,6 +371,29 @@ class AgentTools {
       variables: variables,
     ).get();
     final total = sums.fold(0, (n, r) => n + r.read<int>('n'));
+    if (idsOnly) {
+      final rows = await database
+          .customSelect(
+            'SELECT t.id $joins WHERE ${where.join(' AND ')} ORDER BY t.date DESC, t.id DESC LIMIT ? OFFSET ?',
+            variables: [...variables, Variable(limit), Variable(offset)],
+          )
+          .get();
+      return {
+        'total': total,
+        'totals': [
+          for (final r in sums)
+            {
+              'type': r.read<String>('type'),
+              'total': _amount(r.read<int>('total'), r.read<int>('digits')),
+              'currency': r.read<String>('currency'),
+              'count': r.read<int>('n'),
+            },
+        ],
+        'transaction_ids': [for (final r in rows) r.read<int>('id')],
+        'offset': offset,
+        if (rows.length == limit) 'next_offset': offset + rows.length,
+      };
+    }
     final rows = await database
         .customSelect(
           '''SELECT t.*, a.name AS account_name, a.currency, a.digits,
@@ -899,9 +890,16 @@ class AgentTools {
           ]) ??
           'pending',
     );
+    final limit = (_int(args, 'limit') ?? 30).clamp(1, 100);
+    final offset = math.max(0, _int(args, 'offset') ?? 0);
+    final page = await suggestions.load(
+      statuses: {status},
+      limit: limit + 1,
+      offset: offset,
+    );
     return {
       'suggestions': [
-        for (final s in await suggestions.load(statuses: {status}, limit: 100))
+        for (final s in page.take(limit))
           {
             'id': s.id,
             'kind': s.kind.storageValue,
@@ -913,6 +911,8 @@ class AgentTools {
                 .format(s.createdAt),
           },
       ],
+      'offset': offset,
+      if (page.length > limit) 'next_offset': offset + limit,
     };
   }
 
@@ -931,6 +931,33 @@ class AgentTools {
       reason: _string(item, 'reason'),
     ),
   );
+
+  Future<Object?> _suggestCategoryAssignment(Map<String, Object?> args) async {
+    final ids = args['transaction_ids'];
+    if (ids is! List || ids.any((id) => id is! int)) {
+      throw const _BadInput('Give transaction_ids as an array of integers.');
+    }
+    final draft = await AgentCategoryAssignments(database).prepare(
+      type: CategoryTypeStorage.fromStorage(
+        _enum(args, 'type', const ['expense', 'income']) ??
+            (throw const _BadInput('Give type: expense or income.')),
+      ),
+      parentName: _requiredString(args, 'parent_name'),
+      subcategoryName: _string(args, 'subcategory_name'),
+      parentIcon: _string(args, 'parent_icon'),
+      subcategoryIcon: _string(args, 'subcategory_icon'),
+      transactionIds: ids.cast<int>(),
+      reason: _string(args, 'reason'),
+    );
+    await suggestions.add([draft]);
+    onSuggestionsChanged?.call();
+    return {
+      'suggested': 1,
+      'category': draft.detail.first,
+      'transactions': (draft.payload['assignments'] as List).length,
+      'next': 'One approval in More > AI suggestions. Nothing changed yet.',
+    };
+  }
 
   Future<Object?> _suggestDeveloperFeedback(Map<String, Object?> args) =>
       _suggest(
