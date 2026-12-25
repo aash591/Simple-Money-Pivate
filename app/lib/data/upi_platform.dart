@@ -122,7 +122,17 @@ class UpiPlatform {
     if (!app.canShareQr) {
       throw StateError('QR image sharing is unavailable in this app.');
     }
-    final png = await generateUpiQrPng(payload);
+    await _sendQr(app, await generateUpiQrPng(payload));
+  }
+
+  Future<void> shareQrBytes(UpiApp app, {required Uint8List payload}) async {
+    if (!app.canShareQr) {
+      throw StateError('QR image sharing is unavailable in this app.');
+    }
+    await _sendQr(app, await generateUpiQrBytesPng(payload));
+  }
+
+  Future<void> _sendQr(UpiApp app, Uint8List png) async {
     await channel.invokeMethod<void>('shareQr', {
       'package': app.packageName,
       'png': png,

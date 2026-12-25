@@ -32,19 +32,21 @@ class UpiRepository {
   Future<({int? categoryId, int? accountId, String? title})> remembered(
     UpiRecipient recipient,
   ) async {
-    final row = await database
-        .customSelect(
-          "SELECT category_id, account_id, title FROM transactions WHERE type = 'expense' AND (lower(note) = lower(?) OR lower(substr(note, 1, instr(note, char(10)) - 1)) = lower(?)) ORDER BY created_at DESC, id DESC LIMIT 1",
-          variables: [
-            Variable(
-              'UPI \u2022 ${recipient.address} \u2022 Payment confirmed by you',
-            ),
-            Variable(
-              'UPI \u2022 ${recipient.address} \u2022 Payment confirmed by you',
-            ),
-          ],
-        )
-        .getSingleOrNull();
+    final row = !recipient.hasKnownAddress
+        ? null
+        : await database
+              .customSelect(
+                "SELECT category_id, account_id, title FROM transactions WHERE type = 'expense' AND (lower(note) = lower(?) OR lower(substr(note, 1, instr(note, char(10)) - 1)) = lower(?)) ORDER BY created_at DESC, id DESC LIMIT 1",
+                variables: [
+                  Variable(
+                    'UPI \u2022 ${recipient.address} \u2022 Payment confirmed by you',
+                  ),
+                  Variable(
+                    'UPI \u2022 ${recipient.address} \u2022 Payment confirmed by you',
+                  ),
+                ],
+              )
+              .getSingleOrNull();
     var accountId = row?.readNullable<int>('account_id');
     if (accountId == null) {
       // A first payment to this address starts from the account last used

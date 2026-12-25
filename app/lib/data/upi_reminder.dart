@@ -49,15 +49,17 @@ Future<List<Category>> upiCategorySuggestions(
   final remembered = await UpiRepository(db).remembered(recipient);
   add(expense.where((c) => c.id == remembered.categoryId).firstOrNull);
   try {
-    final categorizer = await loadBundledCategorizer();
-    add(
-      categorizer.category(
-        recipient.hasMeaningfulName ? recipient.name : '',
-        expense,
-        credit: false,
-        detail: recipient.isLegacyPhone ? null : recipient.address,
-      ),
-    );
+    if (!recipient.isOpaqueQr) {
+      final categorizer = await loadBundledCategorizer();
+      add(
+        categorizer.category(
+          recipient.hasMeaningfulName ? recipient.name : '',
+          expense,
+          credit: false,
+          detail: recipient.isLegacyPhone ? null : recipient.address,
+        ),
+      );
+    }
   } catch (_) {}
   final frequent = await RealtimeSmsRepository(db)
       .frequentCategories(credit: false);
@@ -76,7 +78,9 @@ String _amountText(PendingUpiPayment payment) => payment.amountText.isEmpty
 Future<void> showUpiReminder(AppDatabase db, PendingUpiPayment payment) async {
   final accounts = await AccountRepository(db).load();
   final categories = await CategoryRepository(db).load();
-  final canSave = upiPaymentAccount(payment, accounts) != null;
+  final canSave =
+      upiAmountMinor(payment.amountText) != null &&
+      upiPaymentAccount(payment, accounts) != null;
   final suggestions = canSave
       ? await upiCategorySuggestions(db, payment, categories)
       : const <Category>[];
@@ -135,7 +139,9 @@ Future<void> processBackgroundUpiPayment() async {
           .where((c) => c.id == data['category'])
           .firstOrNull;
       final account = upiPaymentAccount(payment, accounts);
-      if (category != null && account != null) {
+      if (category != null &&
+          account != null &&
+          upiAmountMinor(payment.amountText) != null) {
         await repository.confirm(
           id,
           details: payment.copyWith(

@@ -78,6 +78,13 @@ class FakeUpiPlatform extends UpiPlatform {
   int launches = 0;
   String? launchedUri;
   int directOpens = 0;
+  Uint8List? launchedBytes;
+  @override
+  Future<void> shareQrBytes(UpiApp app, {required Uint8List payload}) async {
+    launches++;
+    launchedBytes = Uint8List.fromList(payload);
+  }
+
   @override
   Future<void> openApp(UpiApp app) async {
     directOpens++;
@@ -384,7 +391,11 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(platform.launches, 0);
+    expect(platform.launches, 1);
+    expect(platform.launchedUri, 'upi://pay?pa=alex@bank&pn=Alex&cu=INR');
+    expect((await UpiRepository(db).load()).single.amountText, '');
+    await tester.tap(find.text('Yes'));
+    await tester.pumpAndSettle();
     expect(find.byType(NumberKeypad), findsOneWidget);
     for (final digit in ['2', '5']) {
       await tester.tap(
@@ -398,9 +409,10 @@ void main() {
     await tester.tap(find.text('Continue'));
     await tester.pumpAndSettle();
     expect(platform.launches, 1);
-    expect(Uri.parse(platform.launchedUri!).queryParameters['am'], '25');
-    await tester.tap(find.text('Yes'));
-    await tester.pumpAndSettle();
+    expect(
+      Uri.parse(platform.launchedUri!).queryParameters.containsKey('am'),
+      isFalse,
+    );
     await tester.tap(find.text('Category'));
     await tester.pumpAndSettle();
     final category = categories.categories.firstWhere(
@@ -530,6 +542,8 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      await tester.tap(find.text('Yes'));
+      await tester.pumpAndSettle();
       for (final digit in ['1', '0']) {
         await tester.tap(
           find.descendant(
@@ -540,8 +554,6 @@ void main() {
         await tester.pump();
       }
       await tester.tap(find.text('Continue'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Yes'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Next'));
       await tester.pumpAndSettle();
@@ -592,6 +604,8 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      await tester.tap(find.text('Yes'));
+      await tester.pumpAndSettle();
       for (final digit in ['1', '5']) {
         await tester.tap(
           find.descendant(
@@ -602,8 +616,6 @@ void main() {
         await tester.pump();
       }
       await tester.tap(find.text('Continue'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Yes'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Category'));
       await tester.pumpAndSettle();
@@ -797,6 +809,100 @@ void main() {
       expect(await UpiRepository(db).load(), isEmpty);
       expect(transactions.transactions, isEmpty);
       expect(accounts.accounts.single.balanceMinor, 10000);
+    },
+  );
+
+  testUpiWidgets(
+    'arbitrary QR hands off unchanged, without making an expense',
+    (tester) async {
+      await pump(tester);
+      const text = '  https://example.invalid/cinema?ticket=A%2fb&x=1  ';
+      tester.widget<MobileScanner>(find.byType(MobileScanner)).onDetect!(
+        const BarcodeCapture(
+          barcodes: [Barcode(rawValue: text, format: BarcodeFormat.qrCode)],
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(platform.launchedUri, text);
+      expect(platform.launches, 1);
+      expect(find.text('Is the payment completed?'), findsOneWidget);
+      expect((await UpiRepository(db).load()).single.recipient.rawQr, text);
+      expect((await UpiRepository(db).load()).single.amountText, '');
+      expect(transactions.transactions, isEmpty);
+      expect(accounts.accounts.single.balanceMinor, 10000);
+    },
+  );
+
+  testUpiWidgets(
+    'non-UTF8 scanner bytes hand off and restore without a fake UPI ID',
+    (tester) async {
+      await pump(tester);
+      final bytes = Uint8List.fromList([0, 255, 128, 16, 254]);
+      tester.widget<MobileScanner>(find.byType(MobileScanner)).onDetect!(
+        BarcodeCapture(
+          barcodes: [
+            Barcode(
+              rawDecodedBytes: DecodedBarcodeBytes(bytes: bytes),
+              format: BarcodeFormat.qrCode,
+            ),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(platform.launchedBytes, bytes);
+      expect(platform.launches, 1);
+      final draft = (await UpiRepository(db).load()).single;
+      expect(draft.recipient.qrBytes, bytes);
+      expect(draft.recipient.isOpaqueQr, isTrue);
+      expect(draft.amountText, '');
+      expect(transactions.transactions, isEmpty);
+      expect(accounts.accounts.single.balanceMinor, 10000);
+    },
+  );
+
+  testUpiWidgets(
+    'different recorded amount requires confirmation and never changes QR',
+    (tester) async {
+      await pump(tester);
+      const payload = 'upi://pay?pa=demo@bank&am=500&sign=demo%2Bsignature';
+      tester.widget<MobileScanner>(find.byType(MobileScanner)).onDetect!(
+        const BarcodeCapture(
+          barcodes: [Barcode(rawValue: payload, format: BarcodeFormat.qrCode)],
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(platform.launchedUri, payload);
+      Future<void> edit() async {
+        await tester.tap(find.text('₹500'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('AC'));
+        await tester.pump();
+        for (final d in ['4', '5', '0']) {
+          await tester.tap(
+            find.descendant(
+              of: find.byType(NumberKeypad),
+              matching: find.text(d),
+            ),
+          );
+          await tester.pump();
+        }
+        await tester.tap(find.text('Continue'));
+        await tester.pumpAndSettle();
+        expect(find.text('Amount differs from QR'), findsOneWidget);
+      }
+
+      await edit();
+      await tester.tap(find.text('Keep current amount'));
+      await tester.pumpAndSettle();
+      expect((await UpiRepository(db).load()).single.amountText, '500');
+      await edit();
+      await tester.tap(find.text('Use actual amount'));
+      await tester.pumpAndSettle();
+      final draft = (await UpiRepository(db).load()).single;
+      expect(draft.amountText, '450');
+      expect(draft.recipient.rawQr, payload);
+      expect(platform.launches, 1);
+      expect(transactions.transactions, isEmpty);
     },
   );
 

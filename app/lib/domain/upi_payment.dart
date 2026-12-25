@@ -1,15 +1,24 @@
-/// A validated UPI QR payload. Old phone drafts remain readable for review only.
+import 'dart:convert';
+import 'dart:typed_data';
+
+/// Original scanned QR with optional recognized UPI metadata. Old phone drafts remain readable for review only.
 class UpiRecipient {
   const UpiRecipient._({
     this.uri,
     this.phone,
     this.rawQr,
+    this.qrBytes,
+    this.scanned = false,
     this.emvAddress,
     this.emvAmount,
     required this.name,
   });
   final Uri? uri;
   final String? rawQr;
+  final Uint8List? qrBytes;
+  final bool scanned;
+  bool get isOpaqueQr => uri == null && emvAddress == null && phone == null;
+  bool get hasKnownAddress => !isOpaqueQr;
 
   /// Set for bank/merchant EMVCo QR codes (`000201…`), which are not
   /// `upi://` links. Their CRC covers the amount, so they pass through as is.
@@ -20,13 +29,17 @@ class UpiRecipient {
   final String? phone;
   final String name;
   bool get isLegacyPhone => phone != null;
-  String get address => phone ?? emvAddress ?? uri!.queryParameters['pa']!;
+  String get address =>
+      phone ?? emvAddress ?? uri?.queryParameters['pa'] ?? 'Unknown recipient';
   String get amount => emvAmount ?? uri?.queryParameters['am'] ?? '';
   bool get amountLocked =>
       isEmv || (uri?.queryParameters.containsKey('sign') ?? false);
 
   /// Reads an EMVCo merchant QR; null when [input] is not one.
-  static UpiRecipient? _parseEmv(String input) {
+  static UpiRecipient? _parseEmv(
+    String input, {
+    bool allowMissingAmount = false,
+  }) {
     final text = input.trim();
     if (!text.startsWith('000201')) return null;
     final fields = _tlv(text);
@@ -36,7 +49,8 @@ class UpiRecipient {
     final crc = fields['63'];
     if (crc == null ||
         crc.toUpperCase() !=
-            _crc16(text.substring(0, text.length - 4)).toRadixString(16)
+            _crc16(text.substring(0, text.length - 4))
+                .toRadixString(16)
                 .toUpperCase()
                 .padLeft(4, '0')) {
       throw const FormatException('This QR code looks damaged. Scan it again.');
@@ -62,7 +76,8 @@ class UpiRecipient {
       throw const FormatException('Only INR payments are supported.');
     }
     final amount = fields['54'];
-    if (amount == null || upiAmountMinor(amount) == null) {
+    if ((amount == null && !allowMissingAmount) ||
+        (amount != null && upiAmountMinor(amount) == null)) {
       throw const FormatException(
         'Scan this QR directly in your UPI app; it has no amount.',
       );
@@ -83,7 +98,10 @@ class UpiRecipient {
       if (i + 4 > s.length) return null;
       final len = int.tryParse(s.substring(i + 2, i + 4));
       if (len == null || i + 4 + len > s.length) return null;
-      out.putIfAbsent(s.substring(i, i + 2), () => s.substring(i + 4, i + 4 + len));
+      out.putIfAbsent(
+        s.substring(i, i + 2),
+        () => s.substring(i + 4, i + 4 + len),
+      );
       i += 4 + len;
     }
     return out;
@@ -106,7 +124,8 @@ class UpiRecipient {
   /// an actual person or shop ("Ashique M", "Dhanya Store"), not the bare
   /// address and not a payment app's generic stand-in for a name it never
   /// learned ("PhonePe Merchant", "BharatPe Merchant", "Paytm").
-  bool get hasMeaningfulName => name != address && !_isGenericLabel(name);
+  bool get hasMeaningfulName =>
+      !isOpaqueQr && name != address && !_isGenericLabel(name);
 
   /// Common UPI apps' own name, alone or paired with "Merchant" — filled in
   /// by the app itself, not the merchant, so it names nothing worth a title.
@@ -136,8 +155,8 @@ class UpiRecipient {
     return _genericBrands.contains(normalized);
   }
 
-  factory UpiRecipient.parse(String input) {
-    final emv = _parseEmv(input);
+  factory UpiRecipient.parse(String input, {bool allowMissingAmount = false}) {
+    final emv = _parseEmv(input, allowMissingAmount: allowMissingAmount);
     if (emv != null) return emv;
     final uri = Uri.tryParse(input.trim());
     if (uri == null ||
@@ -165,7 +184,7 @@ class UpiRecipient {
     if (p.containsKey('am') && upiAmountMinor(p['am']!) == null) {
       throw const FormatException('This QR contains an invalid amount.');
     }
-    if (p.containsKey('sign') && !p.containsKey('am')) {
+    if (p.containsKey('sign') && !p.containsKey('am') && !allowMissingAmount) {
       throw const FormatException(
         'Scan this signed QR directly in your UPI app; it has no amount.',
       );
@@ -175,6 +194,63 @@ class UpiRecipient {
       rawQr: input.trim(),
       name: (p['pn']?.trim().isNotEmpty ?? false) ? p['pn']!.trim() : p['pa']!,
     );
+  }
+
+  /// The original scanner data is the source of truth; payment parsing is
+  /// optional metadata only. Never change a signed code, guessed URI or
+  /// non-payment QR to fit a payment format.
+  factory UpiRecipient.fromScan({String? text, Uint8List? bytes}) {
+    final original = bytes == null || bytes.isEmpty
+        ? null
+        : Uint8List.fromList(bytes);
+    String? decoded = text;
+    if (original != null) {
+      try {
+        decoded = utf8.decode(original);
+        // Dart can strip a leading BOM. If conversion is not byte-exact,
+        // keep the raw bytes and avoid inferring payment metadata.
+        final encoded = utf8.encode(decoded);
+        if (encoded.length != original.length ||
+            List.generate(
+              encoded.length,
+              (i) => encoded[i] == original[i],
+            ).contains(false)) {
+          return UpiRecipient._(
+            rawQr: decoded,
+            qrBytes: original,
+            scanned: true,
+            name: 'Scanned QR',
+          );
+        }
+      } on FormatException {
+        // The decoded bytes are authoritative even when they are not UTF-8.
+        // Keep the display text only if useful; do not infer payment fields.
+        return UpiRecipient._(
+          rawQr: text,
+          qrBytes: original,
+          scanned: true,
+          name: 'Scanned QR',
+        );
+      }
+    }
+    if (decoded == null || decoded.isEmpty) {
+      throw const FormatException(
+        'Could not read this QR code. Scan it again.',
+      );
+    }
+    try {
+      final parsed = UpiRecipient.parse(decoded, allowMissingAmount: true);
+      return UpiRecipient._(
+        uri: parsed.uri,
+        rawQr: decoded,
+        emvAddress: parsed.emvAddress,
+        emvAmount: parsed.emvAmount,
+        name: parsed.name,
+        scanned: true,
+      );
+    } on FormatException {
+      return UpiRecipient._(rawQr: decoded, scanned: true, name: 'Scanned QR');
+    }
   }
 
   factory UpiRecipient._fromLegacyPhone(String input, {String? name}) {
@@ -307,6 +383,8 @@ class PendingUpiPayment {
     'isTransfer': isTransfer,
     'toAccountId': toAccountId,
     'uri': recipient.rawQr,
+    if (recipient.scanned) 'scanned': true,
+    if (recipient.qrBytes != null) 'qrBytes': base64Encode(recipient.qrBytes!),
     'phone': recipient.phone,
     'name': recipient.name,
     'amount': amountText,
@@ -326,6 +404,13 @@ class PendingUpiPayment {
             ? UpiRecipient._fromLegacyPhone(
                 json['phone'] as String,
                 name: json['name'] as String,
+              )
+            : json['scanned'] == true
+            ? UpiRecipient.fromScan(
+                text: json['uri'] as String?,
+                bytes: json['qrBytes'] == null
+                    ? null
+                    : base64Decode(json['qrBytes'] as String),
               )
             : UpiRecipient.parse(json['uri'] as String),
         amountText: json['amount'] as String,

@@ -67,17 +67,76 @@ void main() {
     },
   );
 
-  test('invalid QR data cannot be shared as a payment image', () async {
-    await expectLater(
-      generateUpiQrPng('https://example.com'),
-      throwsFormatException,
+  test(
+    'non-payment data is preserved, unsupported apps still reject images',
+    () async {
+      expect((await generateUpiQrPng('https://example.invalid')).take(8), [
+        137,
+        80,
+        78,
+        71,
+        13,
+        10,
+        26,
+        10,
+      ]);
+      await expectLater(
+        UpiPlatform().shareQr(
+          const UpiApp('other.app', 'Other', null),
+          payload: 'upi://pay?pa=test@bank&am=25',
+        ),
+        throwsStateError,
+      );
+    },
+  );
+  test('signed static scans preserve data and expose optional payee information', () async {
+    const text =
+        'upi://pay?pa=demo@bank&pn=Demo%20Store&mc=1234&cu=INR&sign=abc%2B%3D';
+    final r = UpiRecipient.fromScan(text: text);
+    expect(r.rawQr, text);
+    expect(r.address, 'demo@bank');
+    expect(r.amount, '');
+    expect(r.amountLocked, isTrue);
+    final draft = PendingUpiPayment(
+      id: 'demo',
+      recipient: r,
+      amountText: '',
+      categoryId: null,
+      accountId: null,
+      date: DateTime(2026),
     );
-    await expectLater(
-      UpiPlatform().shareQr(
-        const UpiApp('other.app', 'Other', null),
-        payload: 'upi://pay?pa=test@bank&am=25',
-      ),
-      throwsStateError,
+    expect(PendingUpiPayment.fromJson(draft.toJson()).recipient.rawQr, text);
+  });
+
+  test('UTF8 BOM and binary payloads roundtrip without losing bytes', () async {
+    final bytes = Uint8List.fromList([0xef, 0xbb, 0xbf, 0x41]);
+    final recipient = UpiRecipient.fromScan(bytes: bytes);
+    final original =
+        recipient.qrBytes ?? Uint8List.fromList(recipient.rawQr!.codeUnits);
+    expect(original, bytes);
+    final draft = PendingUpiPayment(
+      id: 'demo',
+      recipient: recipient,
+      amountText: '',
+      categoryId: null,
+      accountId: null,
+      date: DateTime(2026),
     );
+    final restored = PendingUpiPayment.fromJson(draft.toJson()).recipient;
+    expect(
+      restored.qrBytes ?? Uint8List.fromList(restored.rawQr!.codeUnits),
+      bytes,
+    );
+    final dense = Uint8List.fromList(List.generate(2800, (i) => i % 256));
+    expect((await generateUpiQrBytesPng(dense)).take(8), [
+      137,
+      80,
+      78,
+      71,
+      13,
+      10,
+      26,
+      10,
+    ]);
   });
 }

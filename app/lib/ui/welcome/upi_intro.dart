@@ -38,10 +38,10 @@ class UpiIntroContent extends StatelessWidget {
           title: 'How it works',
           points: [
             'Scan the shop’s QR code',
-            'Google Pay opens with the amount filled in (up to ₹2,000)',
+            'Google Pay opens with the original QR code (up to ₹2,000)',
             'Simple Money remembers the payment',
             'A notification asks if it was paid',
-            'Tap a category to save it',
+            'Enter the actual amount if needed, then save it',
           ],
         ),
         const SizedBox(height: 14),

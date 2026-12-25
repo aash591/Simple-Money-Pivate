@@ -299,7 +299,8 @@ class _UpiPaymentFlowState extends State<UpiPaymentFlow> {
     _directScan = false;
     _categoryId = null;
     _accountId = null;
-    _go(upiAmountMinor(_amount) == null ? _Step.amount : _Step.apps);
+    // Amounts in a scanned QR cannot be rewritten. If absent, record the actual amount after payment.
+    _go(_Step.apps);
     setState(() => _busy = true);
     try {
       final remembered = await _repository.remembered(recipient);
@@ -319,12 +320,7 @@ class _UpiPaymentFlowState extends State<UpiPaymentFlow> {
       if (_accountId == null && accounts.length == 1) {
         _accountId = accounts.single.id;
       }
-      if (upiAmountMinor(_amount) == null) {
-        setState(() => _busy = false);
-        _go(_Step.amount, forward: true);
-      } else {
-        await _loadApps();
-      }
+      await _loadApps();
     } catch (_) {
       if (mounted) {
         setState(() {
@@ -428,11 +424,9 @@ class _UpiPaymentFlowState extends State<UpiPaymentFlow> {
     try {
       final recipient = _recipient!;
       final isNewPayment = _draft == null;
-      final uri = _directScan
-          ? null
-          : (_amount.isEmpty
-                ? recipient.rawQr!
-                : recipient.paymentUri(_amount));
+      // Never construct a new UPI link, trim the text, or inject an amount.
+      // Regenerate exactly what the scanner decoded; Google Pay decides what
+      // the QR means. Enter the actual paid amount during review if absent.
       final payment = PendingUpiPayment(
         id: _draft?.id ?? _newId(),
         recipient: recipient,
@@ -454,7 +448,12 @@ class _UpiPaymentFlowState extends State<UpiPaymentFlow> {
       if (_directScan) {
         await _platform.openApp(app);
       } else {
-        await _platform.shareQr(app, payload: uri!);
+        final bytes = recipient.qrBytes;
+        if (bytes != null) {
+          await _platform.shareQrBytes(app, payload: bytes);
+        } else {
+          await _platform.shareQr(app, payload: recipient.rawQr!);
+        }
       }
     } catch (_) {
       if (mounted) {
@@ -610,6 +609,7 @@ class _UpiPaymentFlowState extends State<UpiPaymentFlow> {
   /// doesn't wait for the rules to load, and a category chosen by then stays.
   Future<void> _suggestCategory(UpiRecipient recipient) async {
     try {
+      if (recipient.isOpaqueQr) return;
       final categorizer = await loadBundledCategorizer();
       final category = categorizer.category(
         recipient.hasMeaningfulName ? recipient.name : '',
@@ -895,6 +895,25 @@ class _UpiPaymentFlowState extends State<UpiPaymentFlow> {
       ),
     );
     if (!mounted || edited == null) return;
+    final encoded = upiAmountMinor(_recipient?.amount ?? '');
+    final actual = upiAmountMinor(edited);
+    if (encoded != null &&
+        actual != null &&
+        encoded != actual &&
+        actual != upiAmountMinor(_amount)) {
+      String money(int value) =>
+          formatAccountMoney(value, currency: 'INR', digits: 2);
+      final confirmed = await showConfirmationAlert(
+        context,
+        title: 'Amount differs from QR',
+        message:
+            'The original QR specifies ${money(encoded)}. You entered ${money(actual)}. This changes only the saved record, not the QR or payment. Use the amount Google Pay or your bank actually charged.',
+        confirmLabel: 'Use actual amount',
+        cancelLabel: 'Keep current amount',
+        destructive: false,
+      );
+      if (!mounted || !confirmed) return;
+    }
     setState(() {
       _amount = edited;
       _busy = true;
@@ -1440,10 +1459,11 @@ class _UpiPaymentFlowState extends State<UpiPaymentFlow> {
       _directScan ? 'Scan in your UPI app' : 'Opening Google Pay',
       [
         _recipientCard(),
-        MoneyAmountText(
-          '₹$_amount',
-          style: Theme.of(context).textTheme.headlineMedium,
-        ),
+        if (upiAmountMinor(_amount) != null)
+          MoneyAmountText(
+            '₹$_amount',
+            style: Theme.of(context).textTheme.headlineMedium,
+          ),
         const Text('Pay in Google Pay, then come back to save it.'),
         if (_directScan)
           const Padding(
@@ -1456,7 +1476,7 @@ class _UpiPaymentFlowState extends State<UpiPaymentFlow> {
           const Padding(
             padding: EdgeInsets.symmetric(vertical: 12),
             child: Text(
-              'Sending the QR to Google Pay. Check the name and amount there, then come back.',
+              'Sending the original QR to Google Pay. Check the recipient and amount there, then come back.',
             ),
           ),
         if (!_directScan && (upiAmountMinor(_amount) ?? 0) > 200000)
@@ -1712,7 +1732,9 @@ class _UpiPaymentFlowState extends State<UpiPaymentFlow> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(_recipient!.name, style: Theme.of(context).textTheme.titleLarge),
-        if (_recipient!.name != _recipient!.address) Text(_recipient!.address),
+        if (_recipient!.hasKnownAddress &&
+            _recipient!.name != _recipient!.address)
+          Text(_recipient!.address),
         if (!_recipient!.isLegacyPhone)
           const Text('Verify the recipient name in your UPI app.'),
       ],
@@ -1888,7 +1910,9 @@ class _ScanPageState extends State<_ScanPage> {
   String? _error;
   bool _detected = false;
   final _scannerKey = GlobalKey();
-  final _controller = MobileScannerController();
+  final _controller = MobileScannerController(
+    formats: const [BarcodeFormat.qrCode],
+  );
 
   /// Camera zoom from 0 (none) to 1 (maximum), driven by pinching.
   double _zoom = 0, _zoomAtStart = 0;
@@ -1914,10 +1938,17 @@ class _ScanPageState extends State<_ScanPage> {
   void _scan(BarcodeCapture capture) {
     if (_detected || !widget.isActive()) return;
     for (final barcode in capture.barcodes) {
+      if (barcode.format != BarcodeFormat.qrCode) continue;
+      final bytes = switch (barcode.rawDecodedBytes) {
+        DecodedBarcodeBytes(:final bytes) => bytes,
+        DecodedVisionBarcodeBytes(:final bytes) => bytes,
+        _ => null,
+      };
       final text = barcode.rawValue;
-      if (text == null) continue;
+      if ((text == null || text.isEmpty) && (bytes == null || bytes.isEmpty))
+        continue;
       try {
-        final recipient = UpiRecipient.parse(text);
+        final recipient = UpiRecipient.fromScan(text: text, bytes: bytes);
         _detected = true;
         widget.onRecipient(recipient);
         return;

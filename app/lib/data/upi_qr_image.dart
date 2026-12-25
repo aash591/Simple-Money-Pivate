@@ -3,18 +3,34 @@ import 'dart:ui' as ui;
 
 import 'package:qr/qr.dart';
 
-import '../domain/upi_payment.dart';
+/// Regenerate the original scan without validating or rewriting payment fields.
+/// No surrounding photo or ledger content is included.
+Future<Uint8List> generateUpiQrPng(String payload) =>
+    _generateQrPng(QrPayload.fromString(payload));
 
-/// Crisp black-on-white PNG with a four-module quiet zone. The QR contains
-/// only validated payment data, never a screenshot of the app or ledger.
-Future<Uint8List> generateUpiQrPng(String payload) async {
-  UpiRecipient.parse(payload);
-  final code = QrImage(
-    QrCode(
-      payload: QrPayload.fromString(payload),
+/// Preserve non-text QR bytes rather than decoding/re-encoding lossily.
+Future<Uint8List> generateUpiQrBytesPng(Uint8List payload) =>
+    _generateQrPng(QrPayload.fromTypedData(payload));
+
+Future<Uint8List> _generateQrPng(QrPayload payload) async {
+  final QrCode qr;
+  try {
+    qr = QrCode(
+      payload: payload,
       errorCorrectLevel: QrErrorCorrectLevel.medium,
-    ),
-  );
+    );
+  } on InputTooLongException {
+    // Dense original codes can use low error correction. The regenerated
+    // image is clean and has a full quiet zone, so low is a safe fallback.
+    return _renderQr(
+      QrCode(payload: payload, errorCorrectLevel: QrErrorCorrectLevel.low),
+    );
+  }
+  return _renderQr(qr);
+}
+
+Future<Uint8List> _renderQr(QrCode qr) async {
+  final code = QrImage(qr);
   const quiet = 4;
   final modules = code.moduleCount + quiet * 2;
   final scale = (1024 ~/ modules).clamp(4, 24);
