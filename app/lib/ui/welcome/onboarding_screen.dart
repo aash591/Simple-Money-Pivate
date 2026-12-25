@@ -28,6 +28,7 @@ import '../more/accounts/account_card.dart';
 import '../more/accounts/currency_screen.dart';
 import '../more/accounts/edit_account_screen.dart';
 import '../more/settings/sync/backup_widgets.dart';
+import '../more/pro/pro_preview_card.dart';
 import '../more/settings/sync/backup_pin_screen.dart';
 import '../more/settings/sync/sync_flow.dart';
 import 'backup_welcome_screen.dart';
@@ -240,7 +241,10 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
   Future<void> _connect() async {
     final sync = widget.sync!;
-    if (!await connectDrive(context, sync) || !mounted) {
+    if ((sync.status?.enabled != true ||
+            sync.uploadsHeld ||
+            sync.needsAuthorization) &&
+        (!await connectDrive(context, sync) || !mounted)) {
       return;
     }
     if (_freshForPromotion) {
@@ -435,8 +439,21 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                 currency: _currency,
               ),
               _Step.currency => _currencyContent(context),
-              _Step.appearance => const OnboardingAppearance(),
-              _Step.backup => const BackupWelcomeContent(),
+              _Step.appearance => Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const OnboardingAppearance(),
+                  if (widget.sync case final sync?
+                      when sync.supported &&
+                          !_steps!.contains(_Step.backup)) ...[
+                    const SizedBox(height: 16),
+                    ProPreviewCard(sync: sync),
+                  ],
+                ],
+              ),
+              _Step.backup => BackupWelcomeContent(
+                proPreview: ProPreviewCard(sync: widget.sync!),
+              ),
               _Step.sms => _SmsContent(
                 denied: _smsDenied,
                 alreadyOn: _smsWasOn,
@@ -650,12 +667,24 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                 ErrorBanner(sync.actionError!),
                 const SizedBox(height: 12),
               ],
-              GoogleSignInButton(
-                label: 'Continue with Google',
-                busy: busy,
-                busyLabel: sync.restoring ? 'Restoring your data…' : null,
-                onPressed: _connect,
-              ),
+              if (sync.status?.enabled == true &&
+                  !sync.uploadsHeld &&
+                  !sync.needsAuthorization)
+                SizedBox(
+                  width: double.infinity,
+                  child: PillButton(
+                    label: 'Continue',
+                    loading: busy,
+                    onPressed: _connect,
+                  ),
+                )
+              else
+                GoogleSignInButton(
+                  label: 'Continue with Google',
+                  busy: busy,
+                  busyLabel: sync.restoring ? 'Restoring your data…' : null,
+                  onPressed: _connect,
+                ),
             ],
           ),
         );

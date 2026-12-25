@@ -13,6 +13,7 @@ import 'sync_notifications.dart';
 import 'sync_restore.dart';
 import 'sync_sections.dart';
 import 'sync_scope.dart';
+import 'pro_preview.dart';
 
 typedef OpenMirrorTransport = Future<MirrorTransport> Function(String email);
 
@@ -147,6 +148,18 @@ class SyncEngine {
     final checked = _now();
     if (!force && checked - access.lastChecked < proofCheckEvery.inMilliseconds)
       return;
+    if (transport is ProPreviewTransport) {
+      try {
+        await _observePreview(
+          transport as ProPreviewTransport,
+          subject,
+          mirror,
+        );
+      } catch (_) {
+        // No fresh marker can be fabricated by a failed read. A previously
+        // verified timestamp continues only until its original expiry.
+      }
+    }
     try {
       if (access.publishAllowed && !access.web) {
         final lease = newLeaseOwner();
@@ -209,6 +222,55 @@ class SyncEngine {
     }
   }
 
+  /// Explicit activation uses the same verified Google subject and transport
+  /// as backups. Checking on ordinary sign-in never creates a marker.
+  Future<ProPreviewRecord?> checkProPreview({bool activate = false}) async {
+    final status = await repository.status();
+    final subject = await repository.subject();
+    final mirror = await repository.mirrorId();
+    if (!status.enabled ||
+        status.restorePending ||
+        subject == null ||
+        status.email == null) {
+      throw const DriveSyncException('Connect your Google account first.');
+    }
+    return _withTransport(status.email!, (transport) async {
+      if (transport is! ProPreviewTransport) {
+        throw const DriveSyncException(
+          'Pro preview is unavailable on this device.',
+        );
+      }
+      final previewTransport = transport as ProPreviewTransport;
+      return _observePreview(
+        previewTransport,
+        subject,
+        mirror,
+        activate: activate,
+      );
+    });
+  }
+
+  Future<ProPreviewRecord?> _observePreview(
+    ProPreviewTransport transport,
+    String subject,
+    String mirror, {
+    bool activate = false,
+  }) async {
+    final owner = syncOwner(subject);
+    final old = await ProPreviewCache.read(owner);
+    var started = await transport.listProPreviewStart(owner);
+    if (activate && started == null && old == null) {
+      await _guardLink(subject, mirror, () async {});
+      started = await transport.createProPreview(owner);
+    }
+    return _guardLink(subject, mirror, () async {
+      final at = _now();
+      final record = await ProPreviewCache.observe(owner, started, at);
+      await repository.reconcileScope(at);
+      return record;
+    });
+  }
+
   Future<bool> enableCombined() async {
     final status = await repository.status();
     final subject = await repository.subject(),
@@ -238,7 +300,8 @@ class SyncEngine {
       await _refreshProof(transport, subject, mirror, force: true);
       return _guardLink(subject, mirror, () async {
         final current = await repository.scopeAccess();
-        if (current == null || !current.proofValid(_now())) return false;
+        if (current == null || !current.hasCombinedEntitlement(_now()))
+          return false;
         await repository.authorizeScope(
           consent: true,
           publish: publish,

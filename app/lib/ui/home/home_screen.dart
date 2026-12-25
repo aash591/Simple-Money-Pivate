@@ -132,6 +132,9 @@ class _HomeScreenState extends State<HomeScreen>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     HomeScreen.openRequests.addListener(_showHome);
+    _lastPreviewActive = ProController.instance.previewActive;
+    _lastPreviewOffer = ProController.instance.previewPromotionKey;
+    ProController.instance.addListener(_previewChanged);
     // A scan adds accounts and saves transactions on its own.
     _sms.onLedgerChanged = () {
       widget.accountStore.load();
@@ -166,6 +169,22 @@ class _HomeScreenState extends State<HomeScreen>
     unawaited(_syncCommunity());
     unawaited(_watchNetwork());
     _schedulePromo();
+  }
+
+  bool _lastPreviewActive = false;
+  String? _lastPreviewOffer;
+  void _previewChanged() {
+    final pro = ProController.instance;
+    final active = pro.previewActive;
+    final key = pro.previewPromotionKey;
+    if (active == _lastPreviewActive && key == _lastPreviewOffer) return;
+    _lastPreviewActive = active;
+    _lastPreviewOffer = key;
+    if (active) {
+      _leavePromoVisit();
+    } else if (key != null) {
+      _schedulePromo();
+    }
   }
 
   Timer? _promoTimer;
@@ -220,6 +239,7 @@ class _HomeScreenState extends State<HomeScreen>
             sync.manualSyncing ||
             sync.managingData ||
             sync.changingEncryption ||
+            sync.activatingPreview ||
             sync.uploadsHeld);
   }
 
@@ -241,6 +261,7 @@ class _HomeScreenState extends State<HomeScreen>
         _promoIdle &&
         generation == _promoGeneration &&
         !pro.isPro &&
+        !pro.previewActive &&
         !pro.subscribed &&
         !pro.ownsLifetime &&
         !pro.pending &&
@@ -249,6 +270,7 @@ class _HomeScreenState extends State<HomeScreen>
     if (!safe() || !(pro.aiRequiresPro || ProController.enforceLimits)) return;
     final visit = await ProPromotion.qualify(
       widget.transactionStore.repository.database,
+      endedPreviewOwner: pro.previewPromotionKey,
     );
     if (visit == null || !safe()) return;
     if (!await pro.refresh() || !safe()) return;
@@ -416,6 +438,7 @@ class _HomeScreenState extends State<HomeScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     HomeScreen.openRequests.removeListener(_showHome);
+    ProController.instance.removeListener(_previewChanged);
     SpendWidgets.channel.setMethodCallHandler(null);
     AppUpdate.instance.removeListener(_onUpdateChanged);
     _promoTimer?.cancel();

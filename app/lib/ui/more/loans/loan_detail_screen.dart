@@ -1,3 +1,6 @@
+import '../../../state/pro_controller.dart';
+import '../../components/menu_list.dart' show MenuProBadge;
+
 import 'package:flutter/material.dart';
 
 import '../../components/money_amount_text.dart';
@@ -260,7 +263,15 @@ class _LoanDetailScreenState extends State<LoanDetailScreen>
                 ),
               ),
               icon: const Icon(Icons.calculate_outlined),
-              label: const Text('Plan extra repayments'),
+              label: Wrap(
+                spacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  const Text('Plan extra repayments'),
+                  if (ProController.instance.featureLimitsEnabled)
+                    const MenuProBadge(),
+                ],
+              ),
             ),
           ),
           const SizedBox(height: 22),

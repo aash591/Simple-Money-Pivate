@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:crypto/crypto.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'pro_preview.dart';
+
 const scopedSectionFileFormat = 'simple-money-section-v4';
 const scopedSectionSnapshotFormat = 'simple-money-section-snapshot-v4';
 const syncProofFormat = 'simple-money-pro-sync-v1';
@@ -139,13 +141,17 @@ class SyncScopeAccess {
     required this.proofFileId,
     required this.publisher,
     required this.crossMode,
+    this.preview,
   });
   final String owner, scope, publisher;
   final bool web, consent, publishAllowed, publishActive, crossMode;
   final int expiresAt, lastChecked, publishedAt;
   final String? proofFileId;
   bool proofValid(int now) => expiresAt > now;
-  bool combined(int now) => consent && proofValid(now);
+  final ProPreviewRecord? preview;
+  bool previewValid(int now) => preview?.active(now) == true;
+  bool hasCombinedEntitlement(int now) => proofValid(now) || previewValid(now);
+  bool combined(int now) => consent && hasCombinedEntitlement(now);
   bool canRead(String? fileOwner, String? fileScope, int now) =>
       fileOwner == owner &&
       validSyncScope(fileScope) &&

@@ -8,7 +8,8 @@ import '../components/glass_surface.dart';
 import '../theme/app_theme.dart';
 
 /// The same appearance controller and one-hour style preview as Settings.
-/// No purchase is made, and a preview cannot persist a paid style.
+/// The one-hour local look sample is distinct from the signed-in 48-hour
+/// Pro preview. Neither starts a subscription.
 class OnboardingAppearance extends StatefulWidget {
   const OnboardingAppearance({super.key});
 
@@ -113,7 +114,12 @@ class _OnboardingAppearanceState extends State<OnboardingAppearance> {
               ],
             ),
             const SizedBox(height: 10),
-            if (!unlocked)
+            if (pro.previewActive && !pro.isPro)
+              Text(
+                'Your 48-hour Pro preview is active. Your appearance choices are saved.',
+                style: text.bodySmall?.copyWith(height: 1.35),
+              )
+            else if (!unlocked)
               Text(
                 preview
                     ? 'Trying a Pro look for one hour. Simple returns when the preview ends or you close the app.'
@@ -200,7 +206,13 @@ class _OnboardingAppearanceState extends State<OnboardingAppearance> {
             ),
             const SizedBox(height: 10),
             Text(
-              pro.isPro ? 'Already included with your Pro plan.' : 'Sign in to try all Pro features for 48 hours. No subscription starts here.',
+              pro.isPro
+                  ? 'Already included with your Pro plan.'
+                  : pro.previewActive
+                  ? 'All Pro features are included in your preview. No subscription starts here.'
+                  : pro.previewExpired
+                  ? 'Your Pro preview has ended. See available Pro plans anytime.'
+                  : 'Sign in to try all Pro features for 48 hours. No subscription starts here.',
               style: text.bodySmall?.copyWith(height: 1.35),
             ),
             const SizedBox(height: 16),

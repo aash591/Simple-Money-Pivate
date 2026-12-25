@@ -50,9 +50,18 @@ abstract final class ProPromotion {
   static Future<ProPromotionVisit?> qualify(
     AppDatabase db, {
     DateTime? now,
+    String? endedPreviewOwner,
   }) async {
     try {
       final prefs = await SharedPreferences.getInstance();
+      // After an actual preview expires, an eligible store trial can be
+      // offered immediately on idle Home, once per account on this install.
+      // The ordinary promotion remains restricted to new, engaged installs.
+      if (endedPreviewOwner != null) {
+        final key = '${stateKey}_preview_$endedPreviewOwner';
+        if (prefs.containsKey(key)) return null;
+        return ProPromotionVisit._(prefs, 0, 0, key: key);
+      }
       final completed = prefs.getInt(completedKey);
       final at = (now ?? DateTime.now()).millisecondsSinceEpoch;
       if (completed == null ||
@@ -97,7 +106,13 @@ abstract final class ProPromotion {
 }
 
 class ProPromotionVisit {
-  ProPromotionVisit._(this._prefs, this._shown, this.count);
+  ProPromotionVisit._(
+    this._prefs,
+    this._shown,
+    this.count, {
+    String key = ProPromotion.stateKey,
+  }) : _key = key;
+  final String _key;
   final SharedPreferences _prefs;
   final int _shown;
   final int count;
@@ -116,7 +131,7 @@ class ProPromotionVisit {
   Future<void> _save(DateTime? now) async {
     try {
       await _prefs.setString(
-        ProPromotion.stateKey,
+        _key,
         jsonEncode({
           'shown': _shown + 1,
           'count': count,

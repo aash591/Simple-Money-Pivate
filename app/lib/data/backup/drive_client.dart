@@ -3,11 +3,13 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
+import 'package:intl/intl.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 
 import 'sync_repository.dart';
 import 'backup_encryption.dart';
 import 'sync_scope.dart';
+import 'pro_preview.dart';
 
 class DriveSyncException implements Exception {
   const DriveSyncException(this.message);
@@ -117,7 +119,18 @@ abstract interface class SyncProofTransport {
   Future<String> publishSyncProof(SyncEntitlement proof, {String? fileId});
 }
 
-class DriveClient implements MirrorTransport, ChangeFeed, SyncProofTransport {
+/// A separate, immutable preview marker. It is never a Play entitlement.
+abstract interface class ProPreviewTransport {
+  Future<int?> listProPreviewStart(String owner);
+  Future<int> createProPreview(String owner);
+}
+
+class DriveClient
+    implements
+        MirrorTransport,
+        ChangeFeed,
+        SyncProofTransport,
+        ProPreviewTransport {
   /// With [refreshToken], a request Drive refuses with 401 (the token
   /// expired while this client was kept for reuse) gets a new token and is
   /// sent once more; a 401 changes nothing on Drive, so that's safe.
@@ -425,6 +438,129 @@ class DriveClient implements MirrorTransport, ChangeFeed, SyncProofTransport {
       encryption: properties['enc'] as String?,
       encryptionAt: int.tryParse('${properties['encAt']}'),
     );
+  }
+
+  /// Native Drive responses include a trusted HTTP date. Browser CORS may
+  /// hide it; in that case fall back to the immutable Drive creation stamp
+  /// and the local forward-time observation. Do not grant a fresh marker
+  /// based on a visibly incorrect system clock.
+  void _checkPreviewClock(http.Response response) {
+    final date = response.headers['date'];
+    if (date == null) return;
+    DateTime server;
+    try {
+      server = DateFormat(
+        "EEE, dd MMM yyyy HH:mm:ss 'GMT'",
+        'en_US',
+      ).parseUtc(date);
+    } catch (_) {
+      throw const DriveSyncException(
+        'Could not verify the current time for your Pro preview.',
+      );
+    }
+    if (DateTime.now().difference(server).abs() > const Duration(minutes: 5)) {
+      throw const DriveSyncException(
+        'Set your device date and time automatically, then try again.',
+      );
+    }
+  }
+
+  int _previewCreatedAt(Map file, String owner) {
+    final properties = file['appProperties'];
+    final stamp = DateTime.tryParse('${file['createdTime']}');
+    if (properties is! Map ||
+        properties['format'] != proPreviewFormat ||
+        properties['owner'] != owner ||
+        stamp == null ||
+        stamp.millisecondsSinceEpoch <= 0) {
+      throw const DriveSyncException(
+        'Could not verify the Pro preview record.',
+      );
+    }
+    return stamp.millisecondsSinceEpoch;
+  }
+
+  @override
+  Future<int?> listProPreviewStart(String owner) async {
+    if (!validSyncOwner(owner)) throw ArgumentError('Invalid preview account.');
+    int? earliest;
+    String? token;
+    final seen = <String>{};
+    do {
+      final page = token;
+      final response = await _authorized(
+        () => _client
+            .get(
+              Uri.https('www.googleapis.com', '/drive/v3/files', {
+                'spaces': 'appDataFolder',
+                'q':
+                    "appProperties has { key='format' and value='$proPreviewFormat' } and appProperties has { key='owner' and value='$owner' } and trashed = false",
+                'fields': 'nextPageToken,incompleteSearch,files(createdTime,appProperties)',
+                'pageSize': '1000',
+                'pageToken': ?page,
+              }),
+              headers: _headers,
+            )
+            .timeout(const Duration(seconds: 30)),
+      );
+      _checkPreviewClock(response);
+      final data = _json(response);
+      if (data['incompleteSearch'] == true || data['files'] is! List) {
+        throw const DriveSyncException('Could not check your Pro preview yet.');
+      }
+      for (final file in data['files'] as List) {
+        if (file is! Map)
+          throw const DriveSyncException('Invalid preview record.');
+        final at = _previewCreatedAt(file, owner);
+        if (earliest == null || at < earliest) earliest = at;
+      }
+      token = data['nextPageToken'] as String?;
+      if (token != null && !seen.add(token)) {
+        throw const DriveSyncException(
+          'Could not finish checking your preview.',
+        );
+      }
+    } while (token != null);
+    return earliest;
+  }
+
+  @override
+  Future<int> createProPreview(String owner) async {
+    // Check before creation; a concurrent activation may still race, so the
+    // earliest Google-generated timestamp wins on every subsequent listing.
+    final previous = await listProPreviewStart(owner);
+    if (previous != null) return previous;
+    final body = jsonEncode({
+      'name': 'simple-money-pro-preview',
+      'parents': ['appDataFolder'],
+      'appProperties': {'format': proPreviewFormat, 'owner': owner},
+    });
+    final response = await _authorized(
+      () => _client
+          .post(
+            Uri.https('www.googleapis.com', '/drive/v3/files', {
+              'fields': 'id,createdTime,appProperties',
+            }),
+            headers: {..._headers, 'Content-Type': 'application/json'},
+            body: body,
+          )
+          .timeout(const Duration(seconds: 30)),
+    );
+    _checkPreviewClock(response);
+    final saved = _json(response);
+    if (saved['id'] is! String) {
+      throw const DriveSyncException(
+        'Could not create the Pro preview record.',
+      );
+    }
+    final created = _previewCreatedAt(saved, owner);
+    final listed = await listProPreviewStart(owner);
+    if (listed == null) {
+      throw const DriveSyncException(
+        'Could not confirm your Pro preview yet. Try again.',
+      );
+    }
+    return listed < created ? listed : created;
   }
 
   @override

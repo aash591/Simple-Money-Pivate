@@ -442,7 +442,16 @@ class _ScopeCard extends StatelessWidget {
               style: theme.textTheme.bodySmall,
             ),
           ],
-          if (status.combined && status.proofExpires > 0) ...[
+          if (status.combined &&
+              status.proofExpires <= DateTime.now().millisecondsSinceEpoch &&
+              status.preview?.active(DateTime.now().millisecondsSinceEpoch) ==
+                  true) ...[
+            const SizedBox(height: 6),
+            Text(
+              'All-device sync is included until your preview ends. Already merged data will stay.',
+              style: theme.textTheme.bodySmall,
+            ),
+          ] else if (status.combined && status.proofExpires > 0) ...[
             const SizedBox(height: 6),
             Text(
               'Pro sync verified through ${DateFormat.yMMMd().format(DateTime.fromMillisecondsSinceEpoch(status.proofExpires))}.',
@@ -484,7 +493,7 @@ class _ScopeCard extends StatelessWidget {
                       final accepted = await showConfirmationAlert(
                         context,
                         title: 'Combine data across devices?',
-                        message: 'Saved records from Android and web will combine. Independent accounts may both remain; review them after merging. Data already merged stays if Pro ends. A recent Android Play purchase can be linked to this Google Drive account.',
+                        message: 'Saved records from Android and web will combine. Independent accounts may both remain; review them after merging. Data already merged stays when Pro or the preview ends. A verified Play purchase or active account preview can enable combined sync.',
                         confirmLabel: 'Enable all devices',
                         destructive: false,
                       );
@@ -504,7 +513,9 @@ class _ScopeCard extends StatelessWidget {
                 sync.changingScope ? 'Checking Pro...' : 'Enable all devices',
               ),
             ),
-          if (!status.combined && !web && !ProController.instance.isPro)
+          if (!status.combined &&
+              !ProController.instance.isPro &&
+              !ProController.instance.previewActive)
             TextButton(
               onPressed: blocked
                   ? null
@@ -514,9 +525,9 @@ class _ScopeCard extends StatelessWidget {
                     ),
               child: const Text('Explore Pro'),
             ),
-          if (!status.combined && web)
+          if (!status.combined && web && !ProController.instance.previewActive)
             Text(
-              'Enable Pro sync on the Android device that owns Pro, then use this same Google Drive account here.',
+              'Start a Pro preview or enable Pro sync on Android with this same Google account.',
               style: theme.textTheme.bodySmall,
             ),
         ],

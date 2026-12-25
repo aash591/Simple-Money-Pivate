@@ -276,7 +276,11 @@ class _SimpleMoneyAppState extends State<SimpleMoneyApp>
   Future<void> _startSync() async {
     // Launcher sheets and SMS popups are short-lived; the main app syncs when
     // it next resumes, and the work would only slow the sheet's opening.
-    if (_isSmsNotification || _quickAction != null) return;
+    if (_isSmsNotification || _quickAction != null) {
+      // No network here; recover the local preview for this linked account.
+      await _sync?.refresh();
+      return;
+    }
     await _sync?.start();
   }
 
@@ -453,7 +457,12 @@ class _SimpleMoneyAppState extends State<SimpleMoneyApp>
                         store: _holdings,
                         child: AppLockGate(
                           controller: _security,
-                          child: EmptyArtWarmup(child: child!),
+                          child: _sync == null
+                              ? EmptyArtWarmup(child: child!)
+                              : SyncScope(
+                                  controller: _sync,
+                                  child: EmptyArtWarmup(child: child!),
+                                ),
                         ),
                       ),
                     ),

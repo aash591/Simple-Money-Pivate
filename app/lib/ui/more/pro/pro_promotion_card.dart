@@ -21,6 +21,7 @@ class ProPromotionCard extends StatelessWidget {
       listenable: pro,
       builder: (context, _) {
         if (pro.isPro ||
+            pro.previewActive ||
             pro.pending ||
             !pro.storeAvailable ||
             !pro.plans.any((p) => plan.samePurchaseTerms(p))) {

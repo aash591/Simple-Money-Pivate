@@ -15,6 +15,7 @@ import 'backup_encryption.dart';
 import 'sync_schema.dart';
 import 'sync_sections.dart';
 import 'sync_scope.dart';
+import 'pro_preview.dart';
 import 'data_transfer.dart';
 
 /// An upload lease's owner: this process's ID, then a random part. The app
@@ -50,11 +51,13 @@ class SyncStatus {
     this.combined = false,
     this.combinedConsent = false,
     this.proofExpires = 0,
+    this.preview,
     this.accountChangePending = false,
   });
   final bool enabled, busy;
   final bool scopeWeb, combined, combinedConsent, accountChangePending;
   final int proofExpires;
+  final ProPreviewRecord? preview;
   final bool restorePending;
   final BackupEncryption? encryption;
 
@@ -73,6 +76,9 @@ class SyncStatus {
       combined == other.combined &&
       combinedConsent == other.combinedConsent &&
       proofExpires == other.proofExpires &&
+      preview?.startedAt == other.preview?.startedAt &&
+      preview?.verified == other.preview?.verified &&
+      preview?.owner == other.preview?.owner &&
       accountChangePending == other.accountChangePending &&
       busy == other.busy &&
       encryption == other.encryption &&
@@ -93,6 +99,9 @@ class SyncStatus {
     combined,
     combinedConsent,
     proofExpires,
+    preview?.startedAt,
+    preview?.verified,
+    preview?.owner,
     accountChangePending,
     busy,
     encryption,
@@ -186,7 +195,9 @@ class SyncRepository {
             .customSelect('SELECT * FROM sync_state WHERE id=1')
             .getSingle();
         final scoped = await db
-            .customSelect('SELECT * FROM scoped_sync_state WHERE id=1')
+            .customSelect(
+              'SELECT s.*, l.subject AS linked_subject FROM scoped_sync_state s JOIN sync_state l ON l.id=s.id WHERE s.id=1',
+            )
             .getSingle();
         final previous = state.readNullable<String>('installation_id');
         final initialized = scoped.read<int>('initialized') == 1;
@@ -252,13 +263,30 @@ class SyncRepository {
 
   Future<SyncScopeAccess?> scopeAccess() async {
     final row = await db
-        .customSelect('SELECT * FROM scoped_sync_state WHERE id=1')
+        .customSelect(
+          'SELECT s.*, l.subject AS linked_subject FROM scoped_sync_state s JOIN sync_state l ON l.id=s.id WHERE s.id=1',
+        )
         .getSingle();
     final owner = row.readNullable<String>('owner'),
         scope = row.readNullable<String>('scope'),
         publisher = row.readNullable<String>('publisher');
     if (owner == null || scope == null || publisher == null) return null;
+    final subject = row.readNullable<String>('linked_subject');
+    final preview =
+        subject != null &&
+            !subject.startsWith(_signedOutPrefix) &&
+            syncOwner(subject) == owner
+        ? await ProPreviewCache.read(owner)
+        : null;
+    if (preview != null && preview.expired(_now)) {
+      try {
+        await ProPreviewCache.markExpired(preview, _now);
+      } catch (_) {
+        // A local cache failure cannot obstruct a free backup.
+      }
+    }
     return SyncScopeAccess(
+      preview: preview,
       owner: owner,
       scope: scope,
       publisher: publisher,
@@ -362,6 +390,7 @@ class SyncRepository {
       combined: access?.combined(_now) ?? false,
       combinedConsent: access?.consent ?? false,
       proofExpires: access?.expiresAt ?? 0,
+      preview: access?.preview,
       accountChangePending: accountPending,
       pending: row.read<int>('pending'),
       email: row.readNullable<String>('email'),

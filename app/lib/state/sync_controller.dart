@@ -35,6 +35,8 @@ class SyncController extends ChangeNotifier with WidgetsBindingObserver {
   bool connecting = false;
   bool changingEncryption = false;
   bool changingScope = false;
+  bool activatingPreview = false;
+  String? previewError;
   String? scopeError;
   String? _selectedBackupMirror;
   BackupEncryption? pinRequired;
@@ -196,6 +198,14 @@ class SyncController extends ChangeNotifier with WidgetsBindingObserver {
     if (_disposed) return;
     final previous = status;
     status = next;
+    // A paused backup may keep the verified account. A signed-out account
+    // has neither email nor a bound preview, and an unsettled restore holds
+    // access until the person confirms which Google account to use.
+    ProController.instance.bindPreview(
+      next.email != null && !next.restorePending && !next.accountChangePending
+          ? next.preview
+          : null,
+    );
     // Polling is needed to observe background uploads, but unchanged results
     // should not rebuild the profile and sync screens.
     if (previous == next) return;
@@ -213,6 +223,7 @@ class SyncController extends ChangeNotifier with WidgetsBindingObserver {
       managingData ||
       changingEncryption ||
       changingScope ||
+      activatingPreview ||
       uploadsHeld ||
       !supported;
 
@@ -569,6 +580,42 @@ class SyncController extends ChangeNotifier with WidgetsBindingObserver {
     _notify();
   }
 
+  /// Explicit activation only, from a user-selected preview action. Does
+  /// not enable combined sync or start a Play trial or paid subscription.
+  Future<bool> activateProPreview() async {
+    if (activatingPreview ||
+        connecting ||
+        restoring ||
+        managingData ||
+        changingEncryption ||
+        changingScope ||
+        uploadsHeld)
+      return false;
+    activatingPreview = true;
+    previewError = null;
+    _notify();
+    try {
+      await _check;
+      final record = await engine.checkProPreview(activate: true);
+      await refresh();
+      final active = record != null && ProController.instance.previewActive;
+      if (!active)
+        previewError = ProController.instance.previewExpired
+            ? 'Your 48-hour preview has ended.'
+            : 'Could not verify your preview. Check the date, connection and Google account.';
+      return active;
+    } catch (error) {
+      previewError = describeError(
+        error,
+        'Could not start your preview. Try again when online.',
+      );
+      return false;
+    } finally {
+      activatingPreview = false;
+      _notify();
+    }
+  }
+
   Future<bool> enableAllDevices() async {
     if (changingScope ||
         connecting ||
@@ -587,7 +634,7 @@ class SyncController extends ChangeNotifier with WidgetsBindingObserver {
       if (isAndroidPlatform) await ProController.instance.refresh();
       final enabled = await engine.enableCombined();
       await refresh();
-      if (!enabled) scopeError = 'No recent Pro sync verification found. On Android that owns Pro, link this Google Drive account.';
+      if (!enabled) scopeError = 'No active preview or recent Pro sync verification found. Link this account on an Android device that owns Pro, or start a preview.';
       return enabled;
     } catch (error) {
       scopeError = describeError(
@@ -782,6 +829,7 @@ class SyncController extends ChangeNotifier with WidgetsBindingObserver {
       _restoreEncryption = null;
       _selectedBackupMirror = null;
       scopeError = null;
+      previewError = null;
       actionError = null;
       await refresh();
     } catch (_) {
@@ -895,6 +943,7 @@ class SyncController extends ChangeNotifier with WidgetsBindingObserver {
         : null;
     if (state == AppLifecycleState.resumed) {
       notifications?.cameBack();
+      unawaited(refresh());
       unawaited(_tick(force: true));
     }
     if (state == AppLifecycleState.paused && status?.enabled == true) {
@@ -925,4 +974,17 @@ class SyncController extends ChangeNotifier with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
+}
+
+/// The Pro page can invoke the exact existing Google backup sign-in flow
+/// from anywhere, without creating a second controller or session.
+class SyncScope extends InheritedNotifier<SyncController> {
+  const SyncScope({
+    super.key,
+    required SyncController controller,
+    required super.child,
+  }) : super(notifier: controller);
+
+  static SyncController? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<SyncScope>()?.notifier;
 }

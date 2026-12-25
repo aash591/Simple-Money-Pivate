@@ -41,6 +41,8 @@ class ThemeScreen extends StatelessWidget {
         listenable: ProController.instance,
         builder: (context, _) {
           final pro = ProController.instance.featuresUnlocked;
+          final showBadge =
+              !ProController.instance.isPro && ProController.enforceLimits;
           return ListView(
             padding: const EdgeInsets.fromLTRB(18, 20, 18, 32),
             children: [
@@ -72,7 +74,8 @@ class ThemeScreen extends StatelessWidget {
                             'Luminous edges and pools of your accent color',
                         },
                         proBadge:
-                            !pro && style != AppearanceController.freeStyle,
+                            showBadge &&
+                            style != AppearanceController.freeStyle,
                         onTap: () => _pickStyle(context, settings, style),
                         trailing: Icon(
                           settings.style == style
@@ -128,13 +131,13 @@ class ThemeScreen extends StatelessWidget {
                           _AccentSwatch(
                             name: entry.key,
                             color: entry.value,
-                            pro: !pro,
+                            pro: showBadge,
                             selected: settings.accentColor == entry.value,
                             onTap: () =>
                                 _pickColor(context, settings, entry.value),
                           ),
                         _PaletteSwatch(
-                          locked: !pro,
+                          locked: showBadge,
                           custom: colors.containsValue(settings.accentColor)
                               ? null
                               : settings.accentColor,

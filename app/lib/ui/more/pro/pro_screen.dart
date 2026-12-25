@@ -8,6 +8,8 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../data/monetization_config.dart';
 import '../../../data/play_store.dart';
 import '../../../state/pro_controller.dart';
+import '../../../state/sync_controller.dart';
+import 'pro_preview_card.dart';
 import '../../../state/vibration_settings.dart';
 import '../../components/app_back_button.dart';
 import '../../components/tab_header.dart';
@@ -221,6 +223,11 @@ class _ProScreenState extends State<ProScreen>
               style: text.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
             ),
             const SizedBox(height: 18),
+            if (SyncScope.maybeOf(context) case final sync?
+                when sync.supported) ...[
+              ProPreviewCard(sync: sync),
+              const SizedBox(height: 16),
+            ],
             if (_pro.loadingPlans)
               const Center(
                 child: Padding(

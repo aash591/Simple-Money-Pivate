@@ -21,7 +21,38 @@ typedef SavedLook = ({
 enum PreviewLook { accent, style, wallpaper }
 
 class AppearanceController extends ValueNotifier<ThemeMode> {
-  AppearanceController() : super(ThemeMode.system);
+  AppearanceController() : super(ThemeMode.system) {
+    _lastUnlocked = ProController.instance.featuresUnlocked;
+    ProController.instance.addListener(_entitlementChanged);
+  }
+  late bool _lastUnlocked;
+  static const _previewStyleKey = 'pro_preview_saved_style';
+  static const _previewAccentKey = 'pro_preview_saved_accent';
+  static const _previewWallpaperKey = 'pro_preview_saved_wallpaper';
+  static const _freeAccentKey = 'free_accent_color';
+  static const _freeColors = [
+    accent,
+    Color(0xff087cff),
+    Color(0xffce397e),
+    Color(0xffd63e42),
+  ];
+
+  bool get _savingPreview =>
+      ProController.instance.previewActive &&
+      !ProController.instance.isPro &&
+      ProController.instance.featureLimitsEnabled;
+
+  void _entitlementChanged() {
+    final unlocked = ProController.instance.featuresUnlocked;
+    if (unlocked == _lastUnlocked) return;
+    _lastUnlocked = unlocked;
+    unawaited(() async {
+      // Convert a one-hour look sample to the selected, saved look if the
+      // account-linked preview or paid plan arrives while trying it.
+      await expirePreviews();
+      if (!_disposed) await restore();
+    }());
+  }
 
   Color accentColor = accent;
   AppStyle style = AppStyle.glassy;
@@ -85,8 +116,12 @@ class AppearanceController extends ValueNotifier<ThemeMode> {
         case PreviewLook.style:
           style = _freeStyle;
         case PreviewLook.wallpaper:
-          wallpaperPath = null;
-          await AuroraWallpaper.tidy();
+          final prefs = await SharedPreferences.getInstance();
+          final saved = prefs.getString('aurora_wallpaper');
+          wallpaperPath = _effectiveWallpaper(prefs);
+          // A temporary one-hour sample may coexist with a saved photo.
+          // Never delete that saved choice when the temporary sample expires.
+          await AuroraWallpaper.tidy(keep: saved);
       }
     }
     _schedulePreviewTimer();
@@ -94,19 +129,60 @@ class AppearanceController extends ValueNotifier<ThemeMode> {
   }
 
   Future<void> _save(PreviewLook look) async {
+    final sample = _savingPreview;
     final prefs = await SharedPreferences.getInstance();
     switch (look) {
       case PreviewLook.accent:
-        _freeAccent = accentColor;
-        await prefs.setInt('accent_color', accentColor.toARGB32());
+        await _persistAccent(prefs, accentColor, sample: sample);
       case PreviewLook.style:
-        _freeStyle = style;
-        await prefs.setString('ui_style', style.name);
+        await _persistStyle(prefs, style, sample: sample);
       case PreviewLook.wallpaper:
-        if (wallpaperPath != null) {
-          await prefs.setString('aurora_wallpaper', wallpaperPath!);
-        }
+        await _persistWallpaper(prefs, wallpaperPath, sample: sample);
     }
+  }
+
+  Future<void> _persistStyle(
+    SharedPreferences prefs,
+    AppStyle style, {
+    required bool sample,
+  }) async {
+    final tagged = sample && style != freeStyle;
+    _freeStyle = tagged ? freeStyle : style;
+    await prefs.setBool(_previewStyleKey, tagged);
+    await prefs.setString('ui_style', style.name);
+  }
+
+  Future<void> _persistAccent(
+    SharedPreferences prefs,
+    Color color, {
+    required bool sample,
+  }) async {
+    final tagged = sample && !_freeColors.contains(color);
+    if (!tagged) _freeAccent = color;
+    await prefs.setInt(_freeAccentKey, _freeAccent.toARGB32());
+    await prefs.setBool(_previewAccentKey, tagged);
+    await prefs.setInt('accent_color', color.toARGB32());
+  }
+
+  Future<void> _persistWallpaper(
+    SharedPreferences prefs,
+    String? path, {
+    required bool sample,
+  }) async {
+    await prefs.setBool(_previewWallpaperKey, sample && path != null);
+    if (path == null) {
+      await prefs.remove('aurora_wallpaper');
+    } else {
+      await prefs.setString('aurora_wallpaper', path);
+    }
+  }
+
+  static String? _effectiveWallpaper(SharedPreferences prefs) {
+    if (prefs.getBool(_previewWallpaperKey) == true &&
+        !ProController.instance.featuresUnlocked)
+      return null;
+    final wallpaper = prefs.getString('aurora_wallpaper');
+    return wallpaper != null && File(wallpaper).existsSync() ? wallpaper : null;
   }
 
   void _startPreview(PreviewLook look) {
@@ -165,14 +241,20 @@ class AppearanceController extends ValueNotifier<ThemeMode> {
       (mode) => mode.name == prefs.getString('theme_mode'),
       orElse: () => ThemeMode.system,
     );
-    final color = prefs.getInt('accent_color');
+    final unlocked = ProController.instance.featuresUnlocked;
+    final savedColor = prefs.getInt('accent_color');
+    final color = !unlocked && prefs.getBool(_previewAccentKey) == true
+        ? prefs.getInt(_freeAccentKey) ?? accent.toARGB32()
+        : savedColor;
     return (
-      style: AppStyle.values.firstWhere(
-        (style) => style.name == prefs.getString('ui_style'),
-        orElse: () => ProController.instance.featuresUnlocked
-            ? AppStyle.glassy
-            : freeStyle,
-      ),
+      style: !unlocked && prefs.getBool(_previewStyleKey) == true
+          ? freeStyle
+          : AppStyle.values.firstWhere(
+              (style) => style.name == prefs.getString('ui_style'),
+              orElse: () => ProController.instance.featuresUnlocked
+                  ? AppStyle.glassy
+                  : freeStyle,
+            ),
       accent: color != null && color >= 0xff000000 && color <= 0xffffffff
           ? Color(color)
           : null,
@@ -184,14 +266,13 @@ class AppearanceController extends ValueNotifier<ThemeMode> {
   void _apply(SharedPreferences prefs) {
     final look = savedLook(prefs);
     style = look.style;
-    if (look.accent != null) accentColor = look.accent!;
-    _freeAccent = accentColor;
+    accentColor = look.accent ?? accent;
+    final free = prefs.getInt(_freeAccentKey);
+    _freeAccent = free != null && free >= 0xff000000 && free <= 0xffffffff
+        ? Color(free)
+        : accentColor;
     _freeStyle = ProController.instance.featuresUnlocked ? style : freeStyle;
-    final wallpaper = prefs.getString('aurora_wallpaper');
-    // A picture that has since gone is simply forgotten.
-    wallpaperPath = wallpaper != null && File(wallpaper).existsSync()
-        ? wallpaper
-        : null;
+    wallpaperPath = _effectiveWallpaper(prefs);
     wallpaperDim =
         (prefs.getDouble('aurora_wallpaper_dim') ?? defaultWallpaperDim).clamp(
           0.0,
@@ -227,10 +308,10 @@ class AppearanceController extends ValueNotifier<ThemeMode> {
     }
     _previewEnds.remove(PreviewLook.style);
     _schedulePreviewTimer();
-    _freeStyle = style;
+    final sample = _savingPreview;
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('ui_style', style.name);
+    await _persistStyle(prefs, style, sample: sample);
   }
 
   /// Shows [path] behind the Aurora style, or the glow again when null.
@@ -245,12 +326,9 @@ class AppearanceController extends ValueNotifier<ThemeMode> {
     _previewEnds.remove(PreviewLook.wallpaper);
     _schedulePreviewTimer();
     notifyListeners();
+    final sample = _savingPreview;
     final prefs = await SharedPreferences.getInstance();
-    if (path == null) {
-      await prefs.remove('aurora_wallpaper');
-    } else {
-      await prefs.setString('aurora_wallpaper', path);
-    }
+    await _persistWallpaper(prefs, path, sample: sample);
   }
 
   Future<void> setWallpaperDim(double dim) async {
@@ -271,15 +349,16 @@ class AppearanceController extends ValueNotifier<ThemeMode> {
     }
     _previewEnds.remove(PreviewLook.accent);
     _schedulePreviewTimer();
-    _freeAccent = color;
+    final sample = _savingPreview;
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setInt('accent_color', color.toARGB32());
+    await _persistAccent(prefs, color, sample: sample);
   }
 
   @override
   void dispose() {
     _disposed = true;
+    ProController.instance.removeListener(_entitlementChanged);
     _previewTimer?.cancel();
     super.dispose();
   }

@@ -15,6 +15,7 @@ import '../../state/recurring_payment_store.dart';
 import 'recurring/recurring_payments_screen.dart';
 import '../../state/transaction_store.dart';
 import '../../state/sync_controller.dart';
+import '../../state/pro_controller.dart';
 import '../../state/home_layout.dart';
 import '../../state/upi_settings.dart';
 import '../components/common.dart';
@@ -177,13 +178,24 @@ class MoreScreen extends StatelessWidget {
         : ListenableBuilder(listenable: session, builder: (_, _) => row());
   }
 
-  Widget _proRow(BuildContext context) => MenuRow(
-    icon: Icons.workspace_premium_rounded,
-    tint: menuProTint,
-    highlight: true,
-    title: 'SimpleMoney Pro',
-    onTap: () =>
-        Navigator.of(context).push(FeatureRoute<void>(const ProScreen())),
+  Widget _proRow(BuildContext context) => ListenableBuilder(
+    listenable: ProController.instance,
+    builder: (context, _) {
+      final pro = ProController.instance;
+      final remaining = pro.previewRemaining;
+      final hours = (remaining.inMinutes / 60).ceil();
+      return MenuRow(
+        icon: Icons.workspace_premium_rounded,
+        tint: menuProTint,
+        highlight: true,
+        title: 'SimpleMoney Pro',
+        subtitle: pro.previewActive
+            ? 'Preview · ${hours > 0 ? '$hours h' : 'Under 1 h'} left'
+            : null,
+        onTap: () =>
+            Navigator.of(context).push(FeatureRoute<void>(const ProScreen())),
+      );
+    },
   );
 
   @override
@@ -226,6 +238,7 @@ class MoreScreen extends StatelessWidget {
                     MenuRow(
                       icon: Icons.insights_rounded,
                       title: 'Spending insights',
+                      proBadge: ProController.instance.featureLimitsEnabled,
                       onTap: () => Navigator.of(context).push(
                         FeatureRoute<void>(
                           SpendingInsightsScreen(
@@ -241,6 +254,7 @@ class MoreScreen extends StatelessWidget {
                     MenuRow(
                       icon: Icons.assessment_outlined,
                       title: 'Reports',
+                      proBadge: ProController.instance.featureLimitsEnabled,
                       onTap: () => Navigator.of(context).push(
                         FeatureRoute<void>(
                           FinancialReportsScreen(
@@ -253,6 +267,7 @@ class MoreScreen extends StatelessWidget {
                     MenuRow(
                       icon: Icons.show_chart_rounded,
                       title: 'Cash-flow forecast',
+                      proBadge: ProController.instance.featureLimitsEnabled,
                       onTap: () => Navigator.of(context).push(
                         FeatureRoute<void>(
                           CashFlowForecastScreen(
@@ -268,6 +283,7 @@ class MoreScreen extends StatelessWidget {
                     MenuRow(
                       icon: Icons.savings_rounded,
                       title: 'Savings goals',
+                      proBadge: ProController.instance.featureLimitsEnabled,
                       onTap: () => Navigator.of(context).push(
                         FeatureRoute<void>(
                           SavingsGoalsScreen(
@@ -382,6 +398,7 @@ class MoreScreen extends StatelessWidget {
                     MenuRow(
                       icon: Icons.auto_awesome_rounded,
                       title: 'AI assistant',
+                      proBadge: ProController.instance.aiRequiresPro,
                       subtitle: 'Connect ChatGPT or Claude',
                       onTap: () => _openAi(context),
                     ),

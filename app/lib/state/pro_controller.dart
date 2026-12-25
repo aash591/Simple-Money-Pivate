@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data/monetization_config.dart';
 import '../data/backup/sync_scope.dart';
+import '../data/backup/pro_preview.dart';
 import '../domain/holding.dart';
 
 import 'pro_offer.dart';
@@ -63,14 +64,92 @@ class ProController extends ChangeNotifier {
   /// Whether the free plan's limits (budgets, holdings, accent colours) are open: for
   /// Pro, and for everyone while [enforceLimits] is off. [isPro] stays the
   /// truth about what was bought.
-  bool get featuresUnlocked => isPro || !enforceLimits;
+  bool get featuresUnlocked => isPro || previewActive || !enforceLimits;
 
   /// Whether the AI assistant's questions and fixes are open: for Pro, and
   /// for everyone while [aiNeedsPro] is off.
-  bool get aiUnlocked => isPro || !aiRequiresPro;
+  bool get aiUnlocked => isPro || previewActive || !aiRequiresPro;
+
+  ProPreviewRecord? _preview;
+  final _previewElapsed = Stopwatch();
+  int _previewAnchor = 0;
+  bool _wasPreviewActive = false;
+  Timer? _previewTimer;
+
+  @visibleForTesting
+  DateTime Function() previewClock = DateTime.now;
+  int get _wall => previewClock().millisecondsSinceEpoch;
+  int get _previewNow {
+    final elapsed = _previewAnchor + _previewElapsed.elapsedMilliseconds;
+    return _wall > elapsed ? _wall : elapsed;
+  }
+
+  /// This is timed access, not a purchase or Play subscription. Never use
+  /// it to publish the paid ownership proof.
+  bool get previewUsed => _preview != null;
+  bool get previewActive =>
+      _preview?.active(_previewNow) == true && _wall >= _preview!.observedAt;
+  bool get previewExpired => _preview?.expired(_previewNow) == true;
+  String? get previewPromotionKey => previewExpired ? _preview?.owner : null;
+  DateTime? get previewEndsAt => _preview == null
+      ? null
+      : DateTime.fromMillisecondsSinceEpoch(_preview!.endsAt);
+  Duration get previewRemaining => previewActive
+      ? Duration(milliseconds: _preview!.endsAt - _previewNow)
+      : Duration.zero;
+
+  /// Bound only to the currently linked Google subject, refreshed by Sync.
+  /// A same-record refresh cannot restart the in-process elapsed clock.
+  void bindPreview(ProPreviewRecord? next) {
+    final before = _preview;
+    if (next?.owner == before?.owner &&
+        next?.startedAt == before?.startedAt &&
+        next?.verified == before?.verified &&
+        next?.observedAt == before?.observedAt) {
+      if (_wasPreviewActive != previewActive) _updatePreviewClock();
+      return;
+    }
+    final same =
+        next != null &&
+        before != null &&
+        next.owner == before.owner &&
+        next.startedAt == before.startedAt;
+    final previousNow = _previewNow;
+    _preview = next;
+    _previewTimer?.cancel();
+    _previewElapsed
+      ..stop()
+      ..reset();
+    _previewAnchor = same && previousNow > _wall ? previousNow : _wall;
+    if (next != null) _previewElapsed.start();
+    _updatePreviewClock();
+  }
+
+  void _updatePreviewClock() {
+    _previewTimer?.cancel();
+    _previewTimer = null;
+    _wasPreviewActive = previewActive;
+    if (previewActive) {
+      final remaining = previewRemaining;
+      const minute = Duration(minutes: 1);
+      _previewTimer = Timer(
+        remaining < minute ? remaining : minute,
+        _updatePreviewClock,
+      );
+    } else if (_preview case final record? when record.expired(_previewNow)) {
+      unawaited(
+        ProPreviewCache.markExpired(
+          record,
+          _previewNow,
+        ).catchError((Object _) {}),
+      );
+    }
+    notifyListeners();
+  }
 
   /// The effective AI policy, including overrides used by UI tests.
   bool get aiRequiresPro => aiNeedsPro;
+  bool get featureLimitsEnabled => enforceLimits;
 
   /// [MonetizationConfig.enforceProLimits] and
   /// [MonetizationConfig.aiNeedsPro]; tests change them to check each case.
@@ -299,6 +378,8 @@ class ProController extends ChangeNotifier {
   @override
   void dispose() {
     _purchases?.cancel();
+    _previewTimer?.cancel();
+    _previewElapsed.stop();
     super.dispose();
   }
 }
