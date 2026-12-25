@@ -6,7 +6,7 @@ const appCardGap = 28.0;
 
 /// Home packs more onto one screen than the other pages, so its cards sit
 /// closer together.
-const homeCardGap = 14.0;
+const homeCardGap = 18.0;
 
 List<BoxShadow> appCardShadows(Brightness brightness) => [
   BoxShadow(
