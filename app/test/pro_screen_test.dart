@@ -43,6 +43,20 @@ void main() {
     await tester.pump();
   }
 
+  Future<void> reveal(
+    WidgetTester tester,
+    Finder target, {
+    double delta = 360,
+  }) async {
+    await tester.scrollUntilVisible(
+      target,
+      delta,
+      maxScrolls: 30,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+  }
+
   setUp(() {
     pro.plans = const [];
     pro.storeAvailable = false;
@@ -77,38 +91,89 @@ void main() {
   testWidgets('unavailable Play offers retry and restore, no fake trial', (
     tester,
   ) async {
-    await open(tester);
-    expect(
-      find.text('Core money tracking stays free. No ads in Free or Pro.'),
-      findsOneWidget,
-    );
+    await open(tester, size: const Size(393, 852));
+    expect(find.text('Free forever'), findsOneWidget);
     expect(find.text('AI assistant'), findsNothing);
+    await reveal(tester, find.text('Plans and pricing'));
+    await reveal(tester, find.text('Try again'));
+    expect(find.text('Try again').hitTestable(), findsOneWidget);
     expect(
-      find.text("Google Play isn’t available on this device."),
+      find.text("Google Play isn't available on this device."),
       findsOneWidget,
     );
+    expect(find.text('Preview and trial'), findsNothing);
+    await reveal(tester, find.text('Restore purchases'));
     expect(find.text('Restore purchases'), findsOneWidget);
     expect(find.byKey(const Key('pro-purchase')), findsNothing);
   });
-  testWidgets('annual selected first, real terms; monthly can be chosen', (
+  testWidgets(
+    'free first, then Pro extras, eligible trial, and pricing; monthly can be chosen',
+    (tester) async {
+      pro.plans = samplePlans();
+      pro.storeAvailable = true;
+      ProController.aiNeedsPro = true;
+      await open(tester, size: const Size(393, 852));
+      expect(find.text('Free forever').hitTestable(), findsOneWidget);
+      expect(find.text('Transactions'), findsOneWidget);
+      expect(find.text('Loans & EMIs'), findsOneWidget);
+      expect(find.byKey(const Key('pro-purchase')).hitTestable(), findsNothing);
+      expect(
+        find.byKey(const ValueKey('pro-plan-yearly')).hitTestable(),
+        findsNothing,
+      );
+
+      final list = tester.widget<ListView>(
+        find.byKey(const Key('pro-features-scroll')),
+      );
+      final children =
+          (list.childrenDelegate as SliverChildListDelegate).children;
+      final free = children.indexWhere(
+        (child) => child.key == const Key('pro-free-forever'),
+      );
+      int heading(String title) =>
+          children.indexWhere((child) => child is Text && child.data == title);
+      final extras = heading('What Pro adds');
+      final trial = heading('Preview and trial');
+      final pricing = heading('Plans and pricing');
+      expect(free, 0);
+      expect(extras, greaterThan(free));
+      expect(trial, greaterThan(extras));
+      expect(pricing, greaterThan(trial));
+
+      await reveal(tester, find.text('AI assistant'));
+      await reveal(tester, find.text('Google Play trial available'));
+      expect(
+        find.textContaining('An eligible annual trial offers 2 months free'),
+        findsOneWidget,
+      );
+      await reveal(tester, find.byKey(const ValueKey('pro-plan-monthly')));
+      expect(find.text('Annual'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('pro-plan-monthly')));
+      await tester.pump();
+      await reveal(tester, find.byKey(const Key('pro-purchase')));
+      expect(find.text('Get Pro - INR 129/month'), findsOneWidget);
+      expect(
+        find.textContaining('INR 129/month, charged by Google Play'),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('annual remains default with exact eligible trial renewal', (
     tester,
   ) async {
     pro.plans = samplePlans();
     pro.storeAvailable = true;
-    ProController.aiNeedsPro = true;
-    await open(tester);
+    await open(tester, size: const Size(393, 852));
+    await reveal(tester, find.byKey(const Key('pro-purchase')));
     expect(find.text('Try Pro free for 2 months'), findsOneWidget);
     expect(find.textContaining('then INR 799/year'), findsOneWidget);
-    expect(find.text('Annual'), findsOneWidget);
-    expect(find.text('AI assistant'), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('pro-plan-monthly')));
-    await tester.pump();
-    expect(find.text('Get Pro - INR 129/month'), findsOneWidget);
+    final terms = find.byKey(const Key('pro-purchase-terms'));
     expect(
-      find.textContaining('INR 129/month, charged by Google Play'),
-      findsOneWidget,
+      tester.getTopLeft(terms).dy,
+      lessThan(tester.getTopLeft(find.byKey(const Key('pro-purchase'))).dy),
     );
-    expect(tester.takeException(), isNull);
   });
   testWidgets('monthly fallback and lifetime selection remain possible', (
     tester,
@@ -116,9 +181,16 @@ void main() {
     pro.plans = samplePlans(annual: false);
     pro.storeAvailable = true;
     await open(tester);
+    await reveal(tester, find.byKey(const Key('pro-purchase')));
     expect(find.text('Get Pro - INR 129/month'), findsOneWidget);
+    await reveal(
+      tester,
+      find.byKey(const ValueKey('pro-plan-lifetime')),
+      delta: -360,
+    );
     await tester.tap(find.byKey(const ValueKey('pro-plan-lifetime')));
     await tester.pump();
+    await reveal(tester, find.byKey(const Key('pro-purchase')));
     expect(find.text('Get lifetime Pro - INR 2999'), findsOneWidget);
     expect(
       find.text('One payment of INR 2999. No subscription.'),
@@ -130,6 +202,7 @@ void main() {
     pro.storeAvailable = true;
     pro.pending = true;
     await open(tester);
+    await reveal(tester, find.byKey(const Key('pro-purchase')));
     expect(
       tester
           .widget<FilledButton>(find.byKey(const Key('pro-purchase')))
@@ -157,14 +230,15 @@ void main() {
       brightness: Brightness.dark,
       scale: 1.3,
     );
-    await tester.scrollUntilVisible(
-      find.byKey(const Key('pro-purchase')),
-      180,
-      scrollable: find.byType(Scrollable).first,
-    );
+    expect(find.text('Free forever').hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await reveal(tester, find.byKey(const Key('pro-purchase')));
     expect(find.text('Try Pro free for 2 months'), findsOneWidget);
     expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
     await open(tester, size: const Size(1440, 900));
+    expect(find.text('Free forever').hitTestable(), findsOneWidget);
+    await reveal(tester, find.byKey(const Key('pro-purchase')));
     expect(find.text('Try Pro free for 2 months'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -200,12 +274,8 @@ void main() {
     await tester.runAsync(loadPreviewFonts);
     pro.plans = samplePlans();
     pro.storeAvailable = true;
-    for (final (label, size, brightness) in [
-      ('phone-dark', const Size(393, 852), Brightness.dark),
-      ('wide-light', const Size(1366, 900), Brightness.light),
-    ]) {
-      await open(tester, size: size, brightness: brightness);
-      await tester.pumpAndSettle();
+
+    Future<void> capture(String name) async {
       final boundary =
           screenshot.currentContext!.findRenderObject()!
               as RenderRepaintBoundary;
@@ -215,9 +285,29 @@ void main() {
             .buffer
             .asUint8List();
         await Directory('build/pro_preview').create(recursive: true);
-        await File('build/pro_preview/$label.png').writeAsBytes(bytes);
+        await File('build/pro_preview/$name.png').writeAsBytes(bytes);
         image.dispose();
       });
+    }
+
+    for (final (label, size, brightness) in [
+      ('phone-dark', const Size(393, 852), Brightness.dark),
+      ('wide-light', const Size(1366, 900), Brightness.light),
+    ]) {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await open(tester, size: size, brightness: brightness);
+      await tester.pumpAndSettle();
+      await capture(label);
+      final extras = find.text('What Pro adds');
+      await reveal(tester, extras);
+      await Scrollable.ensureVisible(tester.element(extras), alignment: 0);
+      await tester.pumpAndSettle();
+      await capture('$label-pro');
+      final pricing = find.text('Plans and pricing');
+      await reveal(tester, pricing);
+      await Scrollable.ensureVisible(tester.element(pricing), alignment: 0);
+      await tester.pumpAndSettle();
+      await capture('$label-plans');
     }
   });
 }

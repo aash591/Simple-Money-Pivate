@@ -7,6 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../../data/monetization_config.dart';
 import '../../../data/play_store.dart';
+import '../../../data/platform_info.dart';
 import '../../../state/pro_controller.dart';
 import '../../../state/sync_controller.dart';
 import 'pro_preview_card.dart';
@@ -17,6 +18,7 @@ import '../../components/action_buttons.dart';
 import '../../components/app_toast.dart';
 import '../../components/common.dart';
 import '../../components/feature_page.dart';
+import '../../components/free_forever_features.dart';
 import '../help/about/legal_screen.dart';
 import '../help/about/privacy_policy_screen.dart';
 import 'pro_thanks.dart';
@@ -93,7 +95,7 @@ class _ProScreenState extends State<ProScreen>
         Icons.assessment_outlined,
         Color(0xff0f9d7a),
         'Financial reports',
-        'Create private, scoped financial reports and PDF summaries',
+        'Private reports and PDF summaries',
       ),
       const ThanksPerk(
         Icons.calculate_outlined,
@@ -136,8 +138,8 @@ class _ProScreenState extends State<ProScreen>
       const ThanksPerk(
         Icons.stacked_line_chart_rounded,
         Color(0xffe8830c),
-        'Unlimited capped holdings',
-        'Funds, ETFs, crypto, metals and forex',
+        'Unlimited portfolio holdings',
+        'Funds, ETFs, crypto, metals and foreign currencies',
       ),
     ],
   ];
@@ -199,6 +201,7 @@ class _ProScreenState extends State<ProScreen>
     final text = Theme.of(context).textTheme;
     final scheme = Theme.of(context).colorScheme;
     final plans = _ordered;
+    final perks = _perks;
     final annual = _plan(ProPlanKind.yearly);
     final monthly = _plan(ProPlanKind.monthly);
     final selected = _plan(_selected) ?? plans.firstOrNull;
@@ -207,176 +210,190 @@ class _ProScreenState extends State<ProScreen>
     final monthlyEquivalent = annual == null
         ? null
         : ProOfferCopy.monthlyEquivalent(annual, locale);
+    final sync = SyncScope.maybeOf(context);
+    final trial = annual?.trialInfo;
+    final previewSupported = sync?.supported == true;
+
+    Widget heading(String title) => Text(
+      title,
+      style: text.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+    );
+
+    // One ordered scroll. In particular, the checkout CTA is not docked
+    // over the opening Free section. The user sees the free commitment
+    // and what the optional extras do before any offer or price.
     return FeaturePage(
       title: 'Simple Money Pro',
       titleIcon: Icon(Icons.workspace_premium_rounded, color: scheme.primary),
-      child: LayoutBuilder(
-        builder: (context, box) {
-          final content = <Widget>[
+      child: ListView(
+        key: const Key('pro-features-scroll'),
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
+        children: [
+          FreeForeverFeatures(
+            key: const Key('pro-free-forever'),
+            smsSupported: isAndroidPlatform,
+            driveSupported: sync?.supported ?? true,
+          ),
+          if (perks.isNotEmpty) ...[
+            const SizedBox(height: 28),
+            heading('What Pro adds'),
+            const SizedBox(height: 6),
             Text(
               ProOfferCopy.headline(locale, annual),
-              style: text.headlineSmall?.copyWith(fontWeight: FontWeight.w800),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'Core money tracking stays free. No ads in Free or Pro.',
               style: text.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
             ),
-            const SizedBox(height: 18),
-            if (SyncScope.maybeOf(context) case final sync?
-                when sync.supported) ...[
-              ProPreviewCard(sync: sync),
-              const SizedBox(height: 16),
-            ],
-            if (_pro.loadingPlans)
-              const Center(
-                child: Padding(
-                  padding: EdgeInsets.all(20),
-                  child: CircularProgressIndicator(),
-                ),
-              )
-            else if (plans.isEmpty)
-              MoneyCard(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      _pro.storeAvailable
-                          ? 'Pro plans are unavailable right now.'
-                          : 'Google Play isn’t available on this device.',
+            const SizedBox(height: 12),
+            MoneyCard(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (final perk in perks) ...[
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(perk.icon, size: 22, color: scheme.primary),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                perk.title,
+                                style: text.titleSmall?.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              const SizedBox(height: 3),
+                              Text(
+                                perk.subtitle,
+                                style: text.bodySmall?.copyWith(
+                                  color: scheme.onSurfaceVariant,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: 8),
-                    TextButton(
-                      onPressed: _pro.loadPlans,
-                      child: const Text('Try again'),
-                    ),
+                    if (perk != perks.last) const SizedBox(height: 14),
                   ],
-                ),
-              )
-            else
-              for (final plan in plans)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: _PurchasePlanCard(
-                    key: ValueKey('pro-plan-${plan.kind.name}'),
-                    plan: plan,
-                    selected: plan.kind == selected?.kind,
-                    equivalent: plan.kind == ProPlanKind.yearly
-                        ? monthlyEquivalent
-                        : null,
-                    savings: plan.kind == ProPlanKind.yearly ? savings : null,
-                    onTap: _pro.purchasing || _pro.pending
-                        ? null
-                        : () => setState(() => _selected = plan.kind),
-                  ),
-                ),
-            const SizedBox(height: 8),
-            if (_perks.isNotEmpty) ...[
-              Text(
-                'What Pro unlocks',
-                style: text.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+                ],
               ),
-              const SizedBox(height: 10),
+            ),
+          ],
+          if (previewSupported || trial != null) ...[
+            const SizedBox(height: 28),
+            heading('Preview and trial'),
+            const SizedBox(height: 12),
+            if (previewSupported) ProPreviewCard(sync: sync!),
+            if (previewSupported && trial != null) const SizedBox(height: 12),
+            if (trial != null)
               MoneyCard(
-                child: Column(
+                padding: const EdgeInsets.all(16),
+                child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    for (final perk in _perks) ...[
-                      Row(
+                    Icon(Icons.event_available_outlined, color: scheme.primary),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Icon(perk.icon, size: 22, color: scheme.primary),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  perk.title,
-                                  style: text.titleSmall?.copyWith(
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                                const SizedBox(height: 3),
-                                Text(
-                                  perk.subtitle,
-                                  style: text.bodySmall?.copyWith(
-                                    color: scheme.onSurfaceVariant,
-                                  ),
-                                ),
-                              ],
+                          Text(
+                            'Google Play trial available',
+                            style: text.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w700,
                             ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            'An eligible annual trial offers ${trial.durationLabel} free. '
+                            'Review the renewal price and cancellation terms below before choosing it.',
+                            style: text.bodyMedium,
                           ),
                         ],
                       ),
-                      if (perk != _perks.last) const SizedBox(height: 14),
-                    ],
+                    ),
                   ],
                 ),
               ),
-              if (ProController.enforceLimits) ...[
-                const SizedBox(height: 8),
-                Text(
-                  'Free includes 7 mutual funds and 7 ETFs, and 3 each of crypto, metals and forex. Stocks are already unlimited.',
-                  style: text.bodySmall?.copyWith(
-                    color: scheme.onSurfaceVariant,
-                  ),
-                ),
-              ],
-            ],
-            const SizedBox(height: 10),
-            Wrap(
-              spacing: 8,
-              children: [
-                TextButton(
-                  onPressed: () =>
-                      Navigator.of(context)
-                          .push(FeatureRoute<void>(const LegalScreen())),
-                  child: const Text('Terms'),
-                ),
-                TextButton(
-                  onPressed: () => Navigator.of(context)
-                      .push(FeatureRoute<void>(const PrivacyPolicyScreen())),
-                  child: const Text('Privacy'),
-                ),
-                TextButton(
-                  onPressed: _manage,
-                  child: const Text('Manage or cancel'),
-                ),
-              ],
-            ),
-          ];
-          final footer = _paymentFooter(
-            context,
-            !_pro.loadingPlans ? selected : null,
-          );
-          // Preserve a reachable CTA in very short windows and for larger text.
-          final scrollFooter =
-              box.maxHeight < 480 ||
-              MediaQuery.textScalerOf(context).scale(16) > 22;
-          if (scrollFooter)
-            return SingleChildScrollView(
-              padding: const EdgeInsets.all(16),
+          ],
+          const SizedBox(height: 28),
+          heading('Plans and pricing'),
+          const SizedBox(height: 6),
+          Text(
+            'Choose Pro only if you want the extras.',
+            style: text.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
+          ),
+          const SizedBox(height: 12),
+          if (_pro.loadingPlans)
+            const Center(
+              child: Padding(
+                padding: EdgeInsets.all(20),
+                child: CircularProgressIndicator(),
+              ),
+            )
+          else if (plans.isEmpty)
+            MoneyCard(
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [...content, footer],
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    _pro.storeAvailable
+                        ? 'Pro plans are unavailable right now.'
+                        : 'Google Play isn\'t available on this device.',
+                  ),
+                  const SizedBox(height: 8),
+                  TextButton(
+                    onPressed: _pro.loadPlans,
+                    child: const Text('Try again'),
+                  ),
+                ],
               ),
-            );
-          return Column(
-            children: [
-              Expanded(
-                child: ListView(
-                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
-                  children: content,
+            )
+          else
+            for (final plan in plans)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: _PurchasePlanCard(
+                  key: ValueKey('pro-plan-${plan.kind.name}'),
+                  plan: plan,
+                  selected: plan.kind == selected?.kind,
+                  equivalent: plan.kind == ProPlanKind.yearly
+                      ? monthlyEquivalent
+                      : null,
+                  savings: plan.kind == ProPlanKind.yearly ? savings : null,
+                  onTap: _pro.purchasing || _pro.pending
+                      ? null
+                      : () => setState(() => _selected = plan.kind),
                 ),
               ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-                child: footer,
+          const SizedBox(height: 12),
+          _paymentFooter(context, !_pro.loadingPlans ? selected : null),
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 8,
+            children: [
+              TextButton(
+                onPressed: () =>
+                    Navigator.of(context)
+                        .push(FeatureRoute<void>(const LegalScreen())),
+                child: const Text('Terms'),
+              ),
+              TextButton(
+                onPressed: () =>
+                    Navigator.of(context)
+                        .push(FeatureRoute<void>(const PrivacyPolicyScreen())),
+                child: const Text('Privacy'),
+              ),
+              TextButton(
+                onPressed: _manage,
+                child: const Text('Manage or cancel'),
               ),
             ],
-          );
-        },
+          ),
+        ],
       ),
     );
   }
@@ -405,6 +422,13 @@ class _ProScreenState extends State<ProScreen>
             ),
           ),
         if (plan != null) ...[
+          Text(
+            ProOfferCopy.terms(plan),
+            key: const Key('pro-purchase-terms'),
+            textAlign: TextAlign.center,
+            style: text.bodySmall?.copyWith(height: 1.35),
+          ),
+          const SizedBox(height: 8),
           FilledButton(
             key: const Key('pro-purchase'),
             onPressed: _pro.purchasing || _pro.pending || _restoring
@@ -421,13 +445,6 @@ class _ProScreenState extends State<ProScreen>
                     child: CircularProgressIndicator(strokeWidth: 2),
                   )
                 : Text(ProOfferCopy.cta(plan), textAlign: TextAlign.center),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            ProOfferCopy.terms(plan),
-            key: const Key('pro-purchase-terms'),
-            textAlign: TextAlign.center,
-            style: text.bodySmall?.copyWith(height: 1.35),
           ),
         ],
         Center(

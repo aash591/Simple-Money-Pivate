@@ -31,6 +31,17 @@ For users who never start a Pro preview, the first eligible Play offer may appea
 
 Explain why before asking: preview a genuine applicable Pro insight or feature if available. Do not manufacture scary numbers or show another person's data. For brand-new datasets use a clearly marked example illustration or neutral copy.
 
+### Accepted onboarding order
+
+1. Welcome / **Free forever**: list all permanent core features and realistic free allowances before showing a premium offer; never imply a bank record or loan history is behind a paywall.
+2. Currency selection.
+3. Theme, accent color and (Aurora) wallpaper; use the existing theme picker and small Pro badges.
+4. What Pro adds, then optional Google-linked 48-hour preview. People may choose free Drive backup only or skip; after preview sign-in, Continue must not request Google sign-in again.
+5. Optional SMS permission on supported Android devices; review accounts and import only if SMS tracking is enabled.
+6. Finish without a mandatory purchase, account or permission.
+
+The non-owned Pro screen should likewise begin with explicitly named Free forever services, then Pro benefits, the optional preview and eligible offer, and only then prices, renewal terms and purchase. Existing owned-plan screen and entitlement rules stay unchanged.
+
 ## 4. Pro screen visual hierarchy
 
 1. Compact app-native hero: “Spend a little to understand where the rest goes.” Badge: “No ads, for everyone.” Use one useful visual such as a real, privacy-safe insight illustration, not a giant crown occupying the viewport.

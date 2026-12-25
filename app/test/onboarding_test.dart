@@ -11,6 +11,9 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:simple_money/data/backup/sync_repository.dart';
+import 'package:simple_money/data/backup/sync_restore.dart';
+import 'package:simple_money/data/backup/pro_preview.dart';
+import 'package:simple_money/data/backup/sync_scope.dart';
 import 'package:simple_money/data/bank_sms_parser.dart';
 import 'package:simple_money/data/db/app_database.dart';
 import 'package:simple_money/data/repositories/account_repository.dart';
@@ -62,6 +65,42 @@ class _Sync extends SyncController {
   _Sync(super.repository);
   @override
   bool get supported => true;
+}
+
+class _PreviewSync extends _Sync {
+  _PreviewSync(super.repository);
+  int signIns = 0;
+  int activations = 0;
+
+  @override
+  Future<void> refresh() async {}
+
+  @override
+  Future<SyncBackup?> connect() async {
+    signIns++;
+    status = const SyncStatus(
+      enabled: true,
+      pending: 0,
+      email: 'preview@example.invalid',
+    );
+    notifyListeners();
+    return null;
+  }
+
+  @override
+  Future<bool> activateProPreview() async {
+    activations++;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    ProController.instance.bindPreview(
+      ProPreviewRecord(
+        owner: syncOwner('synthetic-preview-user'),
+        startedAt: now,
+        observedAt: now,
+      ),
+    );
+    notifyListeners();
+    return true;
+  }
 }
 
 void main() {
@@ -149,19 +188,66 @@ void main() {
 
   Future<SharedPreferences> prefs() => SharedPreferences.getInstance();
 
+  testWidgets(
+    'optional Pro preview signs in once; Continue does not sign in again',
+    (tester) async {
+      final sync = _PreviewSync(SyncRepository(db));
+      addTearDown(sync.dispose);
+      addTearDown(() => ProController.instance.bindPreview(null));
+      await open(tester, sync: sync);
+      await waitFor(tester, () => shows('Welcome to Simple Money'));
+      await tester.tap(find.text('Get started'));
+      await waitFor(tester, () => shows('Try all Pro features'));
+      final activate = find.byKey(const Key('activate-pro-preview'));
+      await tester.ensureVisible(activate);
+      await tester.pumpAndSettle();
+      await tester.tap(activate);
+      await waitFor(tester, () => ProController.instance.previewActive);
+      expect(sync.signIns, 1);
+      expect(sync.activations, 1);
+      expect(find.text('Free backup only'), findsNothing);
+      await tester.tap(find.text('Continue'));
+      await waitFor(tester, () => shows('Not now'));
+      await tester.tap(find.text('Not now'));
+      await waitFor(tester, () => shows('Track spending automatically'));
+      expect(sync.signIns, 1);
+      expect(sync.activations, 1);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets('backup, then SMS; Skip finishes without asking', (tester) async {
     final sync = _Sync(SyncRepository(db));
     addTearDown(sync.dispose);
     await open(tester, sync: sync);
     await waitFor(tester, () => shows('Welcome to Simple Money'));
     expect(find.bySemanticsLabel('Step 1 of 5'), findsOneWidget);
+    expect(find.text('Free forever'), findsOneWidget);
+    expect(find.text('Auto SMS tracking'), findsOneWidget);
+    expect(find.text('Drive backup'), findsOneWidget);
+    expect(find.text('7 budgets'), findsOneWidget);
+    expect(shows('7 mutual funds and 7 ETFs'), isTrue);
+    expect(find.byKey(const Key('activate-pro-preview')), findsNothing);
+    expect(
+      tester.getTopLeft(find.text('Free forever')).dy,
+      lessThan(tester.getTopLeft(find.byType(OnboardingSmsExample)).dy),
+    );
+
     expect(shows('same Google account'), isTrue);
     expect(shows('No Simple Money account needed'), isTrue);
     final heroTop = tester.getRect(find.byType(HeroSlot).last).top;
     final heroSize = tester.getSize(find.byType(HeroSlot).last);
     await tester.tap(find.text('Get started'));
-    await waitFor(tester, () => shows('Sync and back up'));
-    expect(find.text('Continue with Google'), findsOneWidget);
+    await waitFor(tester, () => shows('Try all Pro features'));
+    expect(find.text('Free backup only'), findsOneWidget);
+    expect(find.byKey(const Key('activate-pro-preview')), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text('What Pro adds')).dy,
+      lessThan(
+        tester.getTopLeft(find.byKey(const Key('activate-pro-preview'))).dy,
+      ),
+    );
+
     expect(shows('Free keeps Android devices separate'), isTrue);
     expect(shows('No Simple Money account needed'), isTrue);
     // Says where the backup lives, before asking to sign in.
@@ -181,7 +267,7 @@ void main() {
     // Back returns to the backup step, including the visible affordance
     // needed on desktop.
     await tester.tap(find.byKey(const Key('onboarding-back')));
-    await waitFor(tester, () => shows('Sync and back up'));
+    await waitFor(tester, () => shows('Try all Pro features'));
     await tester.tap(find.text('Skip'));
     await waitFor(tester, () => shows('Track spending automatically'));
 
@@ -391,10 +477,12 @@ void main() {
       await open(tester, sync: sync);
       await waitFor(tester, () => shows('Welcome to Simple Money'));
       expect(find.byType(OnboardingSmsExample), findsNothing);
-      expect(shows('Track accounts and everyday expenses'), isTrue);
+      expect(shows('Transactions'), isTrue);
+      expect(shows('Accounts'), isTrue);
+      expect(shows('Auto SMS tracking'), isFalse);
       expect(shows('No ads'), isTrue);
       await tester.tap(find.text('Get started'));
-      await waitFor(tester, () => shows('Sync and back up'));
+      await waitFor(tester, () => shows('Try all Pro features'));
       await tester.tap(find.text('Skip'));
       await waitFor(tester, () => done);
       expect(inbox.requests, 0);
@@ -648,6 +736,12 @@ void main() {
 
       await waitFor(tester, () => shows('Welcome to Simple Money'));
       await shot('01-welcome');
+      await tester.ensureVisible(
+        find.text(
+          "Your saved money records won't be locked without a subscription.",
+        ),
+      );
+      await shot('01b-free-details');
       await tester.tap(find.text('Get started'));
       await waitFor(tester, () => shows('Choose your currency'));
       await shot('02-currency');
@@ -667,8 +761,10 @@ void main() {
       tester.view.physicalSize = const Size(390, 844);
       await tester.pumpAndSettle();
       await tester.tap(find.text('Continue'));
-      await waitFor(tester, () => shows('Sync and back up'));
+      await waitFor(tester, () => shows('Try all Pro features'));
       await shot('03-backup');
+      await tester.ensureVisible(find.byKey(const Key('activate-pro-preview')));
+      await shot('03b-preview-action');
       await tester.tap(find.text('Skip'));
       await waitFor(tester, () => shows('Track spending automatically'));
       await shot('04-sms');

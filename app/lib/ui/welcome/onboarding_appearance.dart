@@ -6,12 +6,15 @@ import '../components/aurora_background_picker.dart';
 import '../components/common.dart';
 import '../components/glass_surface.dart';
 import '../theme/app_theme.dart';
+import '../more/settings/theme_screen.dart' show AppearanceAccentPalette;
+import 'onboarding_pro_benefits.dart';
 
 /// The same appearance controller and one-hour style preview as Settings.
 /// The one-hour local look sample is distinct from the signed-in 48-hour
 /// Pro preview. Neither starts a subscription.
 class OnboardingAppearance extends StatefulWidget {
-  const OnboardingAppearance({super.key});
+  const OnboardingAppearance({super.key, this.includeProIntroduction = true});
+  final bool includeProIntroduction;
 
   @override
   State<OnboardingAppearance> createState() => _OnboardingAppearanceState();
@@ -49,8 +52,7 @@ class _OnboardingAppearanceState extends State<OnboardingAppearance> {
       builder: (context, _) {
         final pro = ProController.instance;
         final unlocked = pro.featuresUnlocked;
-        final preview =
-            !unlocked && settings.previewEnd(PreviewLook.style) != null;
+        final preview = !unlocked && settings.nextPreviewEnd != null;
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -155,6 +157,10 @@ class _OnboardingAppearanceState extends State<OnboardingAppearance> {
                 ],
               ),
             ),
+            const SizedBox(height: 16),
+            SectionTitle('Accent color'),
+            const SizedBox(height: 8),
+            AppearanceAccentPalette(settings: settings),
             if (settings.style == AppStyle.aurora) ...[
               const SizedBox(height: 16),
               AuroraBackgroundPicker(settings: settings, onboarding: true),
@@ -166,81 +172,27 @@ class _OnboardingAppearanceState extends State<OnboardingAppearance> {
                 style: text.bodySmall?.copyWith(color: theme.colorScheme.error),
               ),
             ],
-            const SizedBox(height: 22),
-            Text(
-              'More when you need it',
-              style: text.titleLarge?.copyWith(fontWeight: FontWeight.w700),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              'Track transactions, accounts and everyday budgets free.',
-              style: text.bodyMedium?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
+            if (widget.includeProIntroduction) ...[
+              const SizedBox(height: 22),
+              const OnboardingProBenefits(),
+              const SizedBox(height: 10),
+              Text(
+                pro.isPro
+                    ? 'Already included with your Pro plan.'
+                    : pro.previewActive
+                    ? 'All Pro features are included in your preview. No subscription starts here.'
+                    : pro.previewExpired
+                    ? 'Your Pro preview has ended. See available Pro plans anytime.'
+                    : 'Explore Pro anytime. No subscription starts here.',
+                style: text.bodySmall?.copyWith(height: 1.35),
               ),
-            ),
-            const SizedBox(height: 10),
-            const MoneyCard(
-              padding: EdgeInsets.all(12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Simple Money Pro',
-                    style: TextStyle(fontWeight: FontWeight.w700),
-                  ),
-                  SizedBox(height: 10),
-                  _Benefit(
-                    Icons.insights_rounded,
-                    'Spending insights and cash-flow forecasts',
-                  ),
-                  _Benefit(
-                    Icons.savings_outlined,
-                    'Savings goals and loan repayment planning',
-                  ),
-                  _Benefit(
-                    Icons.description_outlined,
-                    'Financial reports and all-device sync',
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 10),
-            Text(
-              pro.isPro
-                  ? 'Already included with your Pro plan.'
-                  : pro.previewActive
-                  ? 'All Pro features are included in your preview. No subscription starts here.'
-                  : pro.previewExpired
-                  ? 'Your Pro preview has ended. See available Pro plans anytime.'
-                  : 'Sign in to try all Pro features for 48 hours. No subscription starts here.',
-              style: text.bodySmall?.copyWith(height: 1.35),
-            ),
+            ],
             const SizedBox(height: 16),
           ],
         );
       },
     );
   }
-}
-
-class _Benefit extends StatelessWidget {
-  const _Benefit(this.icon, this.label);
-  final IconData icon;
-  final String label;
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: 8),
-    child: Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Icon(icon, size: 19, color: Theme.of(context).colorScheme.primary),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Text(label, style: Theme.of(context).textTheme.bodyMedium),
-        ),
-      ],
-    ),
-  );
 }
 
 class _LookTile extends StatelessWidget {

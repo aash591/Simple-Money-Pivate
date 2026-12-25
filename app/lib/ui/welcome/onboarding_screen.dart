@@ -35,6 +35,7 @@ import 'backup_welcome_screen.dart';
 import 'onboarding_design.dart';
 import 'onboarding_appearance.dart';
 import '../components/common.dart';
+import '../components/free_forever_features.dart';
 import 'setup_art.dart';
 
 enum _Step { welcome, currency, appearance, backup, sms, accounts, save }
@@ -442,7 +443,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               _Step.appearance => Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const OnboardingAppearance(),
+                  OnboardingAppearance(
+                    includeProIntroduction: !_steps!.contains(_Step.backup),
+                  ),
                   if (widget.sync case final sync?
                       when sync.supported &&
                           !_steps!.contains(_Step.backup)) ...[
@@ -680,7 +683,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                 )
               else
                 GoogleSignInButton(
-                  label: 'Continue with Google',
+                  label: 'Free backup only',
                   busy: busy,
                   busyLabel: sync.restoring ? 'Restoring your data…' : null,
                   onPressed: _connect,
@@ -911,29 +914,17 @@ class _WelcomeContent extends StatelessWidget {
         ? 'See where your money goes. Supported bank SMS can become categorized transactions automatically.'
         : 'See where your money goes. Track accounts, spending, and budgets in one place.',
     children: [
-      const SizedBox(height: 18),
-      if (smsSupported)
-        OnboardingSmsExample(currency: currency)
-      else
-        const OnboardingInfoCard([
-          (
-            Icons.account_balance_wallet_outlined,
-            'Track accounts and everyday expenses.',
-          ),
-          (
-            Icons.pie_chart_outline,
-            'See spending by category and plan budgets.',
-          ),
-        ]),
       const SizedBox(height: 16),
-      const OnboardingTrust(),
-      if (driveSupported) ...[
-        const SizedBox(height: 12),
-        Text(
-          'Data stays on your device. Free backs up Android separately; web browsers using the same Google account sync together. Pro syncs all devices. No Simple Money account needed.',
-          style: Theme.of(context).textTheme.bodySmall?.copyWith(height: 1.4),
-        ),
+      FreeForeverFeatures(
+        smsSupported: smsSupported,
+        driveSupported: driveSupported,
+      ),
+      if (smsSupported) ...[
+        const SizedBox(height: 14),
+        OnboardingSmsExample(currency: currency),
       ],
+      const SizedBox(height: 12),
+      const OnboardingTrust(),
     ],
   );
 }

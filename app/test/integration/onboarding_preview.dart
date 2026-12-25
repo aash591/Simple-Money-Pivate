@@ -146,7 +146,7 @@ void main() {
     await waitFor('Choose your currency');
     await shot('currency');
     await tap('Continue');
-    await waitFor('Sync and back up');
+    await waitFor('Try all Pro features');
     await shot('backup');
     await tap('Skip');
     await waitFor('Track spending automatically');

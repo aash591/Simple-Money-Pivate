@@ -401,6 +401,18 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      expect(find.text('Free forever').hitTestable(), findsOneWidget);
+      expect(
+        find.byKey(const Key('activate-pro-preview')).hitTestable(),
+        findsNothing,
+      );
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('activate-pro-preview')),
+        340,
+        scrollable: find.byType(Scrollable).first,
+        maxScrolls: 30,
+      );
+      await tester.pumpAndSettle();
       expect(find.text('Start 48-hour preview'), findsOneWidget);
       expect(drive.writes, 0);
       await tester.runAsync(() async {

@@ -106,48 +106,7 @@ class ThemeScreen extends StatelessWidget {
                 'Accent color',
                 'Make SimpleMoney yours. Purple is the default.',
               ),
-              MoneyCard(
-                padding: const EdgeInsets.fromLTRB(18, 20, 18, 20),
-                child: Column(
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                      children: [
-                        for (final entry in freeColors.entries)
-                          _AccentSwatch(
-                            name: entry.key,
-                            color: entry.value,
-                            selected: settings.accentColor == entry.value,
-                            onTap: () =>
-                                _pickColor(context, settings, entry.value),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 16),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                      children: [
-                        for (final entry in proColors.entries)
-                          _AccentSwatch(
-                            name: entry.key,
-                            color: entry.value,
-                            pro: showBadge,
-                            selected: settings.accentColor == entry.value,
-                            onTap: () =>
-                                _pickColor(context, settings, entry.value),
-                          ),
-                        _PaletteSwatch(
-                          locked: showBadge,
-                          custom: colors.containsValue(settings.accentColor)
-                              ? null
-                              : settings.accentColor,
-                          onTap: () => _pickCustom(context, settings),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
+              AppearanceAccentPalette(settings: settings),
             ],
           );
         },
@@ -198,6 +157,64 @@ class ThemeScreen extends StatelessWidget {
     );
     if (picked == null || !context.mounted) return;
     await _pickColor(context, settings, picked);
+  }
+}
+
+/// The exact same permanent and Pro accent choices in onboarding and Settings.
+class AppearanceAccentPalette extends StatelessWidget {
+  const AppearanceAccentPalette({super.key, required this.settings});
+  final AppearanceController settings;
+
+  @override
+  Widget build(BuildContext context) {
+    final showBadge =
+        !ProController.instance.isPro && ProController.enforceLimits;
+    return MoneyCard(
+      padding: const EdgeInsets.fromLTRB(12, 14, 12, 14),
+      child: Column(
+        children: [
+          Wrap(
+            alignment: WrapAlignment.spaceEvenly,
+            spacing: 10,
+            runSpacing: 10,
+            children: [
+              for (final entry in ThemeScreen.freeColors.entries)
+                _AccentSwatch(
+                  name: entry.key,
+                  color: entry.value,
+                  selected: settings.accentColor == entry.value,
+                  onTap: () =>
+                      ThemeScreen._pickColor(context, settings, entry.value),
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            alignment: WrapAlignment.spaceEvenly,
+            spacing: 10,
+            runSpacing: 10,
+            children: [
+              for (final entry in ThemeScreen.proColors.entries)
+                _AccentSwatch(
+                  name: entry.key,
+                  color: entry.value,
+                  pro: showBadge,
+                  selected: settings.accentColor == entry.value,
+                  onTap: () =>
+                      ThemeScreen._pickColor(context, settings, entry.value),
+                ),
+              _PaletteSwatch(
+                locked: showBadge,
+                custom: ThemeScreen.colors.containsValue(settings.accentColor)
+                    ? null
+                    : settings.accentColor,
+                onTap: () => ThemeScreen._pickCustom(context, settings),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
   }
 }
 
