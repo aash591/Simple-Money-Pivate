@@ -240,7 +240,19 @@ void main() {
       } else if (type == WorkTimeToAffordScreen) {
         await enter('Purchase price', '25000');
         await enter('Already set aside (optional)', '5000');
-        await enter('Take-home hourly pay', '250');
+        await tester.ensureVisible(find.text('Monthly').first);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Monthly').first);
+        await tester.pumpAndSettle();
+        // A real choice sheet distinguishes two-week and twice-monthly pay.
+        expect(find.text('Every 2 weeks'), findsOneWidget);
+        expect(find.text('Twice a month'), findsOneWidget);
+        await shot('work_pay_period_selector');
+        await tester.tap(find.text('Monthly').last);
+        await tester.pumpAndSettle();
+        await enter('Take-home monthly salary', '30000');
+        await enter('Days/week', '6');
+        await enter('Paid hours/day', '8');
       } else if (type == SalaryCalculatorScreen) {
         await enter('Gross pay', '50000');
       }

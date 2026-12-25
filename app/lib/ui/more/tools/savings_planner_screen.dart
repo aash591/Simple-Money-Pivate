@@ -3,9 +3,11 @@ import 'package:intl/intl.dart';
 
 import '../../../domain/account.dart';
 import '../../../domain/savings_planner.dart';
+import '../../../domain/salary_calculator.dart';
 import '../../../state/main_currency_controller.dart';
 import '../../components/common.dart';
 import '../../components/app_form_controls.dart';
+import '../../components/choice_list_sheet.dart';
 import '../../components/date_picker_sheet.dart';
 import '../../components/feature_page.dart';
 import '../../components/money_amount_text.dart';
@@ -56,7 +58,12 @@ class _SavingsEditorState extends State<_SavingsEditor> {
   final _target = TextEditingController();
   final _saved = TextEditingController();
   final _contribution = TextEditingController();
-  final _hourly = TextEditingController();
+  final _pay = TextEditingController();
+  final _days = TextEditingController(text: '5');
+  final _hours = TextEditingController(text: '8');
+  final _weeks = TextEditingController(text: '52');
+  SalaryBasis _payBasis = SalaryBasis.monthly;
+  bool _showWeeks = false;
   _SavingsMode get _mode => widget.mode;
   SavingsFrequency _frequency = SavingsFrequency.monthly;
 
@@ -70,7 +77,15 @@ class _SavingsEditorState extends State<_SavingsEditor> {
 
   @override
   void dispose() {
-    for (final controller in [_target, _saved, _contribution, _hourly]) {
+    for (final controller in [
+      _target,
+      _saved,
+      _contribution,
+      _pay,
+      _days,
+      _hours,
+      _weeks,
+    ]) {
       controller.dispose();
     }
     super.dispose();
@@ -90,13 +105,25 @@ class _SavingsEditorState extends State<_SavingsEditor> {
     final target = parseAccountAmount(_target.text, digits);
     final saved = parseAccountAmount(_saved.text, digits);
     final contribution = parseAccountAmount(_contribution.text, digits);
-    final hourly = parseAccountAmount(_hourly.text, digits);
+    final pay = parseAccountAmount(_pay.text, digits);
     bool validPositive(int? value) =>
         value != null && value > 0 && value <= maxSavingsMinor;
     final targetValid = validPositive(target);
     final savedValid = saved != null && saved >= 0 && saved <= maxSavingsMinor;
     final contributionValid = validPositive(contribution);
-    final hourlyValid = validPositive(hourly);
+    final payValid = validPositive(pay);
+    final days = salaryQuantity(_days.text);
+    final hours = salaryQuantity(_hours.text);
+    final weeks = salaryQuantity(_weeks.text);
+    final workRate = _mode == _SavingsMode.work && payValid
+        ? WorkPayRate.calculate(
+            pay: pay,
+            basis: _payBasis,
+            daysPerWeek: days,
+            hoursPerDay: hours,
+            weeksPerYear: weeks,
+          )
+        : null;
     final dateValid = !savingsDate(_deadline).isBefore(savingsDate(_today));
     final goal = targetValid && savedValid
         ? SavingsGoal(goalMinor: target!, savedMinor: saved)
@@ -212,15 +239,100 @@ class _SavingsEditorState extends State<_SavingsEditor> {
                     },
                   ),
                 ] else ...[
+                  AppChoiceField<SalaryBasis>(
+                    label: 'Pay period',
+                    value: _payBasis,
+                    items: [
+                      for (final basis in [
+                        SalaryBasis.monthly,
+                        SalaryBasis.hourly,
+                        SalaryBasis.daily,
+                        SalaryBasis.weekly,
+                        SalaryBasis.fortnightly,
+                        SalaryBasis.twiceMonthly,
+                        SalaryBasis.fourWeekly,
+                        SalaryBasis.annual,
+                      ])
+                        ChoiceItem(
+                          value: basis,
+                          label: basis.label,
+                          icon: const Icon(Icons.calendar_today_rounded),
+                        ),
+                    ],
+                    onChanged: (basis) => setState(() => _payBasis = basis),
+                  ),
+                  const SizedBox(height: 12),
                   _field(
-                    'Take-home hourly pay',
-                    _hourly,
+                    _payBasis.payLabel,
+                    _pay,
                     code,
                     digits,
-                    error: _hourly.text.isNotEmpty && !hourlyValid
+                    error: _pay.text.isNotEmpty && !payValid
                         ? 'Enter a positive amount'
                         : null,
                   ),
+                  if (_payBasis.needsHours) ...[
+                    const SizedBox(height: 16),
+                    Text(
+                      'Typical work schedule',
+                      style: theme.textTheme.titleSmall,
+                    ),
+                    const SizedBox(height: 10),
+                    LayoutBuilder(
+                      builder: (context, constraints) {
+                        final dayField = _scheduleField(
+                          'Days/week',
+                          _days,
+                          700,
+                        );
+                        final hourField = _scheduleField(
+                          'Paid hours/day',
+                          _hours,
+                          2400,
+                        );
+                        if (!_payBasis.needsDays) return hourField;
+                        if (constraints.maxWidth < 270 ||
+                            MediaQuery.textScalerOf(context).scale(14) > 18) {
+                          return Column(
+                            children: [
+                              dayField,
+                              const SizedBox(height: 12),
+                              hourField,
+                            ],
+                          );
+                        }
+                        return Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(child: dayField),
+                            const SizedBox(width: 12),
+                            Expanded(child: hourField),
+                          ],
+                        );
+                      },
+                    ),
+                    if (_payBasis.needsWeeks) ...[
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: TextButton.icon(
+                          onPressed: () =>
+                              setState(() => _showWeeks = !_showWeeks),
+                          icon: Icon(
+                            _showWeeks ? Icons.expand_less : Icons.expand_more,
+                          ),
+                          label: Text('Working weeks/year: ${_weeks.text}'),
+                        ),
+                      ),
+                      if (_showWeeks) ...[
+                        _scheduleField('Working weeks/year', _weeks, 5300),
+                        const SizedBox(height: 4),
+                        Text(
+                          'Exclude weeks off that you do not work.',
+                          style: theme.textTheme.bodySmall,
+                        ),
+                      ],
+                    ],
+                  ],
                   const SizedBox(height: 12),
                   _field(
                     'Already set aside (optional)',
@@ -239,7 +351,7 @@ class _SavingsEditorState extends State<_SavingsEditor> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 if (_mode == _SavingsMode.work)
-                  ..._workRows(goal, hourlyValid ? hourly : null, theme)
+                  ..._workRows(goal, workRate, hours, money, theme)
                 else if (goal?.reached == true) ...[
                   Text('Goal reached', style: theme.textTheme.titleLarge),
                   const SizedBox(height: 6),
@@ -285,9 +397,7 @@ class _SavingsEditorState extends State<_SavingsEditor> {
             _SavingsMode.contribution =>
               'The first contribution is one interval from today. Monthly dates '
                   'keep the same day where possible. The final contribution may be smaller.',
-            _SavingsMode.work =>
-              'Work time assumes all take-home hourly earnings can go towards '
-                  'this purchase; living costs are not included. Time is rounded up to the minute.',
+            _SavingsMode.work => 'Work time uses your take-home pay and average paid work schedule. Unpaid breaks and living costs are not included. This is work effort, not a savings deadline; time is rounded up to the minute.',
           }, style: theme.textTheme.bodySmall?.copyWith(color: muted)),
           const SizedBox(height: 6),
           Text(
@@ -412,32 +522,92 @@ class _SavingsEditorState extends State<_SavingsEditor> {
     ];
   }
 
-  List<Widget> _workRows(SavingsGoal? goal, int? hourly, ThemeData theme) {
-    final estimate = goal == null || hourly == null
+  List<Widget> _workRows(
+    SavingsGoal? goal,
+    WorkPayRate? rate,
+    int? paidHours,
+    String Function(int) money,
+    ThemeData theme,
+  ) {
+    final total = goal == null ? null : rate?.minutesFor(goal.goalMinor);
+    final remaining = goal == null
         ? null
-        : estimateSavingsWorkTime(goal: goal, netHourlyMinor: hourly);
+        : rate?.minutesFor(goal.remainingMinor);
+    String? workdays(int? minutes) {
+      if (minutes == null || paidHours == null || paidHours <= 0) return null;
+      final days = minutes * 100 / (paidHours * 60);
+      return days > 0 && days < .01
+          ? '<0.01 days'
+          : '${NumberFormat('#,##0.##').format(days)} days';
+    }
+
     return [
       const Text('Paid work for this purchase'),
       const SizedBox(height: 4),
       toolResultText(
         context,
-        estimate == null ? null : _workTime(estimate.totalMinutes),
+        total == null ? null : _workTime(total),
         placeholder: '00 h 00 min',
         style: theme.textTheme.headlineMedium?.copyWith(
           fontWeight: FontWeight.w700,
         ),
       ),
+      if (_payBasis.needsHours) ...[
+        _row(
+          'Equivalent workdays',
+          toolResultText(
+            context,
+            workdays(total),
+            placeholder: '00 days',
+            textAlign: TextAlign.end,
+          ),
+        ),
+        _row(
+          'Equivalent hourly pay',
+          toolResultMoney(
+            context,
+            toolMoney(rate?.hourlyMinor, money),
+            textAlign: TextAlign.end,
+          ),
+        ),
+      ],
       if ((goal?.savedMinor ?? 0) > 0)
         _row(
           'Work still needed',
           toolResultText(
             context,
-            estimate == null ? null : _workTime(estimate.remainingMinutes),
+            remaining == null ? null : _workTime(remaining),
             placeholder: '00 h 00 min',
             textAlign: TextAlign.end,
           ),
         ),
+      if (goal != null && rate != null && total == null)
+        Text(
+          'This work-time estimate is too large.',
+          style: TextStyle(color: theme.colorScheme.error),
+        ),
     ];
+  }
+
+  Widget _scheduleField(
+    String label,
+    TextEditingController controller,
+    int max,
+  ) {
+    final value = salaryQuantity(controller.text);
+    return appFormField(
+      context,
+      controller: controller,
+      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+      decoration: InputDecoration(
+        labelText: label,
+        hintText: '0',
+        errorText: value == null || value <= 0 || value > max
+            ? 'Use 0-${max ~/ 100} (above zero)'
+            : null,
+      ),
+      onChanged: (_) => setState(() {}),
+    );
   }
 
   String _workTime(int minutes) {

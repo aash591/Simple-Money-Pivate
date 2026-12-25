@@ -4,6 +4,84 @@ import 'package:simple_money/domain/salary_calculator.dart';
 import 'package:simple_money/ui/more/tools/salary_calculator_screen.dart';
 
 void main() {
+  test(
+    'work pay rate supports daily and international pay periods exactly',
+    () {
+      WorkPayRate? rate(
+        SalaryBasis basis,
+        int pay, {
+        int? days = 500,
+        int? hours = 800,
+        int? weeks = 5200,
+      }) => WorkPayRate.calculate(
+        pay: pay,
+        basis: basis,
+        daysPerWeek: days,
+        hoursPerDay: hours,
+        weeksPerYear: weeks,
+      );
+      for (final entry in {
+        SalaryBasis.hourly: 5000,
+        SalaryBasis.daily: 40000,
+        SalaryBasis.weekly: 200000,
+        SalaryBasis.fortnightly: 400000,
+        SalaryBasis.fourWeekly: 800000,
+        SalaryBasis.annual: 10400000,
+      }.entries) {
+        final r = rate(entry.key, entry.value)!;
+        expect(r.hourlyMinor, 5000, reason: entry.key.name);
+        expect(r.minutesFor(100000), 1200, reason: entry.key.name);
+      }
+      final monthly = rate(SalaryBasis.monthly, 3000000)!;
+      final semi = rate(SalaryBasis.twiceMonthly, 1500000)!;
+      expect(monthly.hourlyMinor, 17308);
+      expect(monthly.minutesFor(600000), 2080);
+      expect(monthly.minutesFor(500000), 1734);
+      expect(semi.minutesFor(600000), monthly.minutesFor(600000));
+      final sixDays = rate(SalaryBasis.monthly, 3000000, days: 600)!;
+      expect(sixDays.minutesFor(600000), 2496);
+      expect(
+        rate(
+          SalaryBasis.hourly,
+          5000,
+          days: null,
+          hours: null,
+          weeks: null,
+        )!.minutesFor(100000),
+        1200,
+      );
+      expect(
+        rate(
+          SalaryBasis.daily,
+          40000,
+          days: null,
+          weeks: null,
+        )!.minutesFor(100000),
+        1200,
+      );
+      expect(rate(SalaryBasis.monthly, 0), isNull);
+      expect(rate(SalaryBasis.monthly, 3000000, days: 0), isNull);
+      expect(rate(SalaryBasis.monthly, 3000000, hours: 2401), isNull);
+      // A sub-minor-unit rate is still precisely calculable and never divided by a rounded zero.
+      expect(rate(SalaryBasis.daily, 1, hours: 800)!.minutesFor(1), 480);
+    },
+  );
+
+  test('salary conversion uses the same pay periods', () {
+    SalaryEstimate result(SalaryBasis basis, int pay) =>
+        SalaryEstimate.calculate(
+          pay: pay,
+          basis: basis,
+          daysPerWeek: 500,
+          hoursPerDay: 800,
+          weeksPerYear: 5200,
+        )!;
+    expect(result(SalaryBasis.daily, 40000).annual, 10400000);
+    expect(result(SalaryBasis.fortnightly, 400000).annual, 10400000);
+    expect(result(SalaryBasis.fourWeekly, 800000).annual, 10400000);
+    expect(result(SalaryBasis.twiceMonthly, 1500000).annual, 36000000);
+  });
+
   test('annual, weekly, monthly and hourly regular gross all agree', () {
     SalaryEstimate? calculate(int pay, SalaryBasis basis) =>
         SalaryEstimate.calculate(

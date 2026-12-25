@@ -213,11 +213,12 @@ class _SalaryCalculatorScreenState extends State<SalaryCalculatorScreen> {
                     'Per hour',
                     toolMoney(regular?.hourly, money),
                   ),
-                _amountRow(
-                  context,
-                  'Per working day',
-                  toolMoney(regular?.daily, money),
-                ),
+                if (_basis != SalaryBasis.daily)
+                  _amountRow(
+                    context,
+                    'Per working day',
+                    toolMoney(regular?.daily, money),
+                  ),
                 if (_basis != SalaryBasis.weekly)
                   _amountRow(
                     context,

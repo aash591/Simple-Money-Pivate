@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:simple_money/domain/account.dart';
 import 'package:simple_money/ui/components/money_amount_text.dart';
+import 'package:simple_money/ui/components/app_form_controls.dart';
+import 'package:simple_money/domain/salary_calculator.dart';
 import 'package:simple_money/ui/more/tools/savings_planner_screen.dart';
 
 Future<void> _launch(WidgetTester tester, Widget home) async {
@@ -103,7 +105,21 @@ void main() {
       expect(find.text('Target date'), findsNothing);
       expect(find.text('Planned contribution'), findsNothing);
       await _fill(tester, 'Purchase price', '6000');
+      final period = find.byType(AppChoiceField<SalaryBasis>);
+      expect(find.text('Monthly'), findsOneWidget);
+      await _fill(tester, 'Take-home monthly salary', '30000');
       await _fill(tester, 'Already set aside (optional)', '1000');
+      await _reveal(tester, find.text('Paid work for this purchase'));
+      expect(find.text('34 h 40 min'), findsOneWidget);
+      expect(find.text('28 h 54 min'), findsOneWidget);
+      expect(find.text('Equivalent hourly pay'), findsOneWidget);
+      await _reveal(tester, period, delta: -220);
+      await tester.tap(period);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Hourly'));
+      await tester.pumpAndSettle();
+      expect(find.text('Paid hours/day'), findsNothing);
+      expect(find.text('Days/week'), findsNothing);
       await _fill(tester, 'Take-home hourly pay', '500');
       await _reveal(tester, find.text('Paid work for this purchase'));
       expect(find.text('12 h'), findsOneWidget);
