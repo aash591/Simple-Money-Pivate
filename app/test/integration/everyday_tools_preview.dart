@@ -132,6 +132,7 @@ void main() {
       await tester.tap(row);
       await tester.pumpAndSettle();
       expect(find.byType(type), findsOneWidget);
+      await shot('empty_$key');
       Future<void> enter(String label, String value, {int index = 0}) async {
         final field = find
             .byWidgetPredicate(
@@ -161,7 +162,20 @@ void main() {
         await enter('Total price', '180', index: 1);
         await enter('Quantity', '10', index: 1);
       } else if (type == LoanCalculatorScreen) {
-        await enter('Loan amount', '150000');
+        await shot('loan_empty');
+        await tester.tap(find.text('Reducing balance'));
+        await tester.pumpAndSettle();
+        await shot('loan_interest_selector');
+        await tester.tap(find.text('Flat rate'));
+        await tester.pumpAndSettle();
+        await enter('Loan amount', '20000');
+        await enter('Annual interest rate', '18');
+        await shot('loan_flat_rate');
+        await tester.ensureVisible(find.text('Flat rate'));
+        await tester.tap(find.text('Flat rate'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Reducing balance'));
+        await tester.pumpAndSettle();
       } else if (type == LoanPrepaymentScreen) {
         await enter('Loan amount', '150000');
         await enter('Extra principal payment', '20000');

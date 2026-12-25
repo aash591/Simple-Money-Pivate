@@ -14,6 +14,7 @@ import '../../components/app_form_controls.dart';
 import '../../components/choice_list_sheet.dart';
 import '../../components/feature_page.dart';
 import '../../components/money_amount_text.dart';
+import '../../components/tool_result_value.dart';
 import '../../components/money_text.dart';
 
 class SplitBillScreen extends StatefulWidget {
@@ -216,7 +217,7 @@ class _SplitBillScreenState extends State<SplitBillScreen> {
               ],
             ),
           ),
-          if (shares.isNotEmpty) ...[
+          ...[
             const SizedBox(height: 12),
             MoneyCard(
               featured: true,
@@ -228,7 +229,10 @@ class _SplitBillScreenState extends State<SplitBillScreen> {
                       Expanded(
                         child: Text(
                           !_custom &&
-                                  shares.every((share) => share == shares.first)
+                                  (shares.isEmpty ||
+                                      shares.every(
+                                        (share) => share == shares.first,
+                                      ))
                               ? 'Per person'
                               : 'Your share',
                           style: Theme.of(context).textTheme.titleMedium,
@@ -237,38 +241,45 @@ class _SplitBillScreenState extends State<SplitBillScreen> {
                       IconButton(
                         tooltip: 'Copy summary',
                         icon: const Icon(Icons.copy_outlined),
-                        onPressed: () async {
-                          try {
-                            await Clipboard.setData(
-                              ClipboardData(
-                                text: [
-                                  'Split bill - ${money(total!)}',
-                                  for (var i = 0; i < shares.length; i++)
-                                    '${_recorded[i] ?? _name(i)}: ${money(shares[i])}',
-                                ].join('\n'),
-                              ),
-                            );
-                            if (context.mounted)
-                              showAppToast(context, 'Summary copied');
-                          } catch (_) {
-                            if (context.mounted)
-                              showAppToast(context, 'Could not copy summary');
-                          }
-                        },
+                        onPressed: shares.isEmpty
+                            ? null
+                            : () async {
+                                try {
+                                  await Clipboard.setData(
+                                    ClipboardData(
+                                      text: [
+                                        'Split bill - ${money(total!)}',
+                                        for (var i = 0; i < shares.length; i++)
+                                          '${_recorded[i] ?? _name(i)}: ${money(shares[i])}',
+                                      ].join('\n'),
+                                    ),
+                                  );
+                                  if (context.mounted)
+                                    showAppToast(context, 'Summary copied');
+                                } catch (_) {
+                                  if (context.mounted)
+                                    showAppToast(
+                                      context,
+                                      'Could not copy summary',
+                                    );
+                                }
+                              },
                       ),
                     ],
                   ),
                   FittedBox(
                     fit: BoxFit.scaleDown,
                     alignment: Alignment.centerLeft,
-                    child: MoneyText(
-                      money(shares.first),
-                      color: colors.onSurface,
+                    child: toolResultMoney(
+                      context,
+                      shares.isEmpty ? null : money(shares.first),
+                      style: MoneyText.style(color: colors.onSurface),
                     ),
                   ),
                   const SizedBox(height: 8),
                   if (!_custom &&
-                      shares.every((share) => share == shares.first))
+                      (shares.isEmpty ||
+                          shares.every((share) => share == shares.first)))
                     Text(
                       '$_people people · split equally',
                       style: TextStyle(color: colors.onSurfaceVariant),
@@ -296,7 +307,10 @@ class _SplitBillScreenState extends State<SplitBillScreen> {
                     Row(
                       children: [
                         const Expanded(child: Text('Others combined')),
-                        MoneyAmountText(money(total! - shares.first)),
+                        toolResultMoney(
+                          context,
+                          shares.isEmpty ? null : money(total! - shares.first),
+                        ),
                       ],
                     ),
                 ],

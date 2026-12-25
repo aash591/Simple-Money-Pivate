@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:simple_money/domain/account.dart';
 import 'package:simple_money/domain/loan_calculator.dart';
 import 'package:simple_money/ui/components/money_amount_text.dart';
+import 'package:simple_money/ui/components/app_form_controls.dart';
 import 'package:simple_money/ui/more/tools/loan_calculator_screen.dart';
 
 Future<void> _launch(WidgetTester tester, Widget home) async {
@@ -83,6 +84,55 @@ void main() {
     expect(_money(expected.interestMinor), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'interest selector comes first and placeholders become real results',
+    (tester) async {
+      await _launch(tester, const LoanCalculatorScreen());
+      final selector = find.byType(AppChoiceField<LoanInterestMethod>);
+      final amount = find.widgetWithText(TextField, 'Loan amount');
+      expect(
+        tester.getTopLeft(selector).dy,
+        lessThan(tester.getTopLeft(amount).dy),
+      );
+      await _reveal(tester, find.text('Estimated monthly EMI'));
+      final pending = find.byWidgetPredicate(
+        (w) =>
+            w is MoneyAmountText &&
+            w.data == '00' &&
+            w.semanticsLabel == 'Not calculated',
+      );
+      expect(pending, findsAtLeastNWidgets(3));
+      expect(
+        tester.widget<MoneyAmountText>(pending.first).style!.color!.a,
+        closeTo(.30, .01),
+      );
+      await _reveal(tester, selector, delta: -200);
+      await tester.tap(selector);
+      await tester.pumpAndSettle();
+      expect(find.text('Interest on remaining principal'), findsOneWidget);
+      await tester.tap(find.text('Flat rate'));
+      await tester.pumpAndSettle();
+      await _fill(tester, 'Loan amount', '20000');
+      await _fill(tester, 'Annual interest rate', '18');
+      await _reveal(tester, find.text('Estimated monthly EMI'));
+      expect(_money(113333), findsOneWidget);
+      expect(_money(720000), findsOneWidget);
+      expect(_money(2720000), findsOneWidget);
+      await _reveal(tester, selector, delta: -200);
+      await tester.tap(selector);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Reducing balance'));
+      await tester.pumpAndSettle();
+      await _reveal(tester, find.text('Estimated monthly EMI'));
+      expect(_money(99848), findsOneWidget);
+      await _reveal(tester, amount, delta: -200);
+      await _fill(tester, 'Loan amount', '');
+      await _reveal(tester, find.text('Estimated monthly EMI'));
+      expect(pending, findsAtLeastNWidgets(3));
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('loan prepayment directly estimates saved interest and months', (
     tester,

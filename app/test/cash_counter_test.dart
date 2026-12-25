@@ -8,7 +8,7 @@ import 'package:simple_money/data/repositories/account_repository.dart';
 import 'package:simple_money/domain/cash_counter.dart';
 import 'package:simple_money/state/account_store.dart';
 import 'package:simple_money/state/main_currency_controller.dart';
-import 'package:simple_money/ui/components/money_text.dart';
+import 'package:simple_money/ui/components/money_amount_text.dart';
 import 'package:simple_money/ui/more/tools/cash_counter_screen.dart';
 import 'package:simple_money/ui/theme/app_theme.dart';
 
@@ -48,7 +48,7 @@ void main() {
   );
 
   String total(WidgetTester tester) =>
-      tester.widget<MoneyText>(find.byKey(const Key('cash-total'))).value;
+      tester.widget<MoneyAmountText>(find.byKey(const Key('cash-total'))).data!;
 
   testWidgets(
     'narrow cash worksheet counts, flags invalid input, adds rare value and resets',
@@ -69,7 +69,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(total(tester), '\u20B90');
+      expect(total(tester), '00');
       final fiveHundred = find.byKey(const Key('cash-count-50000'));
       final twoHundred = find.byKey(const Key('cash-count-20000'));
       await tester.enterText(fiveHundred, '5');
@@ -117,7 +117,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Reset'));
       await tester.pumpAndSettle();
-      expect(total(tester), '\u20B90');
+      expect(total(tester), '00');
       expect(find.byKey(const Key('cash-count-200000')), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
@@ -150,7 +150,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(total(tester), 'KES 0');
+      expect(total(tester), '00');
       expect(find.textContaining('No preset cash values'), findsOneWidget);
       await tester.ensureVisible(find.text('Add denomination'));
       await tester.pumpAndSettle();

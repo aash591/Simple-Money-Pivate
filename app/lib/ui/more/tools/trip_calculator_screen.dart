@@ -10,7 +10,7 @@ import '../../components/common.dart';
 import '../../components/app_form_controls.dart';
 import '../../components/choice_list_sheet.dart';
 import '../../components/feature_page.dart';
-import '../../components/money_amount_text.dart';
+import '../../components/tool_result_value.dart';
 import '../../components/segmented_pill.dart';
 
 class TripCalculatorScreen extends StatefulWidget {
@@ -208,68 +208,76 @@ class _TripCalculatorScreenState extends State<TripCalculatorScreen> {
           ),
           const SizedBox(height: 16),
           MoneyCard(
-            child: result == null
-                ? Text(
-                    tooLarge
-                        ? 'This trip estimate is too large or too small. Check the inputs.'
-                        : 'Enter your trip details to estimate the cost.',
-                  )
-                : Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Estimated trip cost',
-                        style: TextStyle(color: muted),
-                      ),
-                      const SizedBox(height: 4),
-                      MoneyAmountText(
-                        money(result.totalCostMinor),
-                        style: theme.textTheme.headlineMedium?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
-                        maxLines: 2,
-                      ),
-                      const Divider(height: 28),
-                      _row(
-                        'Fuel required',
-                        Text(
-                          '${_quantity(result.fuel)} ${_unit.fuelLabel}',
-                          textAlign: TextAlign.end,
-                        ),
-                      ),
-                      if (_roundTrip)
-                        _row(
-                          'Total distance',
-                          Text(
-                            '${_quantity(result.distance)} ${_unit.distanceLabel}',
-                            textAlign: TextAlign.end,
-                          ),
-                        ),
-                      if (result.extraCostMinor > 0)
-                        _row(
-                          'Fuel cost',
-                          MoneyAmountText(
-                            money(result.fuelCostMinor),
-                            textAlign: TextAlign.end,
-                          ),
-                        ),
-                      if (result.extraCostMinor > 0)
-                        _row(
-                          'Tolls & parking',
-                          MoneyAmountText(
-                            money(result.extraCostMinor),
-                            textAlign: TextAlign.end,
-                          ),
-                        ),
-                      _row(
-                        'Cost per ${_unit.distanceLabel}',
-                        MoneyAmountText(
-                          money(result.costPerDistanceMinor),
-                          textAlign: TextAlign.end,
-                        ),
-                      ),
-                    ],
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Estimated trip cost', style: TextStyle(color: muted)),
+                const SizedBox(height: 4),
+                toolResultMoney(
+                  context,
+                  toolMoney(result?.totalCostMinor, money),
+                  style: theme.textTheme.headlineMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
                   ),
+                  maxLines: 2,
+                ),
+                const Divider(height: 28),
+                _row(
+                  'Fuel required',
+                  toolResultText(
+                    context,
+                    result == null
+                        ? null
+                        : '${_quantity(result.fuel)} ${_unit.fuelLabel}',
+                    placeholder: '00 ${_unit.fuelLabel}',
+                    textAlign: TextAlign.end,
+                  ),
+                ),
+                if (_roundTrip)
+                  _row(
+                    'Total distance',
+                    toolResultText(
+                      context,
+                      result == null
+                          ? null
+                          : '${_quantity(result.distance)} ${_unit.distanceLabel}',
+                      placeholder: '00 ${_unit.distanceLabel}',
+                      textAlign: TextAlign.end,
+                    ),
+                  ),
+                if (_showExtras || (result?.extraCostMinor ?? 0) > 0) ...[
+                  _row(
+                    'Fuel cost',
+                    toolResultMoney(
+                      context,
+                      toolMoney(result?.fuelCostMinor, money),
+                      textAlign: TextAlign.end,
+                    ),
+                  ),
+                  _row(
+                    'Tolls & parking',
+                    toolResultMoney(
+                      context,
+                      toolMoney(result?.extraCostMinor, money),
+                      textAlign: TextAlign.end,
+                    ),
+                  ),
+                ],
+                _row(
+                  'Cost per ${_unit.distanceLabel}',
+                  toolResultMoney(
+                    context,
+                    toolMoney(result?.costPerDistanceMinor, money),
+                    textAlign: TextAlign.end,
+                  ),
+                ),
+                if (tooLarge)
+                  Text(
+                    'This trip estimate is too large or too small. Check the inputs.',
+                    style: TextStyle(color: theme.colorScheme.error),
+                  ),
+              ],
+            ),
           ),
           const SizedBox(height: 16),
           Text(

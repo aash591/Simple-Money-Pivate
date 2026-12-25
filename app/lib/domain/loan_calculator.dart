@@ -1,6 +1,8 @@
 import 'dart:math' as math;
 
-/// Fixed-rate reducing-balance estimates only. Calculations retain fractional
+enum LoanInterestMethod { reducingBalance, flatRate }
+
+/// Fixed-rate loan estimates. Calculations retain fractional
 /// minor units until the outputs are rounded so displayed EMI rounding does
 /// not introduce a fictitious balloon payment.
 class LoanCalculatorEstimate {
@@ -18,6 +20,7 @@ LoanCalculatorEstimate calculateLoan({
   required int principalMinor,
   required double annualRate,
   required int months,
+  LoanInterestMethod method = LoanInterestMethod.reducingBalance,
   int extraMinor = 0,
   int? afterPayment,
 }) {
@@ -29,11 +32,26 @@ LoanCalculatorEstimate calculateLoan({
       months < 1 ||
       months > 600 ||
       extraMinor < 0 ||
+      (method == LoanInterestMethod.flatRate && extraMinor > 0) ||
       (extraMinor > 0 &&
           (afterPayment == null ||
               afterPayment < 1 ||
               afterPayment >= months))) {
     throw ArgumentError('Enter valid loan terms and extra payment.');
+  }
+  // Flat/add-on interest is charged on the original principal for the
+  // entire agreed term. Prepayment rebates depend on the lender's contract
+  // and are intentionally not estimated for this method.
+  if (method == LoanInterestMethod.flatRate) {
+    final interest = principalMinor * (annualRate / 1200) * months;
+    final total = principalMinor + interest;
+    final rounded = total.round();
+    return LoanCalculatorEstimate(
+      monthlyMinor: (total / months).round(),
+      totalMinor: rounded,
+      interestMinor: rounded - principalMinor,
+      paymentCount: months,
+    );
   }
   final rate = annualRate / 1200;
   // Present value of n monthly payments. Recurrence avoids cancellation for

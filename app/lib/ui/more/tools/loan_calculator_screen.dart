@@ -5,8 +5,9 @@ import '../../../domain/loan_calculator.dart';
 import '../../../state/main_currency_controller.dart';
 import '../../components/common.dart';
 import '../../components/app_form_controls.dart';
+import '../../components/choice_list_sheet.dart';
 import '../../components/feature_page.dart';
-import '../../components/money_amount_text.dart';
+import '../../components/tool_result_value.dart';
 import '../../components/segmented_pill.dart';
 
 /// Monthly payment and total borrowing cost, without comparison controls.
@@ -40,6 +41,7 @@ class _LoanEditorState extends State<_LoanEditor> {
   final _extra = TextEditingController();
   final _after = TextEditingController(text: '1');
   bool _years = false;
+  LoanInterestMethod _method = LoanInterestMethod.reducingBalance;
 
   @override
   void dispose() {
@@ -99,6 +101,7 @@ class _LoanEditorState extends State<_LoanEditor> {
         principalMinor: principal,
         annualRate: rate,
         months: months,
+        method: _method,
       );
       if (widget.prepayment && extra != null && extra > 0 && validAfter) {
         revised = calculateLoan(
@@ -124,6 +127,28 @@ class _LoanEditorState extends State<_LoanEditor> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                if (!widget.prepayment) ...[
+                  AppChoiceField<LoanInterestMethod>(
+                    label: 'Interest calculation',
+                    value: _method,
+                    items: const [
+                      ChoiceItem(
+                        value: LoanInterestMethod.reducingBalance,
+                        label: 'Reducing balance',
+                        subtitle: 'Interest on remaining principal',
+                        icon: Icon(Icons.trending_down_rounded),
+                      ),
+                      ChoiceItem(
+                        value: LoanInterestMethod.flatRate,
+                        label: 'Flat rate',
+                        subtitle: 'Interest on original loan amount',
+                        icon: Icon(Icons.horizontal_rule_rounded),
+                      ),
+                    ],
+                    onChanged: (method) => setState(() => _method = method),
+                  ),
+                  const SizedBox(height: 12),
+                ],
                 _field(
                   'Loan amount',
                   _amount,
@@ -191,20 +216,16 @@ class _LoanEditorState extends State<_LoanEditor> {
           ),
           const SizedBox(height: 16),
           MoneyCard(
-            child: base == null
-                ? const Text('Enter your loan details to see the estimate.')
-                : widget.prepayment
-                ? revised == null
-                      ? const Text(
-                          'Enter the extra payment and its EMI number to see your savings.',
-                        )
-                      : _prepaymentResult(context, base, revised, extra!, money)
+            child: widget.prepayment
+                ? _prepaymentResult(context, base, revised, extra, money)
                 : _emiResult(context, base, money),
           ),
           const SizedBox(height: 16),
           Text(
             widget.prepayment
                 ? 'Fixed rate, monthly reducing-balance loan. The extra payment is applied after the chosen EMI and limited to the outstanding principal. Fees and penalties are not included.'
+                : _method == LoanInterestMethod.flatRate
+                ? 'Flat annual rate on the original loan amount for the entire term. Monthly payments include principal and interest; fees are excluded. Flat rates are not directly comparable with reducing-balance rates.'
                 : 'Fixed annual rate on the remaining principal, monthly payments, no fees or penalties. Rounded estimates; lender schedules may differ.',
             style: theme.textTheme.bodySmall?.copyWith(color: muted),
           ),
@@ -220,48 +241,70 @@ class _LoanEditorState extends State<_LoanEditor> {
 
   Widget _emiResult(
     BuildContext context,
-    LoanCalculatorEstimate base,
+    LoanCalculatorEstimate? base,
     String Function(int) money,
   ) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      _moneyHero(context, 'Estimated monthly EMI', money(base.monthlyMinor)),
+      _moneyHero(
+        context,
+        'Estimated monthly EMI',
+        toolMoney(base?.monthlyMinor, money),
+      ),
       const Divider(height: 28),
-      _amountRow('Total interest', money(base.interestMinor)),
+      _amountRow('Total interest', toolMoney(base?.interestMinor, money)),
       const SizedBox(height: 10),
-      _amountRow('Total repayment', money(base.totalMinor)),
+      _amountRow('Total repayment', toolMoney(base?.totalMinor, money)),
     ],
   );
 
   Widget _prepaymentResult(
     BuildContext context,
-    LoanCalculatorEstimate base,
-    LoanCalculatorEstimate revised,
-    int extra,
+    LoanCalculatorEstimate? base,
+    LoanCalculatorEstimate? revised,
+    int? extra,
     String Function(int) money,
   ) {
-    final timeSaved = base.paymentCount - revised.paymentCount;
-    final interestSaved = base.interestMinor - revised.interestMinor;
+    final timeSaved = base == null || revised == null
+        ? null
+        : base.paymentCount - revised.paymentCount;
+    final interestSaved = base == null || revised == null
+        ? null
+        : base.interestMinor - revised.interestMinor;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _moneyHero(context, 'Interest saved', money(interestSaved)),
+        _moneyHero(context, 'Interest saved', toolMoney(interestSaved, money)),
         const SizedBox(height: 6),
-        Text(
-          timeSaved == 0
+        toolResultText(
+          context,
+          timeSaved == null
+              ? null
+              : timeSaved == 0
               ? 'Same number of monthly payments'
               : 'Pay off $timeSaved ${timeSaved == 1 ? 'month' : 'months'} sooner',
+          placeholder: 'Pay off 00 months sooner',
           style: Theme.of(context).textTheme.titleMedium,
         ),
         const Divider(height: 28),
-        _amountRow('Monthly EMI (unchanged)', money(base.monthlyMinor)),
+        _amountRow(
+          'Monthly EMI (unchanged)',
+          toolMoney(base?.monthlyMinor, money),
+        ),
         const SizedBox(height: 10),
-        _amountRow('Original interest', money(base.interestMinor)),
+        _amountRow('Original interest', toolMoney(base?.interestMinor, money)),
         const SizedBox(height: 10),
-        _amountRow('Interest after prepayment', money(revised.interestMinor)),
+        _amountRow(
+          'Interest after prepayment',
+          toolMoney(revised?.interestMinor, money),
+        ),
         const SizedBox(height: 10),
-        _textRow('Revised repayment period', '${revised.paymentCount} months'),
-        if (revised.extraMinor < extra) ...[
+        _textRow(
+          'Revised repayment period',
+          revised == null ? null : '${revised.paymentCount} months',
+          placeholder: '00 months',
+        ),
+        if (revised != null && extra != null && revised.extraMinor < extra) ...[
           const SizedBox(height: 10),
           _amountRow('Extra principal applied', money(revised.extraMinor)),
         ],
@@ -269,7 +312,7 @@ class _LoanEditorState extends State<_LoanEditor> {
     );
   }
 
-  Widget _moneyHero(BuildContext context, String label, String amount) =>
+  Widget _moneyHero(BuildContext context, String label, String? amount) =>
       Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -280,7 +323,8 @@ class _LoanEditorState extends State<_LoanEditor> {
             ),
           ),
           const SizedBox(height: 4),
-          MoneyAmountText(
+          toolResultMoney(
+            context,
             amount,
             style: Theme.of(context).textTheme.headlineMedium
                 ?.copyWith(fontWeight: FontWeight.w700),
@@ -310,23 +354,27 @@ class _LoanEditorState extends State<_LoanEditor> {
     onChanged: (_) => setState(() {}),
   );
 
-  Widget _amountRow(String label, String amount) => _row(
+  Widget _amountRow(String label, String? amount) => _row(
     label,
-    MoneyAmountText(
+    toolResultMoney(
+      context,
       amount,
       textAlign: TextAlign.end,
       style: const TextStyle(fontWeight: FontWeight.w600),
     ),
   );
 
-  Widget _textRow(String label, String value) => _row(
-    label,
-    Text(
-      value,
-      textAlign: TextAlign.end,
-      style: const TextStyle(fontWeight: FontWeight.w600),
-    ),
-  );
+  Widget _textRow(String label, String? value, {String placeholder = '00'}) =>
+      _row(
+        label,
+        toolResultText(
+          context,
+          value,
+          placeholder: placeholder,
+          textAlign: TextAlign.end,
+          style: const TextStyle(fontWeight: FontWeight.w600),
+        ),
+      );
 
   Widget _row(String label, Widget value) => Row(
     crossAxisAlignment: CrossAxisAlignment.start,

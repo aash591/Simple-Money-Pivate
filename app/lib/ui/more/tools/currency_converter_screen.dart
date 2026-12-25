@@ -13,7 +13,7 @@ import '../../components/app_form_controls.dart';
 import '../../components/currency_flag.dart';
 import '../../components/currency_notice.dart';
 import '../../components/feature_page.dart';
-import '../../components/money_amount_text.dart';
+import '../../components/tool_result_value.dart';
 import '../../components/number_keypad.dart';
 import '../../transactions/amount_typing.dart';
 import '../accounts/currency_screen.dart';
@@ -314,7 +314,7 @@ class _CurrencyConverterScreenState extends State<CurrencyConverterScreen> {
       decimals: _from.digits,
     );
     final resultText = result == null
-        ? '—'
+        ? null
         : formatAccountMoney(result, digits: _to.digits, currency: _to.code);
     return FeaturePage(
       title: 'Currency converter',
@@ -498,7 +498,7 @@ class _CurrencyConverterScreenState extends State<CurrencyConverterScreen> {
   Widget _currencyCard(
     BuildContext context,
     Currency currency,
-    String amount,
+    String? amount,
     bool source,
     VoidCallback onTap,
   ) {
@@ -552,7 +552,8 @@ class _CurrencyConverterScreenState extends State<CurrencyConverterScreen> {
                   child: FittedBox(
                     fit: BoxFit.scaleDown,
                     alignment: Alignment.centerRight,
-                    child: MoneyAmountText(
+                    child: toolResultMoney(
+                      context,
                       amount,
                       key: ValueKey(
                         source

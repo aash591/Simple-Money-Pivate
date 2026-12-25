@@ -86,6 +86,19 @@ void main() {
       await tester.tap(row);
       await tester.pumpAndSettle();
       expect(find.byType(type), findsOneWidget);
+      final pending = find.byWidgetPredicate(
+        (w) => w is Text && w.semanticsLabel == 'Not calculated',
+      );
+      if (pending.evaluate().isEmpty) {
+        await tester.scrollUntilVisible(
+          pending.first,
+          220,
+          scrollable: find.byType(Scrollable).first,
+        );
+      }
+      expect(pending, findsWidgets, reason: label);
+      final placeholder = tester.widget<Text>(pending.first);
+      expect(placeholder.style!.color!.a, closeTo(.30, .01), reason: label);
       expect(tester.takeException(), isNull);
       await tester.pageBack();
       await tester.pumpAndSettle();

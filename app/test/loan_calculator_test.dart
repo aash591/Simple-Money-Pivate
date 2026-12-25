@@ -14,6 +14,46 @@ void main() {
     expect(result.paymentCount, 12);
   });
 
+  test('reducing balance and flat rate match the requested loan example', () {
+    final reducing = calculateLoan(
+      principalMinor: 2000000,
+      annualRate: 18,
+      months: 24,
+    );
+    final flat = calculateLoan(
+      principalMinor: 2000000,
+      annualRate: 18,
+      months: 24,
+      method: LoanInterestMethod.flatRate,
+    );
+    expect(reducing.monthlyMinor, 99848);
+    expect(reducing.interestMinor, 396357);
+    expect(flat.monthlyMinor, 113333);
+    expect(flat.interestMinor, 720000);
+    expect(flat.totalMinor, 2720000);
+    expect(flat.paymentCount, 24);
+    expect(
+      calculateLoan(
+        principalMinor: 100000,
+        annualRate: 0,
+        months: 3,
+        method: LoanInterestMethod.flatRate,
+      ).totalMinor,
+      100000,
+    );
+    expect(
+      () => calculateLoan(
+        principalMinor: 100000,
+        annualRate: 10,
+        months: 12,
+        extraMinor: 100,
+        afterPayment: 1,
+        method: LoanInterestMethod.flatRate,
+      ),
+      throwsArgumentError,
+    );
+  });
+
   test('zero interest and longer term', () {
     final result = calculateLoan(
       principalMinor: 100000,

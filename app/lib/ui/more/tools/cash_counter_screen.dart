@@ -14,6 +14,7 @@ import '../../components/confirmation_alert.dart';
 import '../../components/currency_flag.dart';
 import '../../components/feature_page.dart';
 import '../../components/money_amount_text.dart';
+import '../../components/tool_result_value.dart';
 import '../../components/money_text.dart';
 import '../accounts/currency_screen.dart';
 
@@ -215,17 +216,22 @@ class _CashCounterScreenState extends State<CashCounterScreen> {
                         ),
                       ],
                     ),
-                    if (total != null)
-                      FittedBox(
-                        fit: BoxFit.scaleDown,
-                        alignment: Alignment.centerLeft,
-                        child: MoneyText(
-                          _money(total),
-                          key: const Key('cash-total'),
-                          color: colors.onSurface,
-                        ),
-                      )
-                    else
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: toolResultMoney(
+                        context,
+                        total == null ||
+                                !_counts.values.any(
+                                  (c) => c.text.trim().isNotEmpty,
+                                )
+                            ? null
+                            : _money(total),
+                        key: const Key('cash-total'),
+                        style: MoneyText.style(color: colors.onSurface),
+                      ),
+                    ),
+                    if (total == null)
                       Text(
                         'Check your counts',
                         key: const Key('cash-total-error'),
@@ -376,20 +382,17 @@ class _CashCounterScreenState extends State<CashCounterScreen> {
           const SizedBox(width: 4),
           Expanded(
             flex: 4,
-            child: value == null
-                ? Text(
-                    'Invalid',
-                    textAlign: TextAlign.end,
-                    style: TextStyle(color: theme.colorScheme.error),
-                  )
-                : FittedBox(
-                    alignment: Alignment.centerRight,
-                    fit: BoxFit.scaleDown,
-                    child: MoneyAmountText(
-                      _money(value),
-                      style: theme.textTheme.titleSmall,
-                    ),
-                  ),
+            child: FittedBox(
+              alignment: Alignment.centerRight,
+              fit: BoxFit.scaleDown,
+              child: toolResultMoney(
+                context,
+                value == null || _counts[face]!.text.trim().isEmpty
+                    ? null
+                    : _money(value),
+                style: theme.textTheme.titleSmall,
+              ),
+            ),
           ),
         ],
       ),

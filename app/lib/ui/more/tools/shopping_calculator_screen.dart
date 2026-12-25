@@ -8,7 +8,7 @@ import '../../components/common.dart';
 import '../../components/app_form_controls.dart';
 import '../../components/choice_list_sheet.dart';
 import '../../components/feature_page.dart';
-import '../../components/money_amount_text.dart';
+import '../../components/tool_result_value.dart';
 
 /// Dedicated calculator entry points share form styling and exact arithmetic.
 class DiscountCalculatorScreen extends ShoppingCalculatorScreen {
@@ -162,29 +162,25 @@ class _ShoppingCalculatorScreenState extends State<ShoppingCalculatorScreen> {
           children: [
             Text('Final price', style: theme.textTheme.titleMedium),
             const SizedBox(height: 6),
-            if (result == null)
-              Text(
-                'Enter valid prices and percentages to calculate.',
-                style: theme.textTheme.bodyMedium,
-              )
-            else ...[
-              MoneyAmountText(
-                money(result.total),
-                style: theme.textTheme.headlineLarge?.copyWith(
-                  fontWeight: FontWeight.w700,
-                ),
+            toolResultMoney(
+              context,
+              toolMoney(result?.total, money),
+              style: theme.textTheme.headlineLarge?.copyWith(
+                fontWeight: FontWeight.w700,
               ),
-              const SizedBox(height: 18),
-              _moneyRow(context, 'Discount savings', money(result.savings)),
-              if (_taxMode != ShoppingTax.none)
-                _moneyRow(
-                  context,
-                  _taxMode == ShoppingTax.included
-                      ? 'Tax included'
-                      : 'Tax added',
-                  money(result.tax),
-                ),
-            ],
+            ),
+            const SizedBox(height: 18),
+            _moneyRow(
+              context,
+              'Discount savings',
+              toolMoney(result?.savings, money),
+            ),
+            if (_taxMode != ShoppingTax.none)
+              _moneyRow(
+                context,
+                _taxMode == ShoppingTax.included ? 'Tax included' : 'Tax added',
+                toolMoney(result?.tax, money),
+              ),
           ],
         ),
       ),
@@ -236,58 +232,64 @@ class _ShoppingCalculatorScreenState extends State<ShoppingCalculatorScreen> {
           children: [
             Text('Best value', style: theme.textTheme.titleMedium),
             const SizedBox(height: 8),
-            if (result == null)
-              Text(
-                _unitA.dimension != _unitB.dimension
-                    ? 'Choose compatible units to compare.'
-                    : 'Enter both prices and positive quantities.',
-                style: theme.textTheme.bodyMedium,
-              )
-            else ...[
-              Text(
-                result.winner == 0
-                    ? 'Both cost the same'
-                    : 'Option ${result.winner == 1 ? 'A' : 'B'} is cheaper',
-                style: theme.textTheme.titleLarge?.copyWith(
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(height: 12),
-              if (result.winner != 0) ...[
-                if (result.savings > 0)
-                  _moneyRow(
-                    context,
-                    'You save per ${result.unit}',
-                    money(result.savings),
-                  )
-                else
-                  Text(
-                    'Savings per ${result.unit} are below the smallest currency unit.',
-                    style: theme.textTheme.bodySmall,
-                  ),
-                const Divider(),
-              ],
-              _moneyRow(
-                context,
-                'Option A per ${result.unit}',
-                money(result.first),
-              ),
-              _moneyRow(
-                context,
-                'Option B per ${result.unit}',
-                money(result.second),
-              ),
-              if (result.first == result.second && result.winner != 0)
+            finalResultHeadline(context, result),
+            const SizedBox(height: 12),
+            if (result == null || result.winner != 0) ...[
+              if (result == null || result.savings > 0)
+                _moneyRow(
+                  context,
+                  'You save per ${result?.unit ?? _unitA.comparisonLabel}',
+                  toolMoney(result?.savings, money),
+                )
+              else
                 Text(
-                  'Rounded unit prices look the same; comparison uses exact prices.',
+                  'Savings per ${result.unit} are below the smallest currency unit.',
                   style: theme.textTheme.bodySmall,
                 ),
+              const Divider(),
             ],
+            _moneyRow(
+              context,
+              'Option A per ${result?.unit ?? _unitA.comparisonLabel}',
+              toolMoney(result?.first, money),
+            ),
+            _moneyRow(
+              context,
+              'Option B per ${result?.unit ?? _unitB.comparisonLabel}',
+              toolMoney(result?.second, money),
+            ),
+            if (result == null && _unitA.dimension != _unitB.dimension)
+              Text(
+                'Choose compatible units to compare.',
+                style: TextStyle(color: theme.colorScheme.error),
+              ),
+            if (result != null &&
+                result.first == result.second &&
+                result.winner != 0)
+              Text(
+                'Rounded unit prices look the same; comparison uses exact prices.',
+                style: theme.textTheme.bodySmall,
+              ),
           ],
         ),
       ),
     ];
   }
+
+  Widget finalResultHeadline(
+    BuildContext context,
+    ShoppingComparison? result,
+  ) => toolResultText(
+    context,
+    result == null
+        ? null
+        : result.winner == 0
+        ? 'Both cost the same'
+        : 'Option ${result.winner == 1 ? 'A' : 'B'} is cheaper',
+    placeholder: 'Best option',
+    style: Theme.of(context).textTheme.titleLarge
+        ?.copyWith(fontWeight: FontWeight.w700),
+  );
 
   Widget _offer(
     BuildContext context,
@@ -403,22 +405,24 @@ class _ShoppingCalculatorScreenState extends State<ShoppingCalculatorScreen> {
     );
   }
 
-  Widget _moneyRow(BuildContext context, String label, String value) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 5),
-    child: Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Expanded(child: Text(label)),
-        const SizedBox(width: 12),
-        Expanded(
-          child: MoneyAmountText(
-            value,
-            textAlign: TextAlign.end,
-            style: Theme.of(context).textTheme.bodyLarge
-                ?.copyWith(fontWeight: FontWeight.w600),
-          ),
+  Widget _moneyRow(BuildContext context, String label, String? value) =>
+      Padding(
+        padding: const EdgeInsets.symmetric(vertical: 5),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(child: Text(label)),
+            const SizedBox(width: 12),
+            Expanded(
+              child: toolResultMoney(
+                context,
+                value,
+                textAlign: TextAlign.end,
+                style: Theme.of(context).textTheme.bodyLarge
+                    ?.copyWith(fontWeight: FontWeight.w600),
+              ),
+            ),
+          ],
         ),
-      ],
-    ),
-  );
+      );
 }

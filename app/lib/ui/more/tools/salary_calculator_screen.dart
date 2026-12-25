@@ -8,7 +8,7 @@ import '../../components/common.dart';
 import '../../components/app_form_controls.dart';
 import '../../components/choice_list_sheet.dart';
 import '../../components/feature_page.dart';
-import '../../components/money_amount_text.dart';
+import '../../components/tool_result_value.dart';
 
 class SalaryCalculatorScreen extends StatefulWidget {
   const SalaryCalculatorScreen({super.key});
@@ -187,38 +187,49 @@ class _SalaryCalculatorScreenState extends State<SalaryCalculatorScreen> {
               children: [
                 Text('Regular gross pay', style: theme.textTheme.titleMedium),
                 const SizedBox(height: 8),
-                if (regular == null)
-                  Text(
-                    'Enter gross pay and a valid paid work schedule.',
-                    style: theme.textTheme.bodyMedium,
-                  )
-                else ...[
-                  Text(
+                Text(
+                  _basis == SalaryBasis.monthly
+                      ? 'Per hour'
+                      : 'Average monthly',
+                  style: theme.textTheme.bodyMedium,
+                ),
+                toolResultMoney(
+                  context,
+                  toolMoney(
                     _basis == SalaryBasis.monthly
-                        ? 'Per hour'
-                        : 'Average monthly',
-                    style: theme.textTheme.bodyMedium,
+                        ? regular?.hourly
+                        : regular?.monthly,
+                    money,
                   ),
-                  MoneyAmountText(
-                    money(
-                      _basis == SalaryBasis.monthly
-                          ? regular.hourly
-                          : regular.monthly,
-                    ),
-                    style: theme.textTheme.headlineLarge?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
+                  style: theme.textTheme.headlineLarge?.copyWith(
+                    fontWeight: FontWeight.w700,
                   ),
-                  const SizedBox(height: 14),
-                  if (_basis != SalaryBasis.hourly &&
-                      _basis != SalaryBasis.monthly)
-                    _amountRow(context, 'Per hour', money(regular.hourly)),
-                  _amountRow(context, 'Per working day', money(regular.daily)),
-                  if (_basis != SalaryBasis.weekly)
-                    _amountRow(context, 'Per paid week', money(regular.weekly)),
-                  if (_basis != SalaryBasis.annual)
-                    _amountRow(context, 'Per year', money(regular.annual)),
-                ],
+                ),
+                const SizedBox(height: 14),
+                if (_basis != SalaryBasis.hourly &&
+                    _basis != SalaryBasis.monthly)
+                  _amountRow(
+                    context,
+                    'Per hour',
+                    toolMoney(regular?.hourly, money),
+                  ),
+                _amountRow(
+                  context,
+                  'Per working day',
+                  toolMoney(regular?.daily, money),
+                ),
+                if (_basis != SalaryBasis.weekly)
+                  _amountRow(
+                    context,
+                    'Per paid week',
+                    toolMoney(regular?.weekly, money),
+                  ),
+                if (_basis != SalaryBasis.annual)
+                  _amountRow(
+                    context,
+                    'Per year',
+                    toolMoney(regular?.annual, money),
+                  ),
               ],
             ),
           ),
@@ -278,9 +289,7 @@ class _SalaryCalculatorScreenState extends State<SalaryCalculatorScreen> {
               ],
             ),
           ),
-          if (_showAdjustments &&
-              regular != null &&
-              (ot != 0 || deductions != 0)) ...[
+          if (_showAdjustments) ...[
             const SizedBox(height: 16),
             MoneyCard(
               featured: true,
@@ -289,46 +298,40 @@ class _SalaryCalculatorScreenState extends State<SalaryCalculatorScreen> {
                 children: [
                   Text('Adjusted earnings', style: theme.textTheme.titleMedium),
                   const SizedBox(height: 8),
-                  if (adjusted == null)
-                    Text(
-                      'Check overtime hours, pay multiplier and deductions.',
-                      style: theme.textTheme.bodyMedium,
-                    )
-                  else ...[
-                    Text(
-                      'Monthly take-home estimate',
-                      style: theme.textTheme.bodyMedium,
+                  Text(
+                    'Monthly take-home estimate',
+                    style: theme.textTheme.bodyMedium,
+                  ),
+                  toolResultMoney(
+                    context,
+                    toolMoney(adjusted?.netMonthly, money),
+                    style: theme.textTheme.headlineLarge?.copyWith(
+                      fontWeight: FontWeight.w700,
                     ),
-                    MoneyAmountText(
-                      money(adjusted.netMonthly),
-                      style: theme.textTheme.headlineLarge?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
+                  ),
+                  if (adjusted != null && adjusted.netMonthly < 0)
+                    const Text(
+                      'Monthly deductions exceed estimated gross pay.',
                     ),
-                    if (adjusted.netMonthly < 0)
-                      const Text(
-                        'Monthly deductions exceed estimated gross pay.',
-                      ),
-                    const SizedBox(height: 14),
-                    if (ot != 0)
-                      _amountRow(
-                        context,
-                        'Monthly overtime',
-                        money(adjusted.overtimeMonthly),
-                      ),
-                    if (deductions != 0)
-                      _amountRow(
-                        context,
-                        'Monthly deductions',
-                        money(deductions!),
-                      ),
-                    if (ot != 0)
-                      _amountRow(
-                        context,
-                        'Monthly before deductions',
-                        money(adjusted.grossMonthly),
-                      ),
-                  ],
+                  const SizedBox(height: 14),
+                  if (_overtime.text.isNotEmpty || ot != 0)
+                    _amountRow(
+                      context,
+                      'Monthly overtime',
+                      toolMoney(adjusted?.overtimeMonthly, money),
+                    ),
+                  if (_deductions.text.isNotEmpty || deductions != 0)
+                    _amountRow(
+                      context,
+                      'Monthly deductions',
+                      toolMoney(adjusted == null ? null : deductions, money),
+                    ),
+                  if (_overtime.text.isNotEmpty || ot != 0)
+                    _amountRow(
+                      context,
+                      'Monthly before deductions',
+                      toolMoney(adjusted?.grossMonthly, money),
+                    ),
                 ],
               ),
             ),
@@ -397,7 +400,7 @@ class _SalaryCalculatorScreenState extends State<SalaryCalculatorScreen> {
     );
   }
 
-  Widget _amountRow(BuildContext context, String label, String amount) =>
+  Widget _amountRow(BuildContext context, String label, String? amount) =>
       Padding(
         padding: const EdgeInsets.symmetric(vertical: 5),
         child: Row(
@@ -406,7 +409,8 @@ class _SalaryCalculatorScreenState extends State<SalaryCalculatorScreen> {
             Expanded(child: Text(label)),
             const SizedBox(width: 10),
             Expanded(
-              child: MoneyAmountText(
+              child: toolResultMoney(
+                context,
                 amount,
                 textAlign: TextAlign.end,
                 style: Theme.of(context).textTheme.bodyLarge
