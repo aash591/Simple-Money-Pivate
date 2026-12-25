@@ -299,7 +299,7 @@ class _UpiPaymentFlowState extends State<UpiPaymentFlow> {
     _directScan = false;
     _categoryId = null;
     _accountId = null;
-    // Only a known unsigned QR without an amount is eligible for amount entry.
+    // Only a validated static payment QR without an amount gets the keypad.
     _go(recipient.canInsertAmount ? _Step.amount : _Step.apps);
     setState(() => _busy = true);
     try {
@@ -430,7 +430,7 @@ class _UpiPaymentFlowState extends State<UpiPaymentFlow> {
       final recipient = _recipient!;
       final isNewPayment = _draft == null;
       // The original QR is kept for review and retries. Only an eligible
-      // unsigned QR receives the explicitly entered amount; everything else
+      // static QR receives the explicitly entered amount; everything else
       // is handed off unchanged.
       final requested =
           _draft?.requestedAmountText ??

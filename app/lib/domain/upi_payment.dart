@@ -21,7 +21,8 @@ class UpiRecipient {
   bool get hasKnownAddress => !isOpaqueQr;
 
   /// Set for bank/merchant EMVCo QR codes (`000201…`), which are not
-  /// `upi://` links. Their CRC covers the amount, so they pass through as is.
+  /// `upi://` links. A validated static Bharat QR can accept an amount;
+  /// fixed or unfamiliar EMV codes pass through unchanged.
   final String? emvAddress, emvAmount;
   bool get isEmv => emvAddress != null;
 
@@ -39,12 +40,12 @@ class UpiRecipient {
   bool get amountLocked =>
       isEmv || (uri?.queryParameters.containsKey('sign') ?? false);
 
-  /// Only a validated, unsigned UPI link with a genuinely missing amount
-  /// and known fields may be changed. Unknown fields could carry signatures,
-  /// minimum-amount rules or provider-specific instructions.
+  /// Only a validated static Bharat QR or unsigned UPI link with a
+  /// genuinely missing amount and known fields may be changed.
   bool get canInsertAmount {
-    final link = uri;
     final raw = rawQr;
+    if (isEmv) return _canInsertEmvAmount(raw);
+    final link = uri;
     if (link == null ||
         raw == null ||
         raw != raw.trim() ||
@@ -73,7 +74,82 @@ class UpiRecipient {
   /// Preserve everything unless an eligible QR's amount is deliberately set.
   String qrForEnteredAmount(String amountText) {
     if (!canInsertAmount || upiAmountMinor(amountText) == null) return rawQr!;
+    if (isEmv) return _emvWithAmount(rawQr!, amountText);
     return paymentUri(amountText);
+  }
+
+  // EMV merchant-presented static codes use initiation method 11. Restrict
+  // rewriting to the known Bharat QR profile (NPCI AID, INR/IN, no amount,
+  // surcharge or unrecognized root extensions). Never rewrite signed UPI.
+  bool _canInsertEmvAmount(String? raw) {
+    if (raw == null ||
+        qrBytes != null ||
+        raw != raw.trim() ||
+        !RegExp(r'^[ -~]+$').hasMatch(raw) ||
+        amount.isNotEmpty) {
+      return false;
+    }
+    final fields = _tlv(raw);
+    if (fields == null ||
+        fields['00'] != '01' ||
+        fields['01'] != '11' ||
+        fields['53'] != '356' ||
+        fields['58'] != 'IN' ||
+        fields.containsKey('54') ||
+        !_validEmvCrc(raw, fields)) {
+      return false;
+    }
+    // Preserve all scheme-specific fields; do not guess their semantics.
+    if (fields.keys.any((tag) {
+      final id = int.parse(tag);
+      return id > 63 || (id >= 55 && id <= 57);
+    })) {
+      return false;
+    }
+    var matches = 0;
+    for (var id = 26; id <= 51; id++) {
+      final value = fields[id.toString()];
+      if (value == null) continue;
+      final template = _tlv(value);
+      if (template == null ||
+          template['00'] != 'A000000524' ||
+          template['01'] != emvAddress) {
+        return false;
+      }
+      matches++;
+    }
+    return matches == 1;
+  }
+
+  static String _emvWithAmount(String raw, String amountText) {
+    // Retain every original TLV byte except the final CRC. Insert the
+    // transaction amount before the next higher root tag, not into a template.
+    final amount = amountText;
+    var offset = 0;
+    while (offset < raw.length - 8) {
+      final id = int.parse(raw.substring(offset, offset + 2));
+      if (id > 54) break;
+      offset += 4 + int.parse(raw.substring(offset + 2, offset + 4));
+    }
+    final inserted = '54${amount.length.toString().padLeft(2, '0')}$amount';
+    final body =
+        raw.substring(0, offset) +
+        inserted +
+        raw.substring(offset, raw.length - 4);
+    return body + _crc16(body).toRadixString(16).toUpperCase().padLeft(4, '0');
+  }
+
+  static bool _validEmvCrc(String text, Map<String, String> fields) {
+    final crc = fields['63'];
+    return crc != null &&
+        crc.length == 4 &&
+        fields.keys.last == '63' &&
+        text.endsWith('6304$crc') &&
+        crc.toUpperCase() ==
+            _crc16(text.substring(0, text.length - 4))
+                .toRadixString(16)
+                .toUpperCase()
+                .padLeft(4, '0');
   }
 
   static bool _unspecifiedAmount(String? value) =>
@@ -92,13 +168,7 @@ class UpiRecipient {
     if (fields == null) {
       throw const FormatException('Scan a UPI payment QR code.');
     }
-    final crc = fields['63'];
-    if (crc == null ||
-        crc.toUpperCase() !=
-            _crc16(text.substring(0, text.length - 4))
-                .toRadixString(16)
-                .toUpperCase()
-                .padLeft(4, '0')) {
+    if (!_validEmvCrc(text, fields)) {
       throw const FormatException('This QR code looks damaged. Scan it again.');
     }
     final vpa = RegExp(r'^[a-zA-Z0-9.\-_]+@[a-zA-Z0-9.\-_]+$');
@@ -142,12 +212,16 @@ class UpiRecipient {
     var i = 0;
     while (i < s.length) {
       if (i + 4 > s.length) return null;
-      final len = int.tryParse(s.substring(i + 2, i + 4));
-      if (len == null || i + 4 + len > s.length) return null;
-      out.putIfAbsent(
-        s.substring(i, i + 2),
-        () => s.substring(i + 4, i + 4 + len),
-      );
+      final tag = s.substring(i, i + 2);
+      final length = s.substring(i + 2, i + 4);
+      if (!RegExp(r'^\d{2}$').hasMatch(tag) ||
+          !RegExp(r'^\d{2}$').hasMatch(length) ||
+          out.containsKey(tag)) {
+        return null;
+      }
+      final len = int.parse(length);
+      if (i + 4 + len > s.length) return null;
+      out[tag] = s.substring(i + 4, i + 4 + len);
       i += 4 + len;
     }
     return out;
@@ -156,7 +230,7 @@ class UpiRecipient {
   /// CRC-16/CCITT-FALSE over [s], as EMVCo specifies.
   static int _crc16(String s) {
     var crc = 0xFFFF;
-    for (final unit in s.codeUnits) {
+    for (final unit in utf8.encode(s)) {
       crc ^= (unit & 0xFF) << 8;
       for (var b = 0; b < 8; b++) {
         crc = (crc & 0x8000) != 0 ? ((crc << 1) ^ 0x1021) : (crc << 1);

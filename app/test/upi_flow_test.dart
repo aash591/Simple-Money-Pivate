@@ -33,6 +33,8 @@ import 'package:simple_money/ui/welcome/upi_intro.dart';
 import 'package:simple_money/ui/more/more_screen.dart';
 import 'package:simple_money/ui/theme/app_theme.dart';
 
+import 'fixtures/bharat_qr_fixture.dart';
+
 class FakeUpiPlatform extends UpiPlatform {
   Completer<String?>? placeResult;
   int placeRequests = 0;
@@ -810,6 +812,42 @@ void main() {
       expect(accounts.accounts.single.balanceMinor, 10000);
     },
   );
+
+  testUpiWidgets('static Bharat QR opens keypad before sharing', (
+    tester,
+  ) async {
+    await pump(tester);
+    tester.widget<MobileScanner>(find.byType(MobileScanner)).onDetect!(
+      const BarcodeCapture(
+        barcodes: [
+          Barcode(rawValue: staticBharatQr, format: BarcodeFormat.qrCode),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(NumberKeypad), findsOneWidget);
+    expect(platform.launches, 0);
+    expect(await UpiRepository(db).load(), isEmpty);
+    for (final digit in ['2', '5']) {
+      await tester.tap(
+        find.descendant(
+          of: find.byType(NumberKeypad),
+          matching: find.text(digit),
+        ),
+      );
+      await tester.pump();
+    }
+    await tester.tap(find.text('Continue'));
+    await tester.pumpAndSettle();
+    expect(platform.launches, 1);
+    expect(platform.launchedUri, staticBharatQr25);
+    final draft = (await UpiRepository(db).load()).single;
+    expect(draft.recipient.rawQr, staticBharatQr);
+    expect(draft.requestedAmountText, '25');
+    expect(draft.amountText, '25');
+    expect(transactions.transactions, isEmpty);
+    expect(accounts.accounts.single.balanceMinor, 10000);
+  });
 
   testUpiWidgets(
     'signed static QR with empty amount skips keyboard and stays unchanged',
