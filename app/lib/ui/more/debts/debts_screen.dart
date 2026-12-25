@@ -11,6 +11,7 @@ import 'package:intl/intl.dart';
 import '../../../domain/debt.dart';
 import '../../../state/debt_store.dart';
 import '../../components/common.dart';
+import '../../components/content_end_float_location.dart';
 import '../../components/empty_state.dart';
 import '../../components/feature_page.dart';
 import '../../components/reminder_card.dart';
@@ -35,6 +36,7 @@ class DebtsScreen extends StatefulWidget {
 }
 
 class _DebtsScreenState extends State<DebtsScreen> {
+  static const _contentMaxWidth = 620.0;
   final _pages = PageController();
 
   /// 0 shows who owes you, 1 who you owe.
@@ -99,43 +101,50 @@ class _DebtsScreenState extends State<DebtsScreen> {
           floatingActionButton: _searching
               ? null
               : AddFab(onPressed: _add, tooltip: 'Add debt'),
+          floatingActionButtonLocation: MediaQuery.sizeOf(context).width >= 720
+              ? const ContentEndFloatLocation(maxContentWidth: _contentMaxWidth)
+              : FloatingActionButtonLocation.endFloat,
           body: SafeArea(
-            child: Column(
-              children: [
-                SearchableHeader(
-                  searching: _searching,
-                  controller: _search,
-                  focusNode: _searchFocus,
-                  fieldKey: const Key('debt-search'),
-                  hintText: 'Search people or notes',
-                  onChanged: (_) => setState(() {}),
-                  onCancel: _cancelSearch,
-                  header: SecondaryHeader(
-                    title: 'Debts',
-                    leading: Navigator.of(context).canPop()
-                        ? const AppBackButton()
-                        : null,
-                    actions: [
-                      AppSearchButton(
-                        tooltip: 'Search debts',
-                        onPressed: _openSearch,
+            // Keep the entire searchable header and both debt pages inside the
+            // same centered column, as on other feature screens. The backdrop
+            // remains full width and Scaffold retains the keyboard-safe FAB.
+            child: Align(
+              alignment: Alignment.topCenter,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: _contentMaxWidth),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    SearchableHeader(
+                      searching: _searching,
+                      controller: _search,
+                      focusNode: _searchFocus,
+                      fieldKey: const Key('debt-search'),
+                      hintText: 'Search people or notes',
+                      onChanged: (_) => setState(() {}),
+                      onCancel: _cancelSearch,
+                      header: SecondaryHeader(
+                        title: 'Debts',
+                        leading: Navigator.of(context).canPop()
+                            ? const AppBackButton()
+                            : null,
+                        actions: [
+                          AppSearchButton(
+                            tooltip: 'Search debts',
+                            onPressed: _openSearch,
+                          ),
+                        ],
                       ),
-                    ],
-                  ),
-                ),
-                Expanded(
-                  child: Align(
-                    alignment: Alignment.topCenter,
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 620),
+                    ),
+                    Expanded(
                       child: ListenableBuilder(
                         listenable: _store,
                         builder: (context, _) => _body(context),
                       ),
                     ),
-                  ),
+                  ],
                 ),
-              ],
+              ),
             ),
           ),
         ),
