@@ -215,6 +215,9 @@ void main() {
             await disk.customStatement('DROP TRIGGER sync_${table}_$operation');
           }
         }
+        // v46 predates v59 goals and the guards that read applying.
+        await disk.customStatement('DROP VIEW savings_goal_links');
+        await disk.customStatement('DROP TABLE savings_goals');
         await disk.customStatement('DROP TABLE sync_row_meta');
         for (final column in ['id_slot', 'clock', 'applying']) {
           await disk.customStatement(

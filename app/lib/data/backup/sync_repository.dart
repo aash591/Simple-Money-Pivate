@@ -329,6 +329,7 @@ class SyncRepository {
             OR EXISTS(SELECT 1 FROM debt_entries)
             OR EXISTS(SELECT 1 FROM loans)
             OR EXISTS(SELECT 1 FROM recurring_payments)
+            OR EXISTS(SELECT 1 FROM savings_goals)
             OR (SELECT COUNT(*) FROM accounts) > 1
             OR EXISTS(SELECT 1 FROM accounts
                       WHERE type <> 'cash' OR balance_minor <> 0) AS present''',
@@ -443,10 +444,46 @@ class SyncRepository {
         'UPDATE sms_import_state SET enabled=0, scanned_at=0 WHERE id=1',
       );
     }
-    // schemaVersion 0 is a wipe, which clears everything.
-    bool carried(String table) =>
-        backup.schemaVersion == 0 ||
-        backup.schemaVersion >= (syncTableSince[table] ?? 0);
+    // An older backup never carried savings goals. This also covers old
+    // exports with no schema version; only an explicit wipe or an actual goals
+    // table (including an empty table/tombstones) can replace today's goals.
+    bool carried(String table) => table == 'savings_goals'
+        ? defaultCategories ||
+              backup.tables.containsKey(table) ||
+              backup.versions.containsKey(table) ||
+              backup.files.any((file) => file.section == 'savings_goals')
+        : backup.schemaVersion == 0 ||
+              backup.schemaVersion >= (syncTableSince[table] ?? 0);
+    final relinkGoals = <int>[];
+    if (!carried('savings_goals')) {
+      final incomingAccounts = {
+        for (final account
+            in backup.tables['accounts'] ?? const <Map<String, Object?>>[])
+          account['id']: account,
+      };
+      final linked = await db.customSelect('''
+        SELECT g.id, g.account_id, a.name, a.currency, a.digits,
+          a.type, a.broker, a.last_digits, a.institution
+        FROM savings_goals g LEFT JOIN accounts a ON a.id=g.account_id
+        WHERE g.status='active' AND g.funding='linked' AND g.account_id IS NOT NULL
+      ''').get();
+      for (final row in linked) {
+        final account = incomingAccounts[row.readNullable<int>('account_id')];
+        // Numeric legacy IDs alone don't identify an account in an imported
+        // ledger. Preserve a link only when its identity still matches.
+        final same =
+            account != null &&
+            row.readNullable<String>('name') != null &&
+            account['name'] == row.readNullable<String>('name') &&
+            account['currency'] == row.readNullable<String>('currency') &&
+            account['digits'] == row.readNullable<int>('digits') &&
+            (account['type'] ?? 'bank') == row.readNullable<String>('type') &&
+            (account['broker'] ?? 0) == row.readNullable<int>('broker') &&
+            account['last_digits'] == row.readNullable<String>('last_digits') &&
+            account['institution'] == row.readNullable<String>('institution');
+        if (!same) relinkGoals.add(row.read<int>('id'));
+      }
+    }
     for (final table in syncTables.keys) {
       if (!carried(table)) continue;
       await db.customStatement('DELETE FROM $table');
@@ -525,6 +562,15 @@ class SyncRepository {
       'clock = max(clock, ?) WHERE id = 1',
       [newest],
     );
+    // Detach only ambiguous links from preserved goals, after applying=0
+    // so these deliberate recovery changes get a new sync version. The goal,
+    // target, deadline and saved account label are not lost.
+    for (final id in relinkGoals) {
+      await db.customStatement(
+        'UPDATE savings_goals SET account_id=NULL, updated_at=max(updated_at+1,?) WHERE id=?',
+        [DateTime.now().millisecondsSinceEpoch, id],
+      );
+    }
     // Every phone's file is merged again from the start; records this
     // phone now has at the same or a newer version are skipped.
     await _forgetPeers();
@@ -862,7 +908,13 @@ class SyncRepository {
     final fields = {
       'format': sectionSnapshotFormat,
       'formatVersion': 3,
-      'schemaVersion': db.schemaVersion,
+      // v59 adds only the standalone goals section. Its schema is 59;
+      // unchanged section payloads remain precisely v58-compatible so v58
+      // devices can ignore that unknown section and continue ordinary sync.
+      // A future schema version must make its own compatibility decision.
+      'schemaVersion': db.schemaVersion == 59 && table != 'savings_goals'
+          ? 58
+          : db.schemaVersion,
       'mirrorId': state.read<String>('mirror_id'),
       'section': section,
       'sequence': sequence,

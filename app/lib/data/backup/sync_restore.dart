@@ -73,7 +73,8 @@ class SyncBackup {
           count('budgets') +
           count('debt_entries') +
           count('loans') +
-          count('recurring_payments') >
+          count('recurring_payments') +
+          count('savings_goals') >
       0;
 }
 
@@ -174,7 +175,10 @@ Future<SyncBackup?> findLatestBackup(
       return SyncBackup(
         mirrorId: phone.mirrorId,
         updatedAt: phone.updated,
-        schemaVersion: sample.schemaVersion,
+        schemaVersion: max(
+          sample.schemaVersion,
+          phone.sections.containsKey('savings_goals') ? 59 : 0,
+        ),
         tables: const {},
         encryption: sample.encryption,
         device: sample.device,

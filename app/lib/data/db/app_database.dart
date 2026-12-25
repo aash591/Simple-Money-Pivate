@@ -39,7 +39,7 @@ class AppDatabase extends GeneratedDatabase {
   /// solely so the profile-seed behavior can be verified in tests.
   final bool _seedProfileData;
   @override
-  int get schemaVersion => 58;
+  int get schemaVersion => 59;
   @override
   Iterable<TableInfo<Table, Object?>> get allTables => const [];
   @override
@@ -63,6 +63,12 @@ class AppDatabase extends GeneratedDatabase {
         }
         for (final table in ['accounts', 'holdings', 'holding_trades']) {
           if (await _tableExists(table)) await createSyncTriggers(this, table);
+        }
+        await _createSavingsGoals();
+        if (await _tableExists('sync_state') &&
+            await _hasColumn('sync_state', 'applying')) {
+          await createSyncTriggers(this, 'savings_goals');
+          await _createSavingsGoalGuards();
         }
         return;
       }
@@ -97,6 +103,7 @@ class AppDatabase extends GeneratedDatabase {
       await customStatement(_createPendingUpiTable);
       await createSmsImportSchema();
       await _createBudgets();
+      await _createSavingsGoals();
       await _createDebts();
       await _createLoans();
       await _createHoldings();
@@ -114,8 +121,11 @@ class AppDatabase extends GeneratedDatabase {
       await seedDefaultCategories();
       if (_seedProfileData) await _seedProfileSampleData();
       await createSyncSchema(this);
+      await _createSavingsGoalGuards();
     },
     onUpgrade: (_, from, to) async {
+      // Create first, before an older upgrade rebuilds/queues all synced tables.
+      if (from < 59) await _createSavingsGoals();
       // v46 -> v47: the sync clock and device ID slot. First, because every
       // trigger rebuilt below reads them. Databases older than v8 get them
       // with the whole sync schema.
@@ -437,11 +447,72 @@ class AppDatabase extends GeneratedDatabase {
           "WHERE type = 'debt_loan' AND parent_id IS NULL AND name = 'Loan'",
         );
       }
+      if (from < 59) {
+        await createSyncTriggers(this, 'savings_goals');
+        await _createSavingsGoalGuards();
+      }
     },
     beforeOpen: (_) async {
       await customStatement('PRAGMA busy_timeout = 5000');
     },
   );
+
+  Future<void> _createSavingsGoals() async {
+    await customStatement("""
+      CREATE TABLE IF NOT EXISTS savings_goals (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL CHECK(length(trim(name)) BETWEEN 1 AND 40),
+        currency TEXT NOT NULL CHECK(length(currency)=3),
+        digits INTEGER NOT NULL CHECK(digits BETWEEN 0 AND 4),
+        target_minor INTEGER NOT NULL CHECK(target_minor BETWEEN 1 AND 9000000000000),
+        saved_minor INTEGER NOT NULL DEFAULT 0 CHECK(saved_minor >= 0),
+        deadline TEXT NOT NULL CHECK(length(deadline)=10),
+        funding TEXT NOT NULL CHECK(funding IN ('manual','linked')),
+        account_id INTEGER,
+        account_label TEXT,
+        status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active','completed','archived')),
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        CHECK(funding='linked' OR account_id IS NULL)
+      )
+    """);
+    await customStatement(
+      'CREATE INDEX IF NOT EXISTS savings_goals_account ON savings_goals(account_id, status, id)',
+    );
+    // Two offline devices can create independent goals for one account.
+    // Retain both synced records, but only one effective active claim.
+    await customStatement("""
+      CREATE VIEW IF NOT EXISTS savings_goal_links AS
+      SELECT account_id, MIN(id) AS goal_id FROM savings_goals
+      WHERE funding='linked' AND status='active' AND account_id IS NOT NULL
+      GROUP BY account_id
+    """);
+  }
+
+  Future<void> _createSavingsGoalGuards() async {
+    for (final operation in ['INSERT', 'UPDATE']) {
+      final trigger = 'savings_goal_guard_${operation.toLowerCase()}';
+      await customStatement('DROP TRIGGER IF EXISTS $trigger');
+      await customStatement("""
+        CREATE TRIGGER $trigger BEFORE $operation ON savings_goals
+        WHEN NEW.status='active' AND NEW.funding='linked'
+          AND (SELECT applying FROM sync_state WHERE id=1)=0
+          ${operation == 'UPDATE' ? "AND (NEW.account_id IS NOT OLD.account_id OR NEW.status IS NOT OLD.status OR NEW.funding IS NOT OLD.funding OR NEW.currency IS NOT OLD.currency OR NEW.digits IS NOT OLD.digits)" : ''}
+        BEGIN
+          ${operation == 'INSERT' ? "SELECT CASE WHEN NEW.account_id IS NULL THEN RAISE(ABORT,'Choose a linked account') END;" : ''}
+          SELECT CASE WHEN NEW.account_id IS NOT NULL AND NOT EXISTS(
+            SELECT 1 FROM accounts WHERE id=NEW.account_id
+              AND currency=NEW.currency AND digits=NEW.digits
+              AND archived_at IS NULL AND broker=0 AND type IN ('bank','cash')
+          ) THEN RAISE(ABORT,'Choose an active cash or bank account in the goal currency') END;
+          SELECT CASE WHEN NEW.account_id IS NOT NULL AND EXISTS(
+            SELECT 1 FROM savings_goals WHERE id IS NOT NEW.id
+              AND status='active' AND funding='linked' AND account_id=NEW.account_id
+          ) THEN RAISE(ABORT,'This account is already linked to an active goal') END;
+        END
+      """);
+    }
+  }
 
   /// Renames the recurring payment tables, adds the direction column, and moves
   /// the sync triggers and queued changes over to the new names.

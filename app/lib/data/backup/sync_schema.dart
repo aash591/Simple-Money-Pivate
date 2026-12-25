@@ -34,6 +34,7 @@ const syncTables = {
   // Brokers' holdings and every trade, so a restored phone has its portfolio.
   'holdings': ['id'],
   'holding_trades': ['id'],
+  'savings_goals': ['id'],
 };
 
 /// The schema version whose mirrors first carry a table. A backup older than
@@ -47,6 +48,7 @@ const syncTableSince = {
   'statement_owner': 47,
   'holdings': 52,
   'holding_trades': 52,
+  'savings_goals': 59,
 };
 
 /// Unix time in milliseconds, from SQLite's clock.

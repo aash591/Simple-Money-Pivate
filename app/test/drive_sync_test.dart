@@ -842,6 +842,9 @@ void main() {
           'DROP TRIGGER history_transactions_$operation',
         );
       }
+      // v7 could not contain the additive v59 goal table or its guards.
+      await diskDb.customStatement('DROP VIEW savings_goal_links');
+      await diskDb.customStatement('DROP TABLE savings_goals');
       for (final table in [
         'sync_batch',
         'sync_outbox',

@@ -26,6 +26,7 @@ abstract final class ProPromotion {
           AND NOT EXISTS(SELECT 1 FROM budgets)
           AND NOT EXISTS(SELECT 1 FROM holdings)
           AND NOT EXISTS(SELECT 1 FROM recurring_payments)
+          AND NOT EXISTS(SELECT 1 FROM savings_goals)
         ) AS fresh
       ''').getSingle();
       return row.read<int>('fresh') == 1;

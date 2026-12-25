@@ -30,6 +30,8 @@ import 'ai/ai_suggestions_screen.dart';
 import 'pro/pro_screen.dart';
 import 'insights/spending_insights_screen.dart';
 import 'forecast/cash_flow_forecast_screen.dart';
+import 'savings_goals/savings_goals_screen.dart';
+import '../../data/repositories/savings_goal_repository.dart';
 import 'help/help_screen.dart';
 import 'settings/settings_screen.dart';
 import 'smart_tracking/smart_tracking_screen.dart';
@@ -246,6 +248,20 @@ class MoreScreen extends StatelessWidget {
                             transactions: transactionStore,
                             loans: loanStore,
                             recurring: recurringPaymentStore,
+                          ),
+                        ),
+                      ),
+                    ),
+                    MenuRow(
+                      icon: Icons.savings_rounded,
+                      title: 'Savings goals',
+                      onTap: () => Navigator.of(context).push(
+                        FeatureRoute<void>(
+                          SavingsGoalsScreen(
+                            accounts: store,
+                            repository: SavingsGoalRepository(
+                              transactionStore.repository.database,
+                            ),
                           ),
                         ),
                       ),

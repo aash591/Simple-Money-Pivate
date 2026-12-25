@@ -110,7 +110,10 @@ class _SpendingInsightsScreenState extends State<SpendingInsightsScreen> {
       return;
     }
     _refreshTimer = Timer(const Duration(milliseconds: 150), () {
-      if (mounted) setState(() => _data = repository.load(scope, asOf: _now));
+      if (mounted)
+        setState(() {
+          _data = repository.load(scope, asOf: _now);
+        });
     });
   }
 
@@ -661,7 +664,10 @@ class _InsightEntriesState extends State<_InsightEntries> {
                     categoryStore: widget.categories,
                     transactionStore: widget.transactions,
                   );
-                  if (mounted) setState(() => _entries = _load());
+                  if (mounted)
+                    setState(() {
+                      _entries = _load();
+                    });
                 },
               ),
             );
