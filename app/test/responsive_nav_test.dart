@@ -217,6 +217,20 @@ void main() {
         final resting = position();
         expect(stretch(), closeTo(1, .001));
         expect(frost, findsNothing);
+        if (kIsWeb && style != AppStyle.simple) {
+          final surface = tester.widget<DecoratedBox>(
+            find.byKey(const Key('liquid-nav-frosted-surface')),
+          );
+          final wash = (surface.decoration as ShapeDecoration).color!;
+          expect(wash.a, closeTo(.10, .001));
+        }
+        final strategy = FocusManager.instance.highlightStrategy;
+        FocusManager.instance.highlightStrategy =
+            FocusHighlightStrategy.alwaysTraditional;
+        addTearDown(() => FocusManager.instance.highlightStrategy = strategy);
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('nav-focus-0')), findsOneWidget);
         final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
         await mouse.down(tester.getCenter(_tab(0)));
         await tester.pump(const Duration(milliseconds: 150));
@@ -228,6 +242,7 @@ void main() {
         if (style == AppStyle.simple)
           expect(find.byType(BackdropFilter), findsNothing);
         expect(stretch(), greaterThan(1.05));
+        expect(find.byKey(const Key('nav-focus-0')), findsNothing);
         await mouse.moveTo(tester.getCenter(_tab(1)));
         await tester.pump(const Duration(milliseconds: 16));
         await mouse.moveTo(tester.getCenter(_tab(2)));

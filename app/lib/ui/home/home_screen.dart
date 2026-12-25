@@ -23,6 +23,7 @@ import '../../state/upi_settings.dart';
 import '../upi/upi_payment_flow.dart';
 import '../components/accent_glow.dart';
 import '../components/adaptive_sheet.dart';
+import '../components/sheet_bottom_anchor.dart';
 import '../budgets/budgets_screen.dart';
 import '../components/common.dart';
 import '../components/content_end_float_location.dart';
@@ -714,6 +715,7 @@ class _HomeScreenState extends State<HomeScreen>
 
   @override
   Widget build(BuildContext context) {
+    SheetBottomAnchor.markNavigation(ModalRoute.of(context));
     return PopScope(
       // Keep the web app open when browser Back reaches Home.
       canPop: !kIsWeb && selectedTab == 0,
@@ -740,6 +742,7 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Widget _scaffold() {
+    final wide = SheetBottomAnchor.wide(MediaQuery.of(context));
     return Scaffold(
       // The tab bar is glass: the tabs have to run underneath it.
       extendBody: true,
@@ -851,9 +854,8 @@ class _HomeScreenState extends State<HomeScreen>
         ),
         _ => null,
       },
-      // Hidden while a sheet is open: the bar's white glass sits right behind
-      // the sheet's frost and shows through as a white band. At zero opacity
-      // it isn't painted either, so its glass costs nothing meanwhile.
+      // On phones the overlapping sheet still hides the bar from its frost.
+      // Wide sheets dock above the bar, so it stays visible but modal-blocked.
       bottomNavigationBar: ValueListenableBuilder<int>(
         valueListenable: AdaptiveSheetRoute.open,
         builder: (context, sheets, child) => ExcludeFocus(
@@ -861,12 +863,12 @@ class _HomeScreenState extends State<HomeScreen>
           child: IgnorePointer(
             ignoring: sheets > 0,
             child: AnimatedOpacity(
-              opacity: sheets > 0 ? 0 : 1,
+              opacity: sheets > 0 && !wide ? 0 : 1,
               // Gone at once when a sheet opens (it slides up over this spot
               // within a frame or two): fading it drew the bar's glass into a
               // fresh layer on every frame of the sheet's entrance, and kept it
               // in the screen the sheet's frost is made from.
-              duration: sheets > 0
+              duration: sheets > 0 || wide
                   ? Duration.zero
                   : const Duration(milliseconds: 180),
               child: child,

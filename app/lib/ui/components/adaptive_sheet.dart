@@ -15,6 +15,7 @@ import 'secondary_header.dart';
 import 'sheet_scroll_indicator.dart';
 import 'modal_transition.dart';
 import 'frosted_modal_surface.dart';
+import 'sheet_bottom_anchor.dart';
 
 /// Opens [builder] in an [AdaptiveSheetRoute].
 Future<T?> showAdaptiveSheet<T>(
@@ -25,8 +26,8 @@ Future<T?> showAdaptiveSheet<T>(
   double topClearance = 0,
   bool avoidKeyboard = true,
   bool? floating,
-}) => Navigator.of(context).push(
-  AdaptiveSheetRoute<T>(
+}) {
+  final route = AdaptiveSheetRoute<T>(
     builder: builder,
     floating: floating,
     dismissible: dismissible,
@@ -34,10 +35,12 @@ Future<T?> showAdaptiveSheet<T>(
     topClearance: topClearance,
     avoidKeyboard: avoidKeyboard,
     barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
-  ),
-);
+  );
+  SheetBottomAnchor.inheritNavigation(context, route);
+  return Navigator.of(context).push(route);
+}
 
-/// A sheet anchored to the bottom on phones and centered on wide screens,
+/// A sheet anchored to the bottom on every viewport,
 /// exactly as tall as its content but never taller than the space below the status bar
 /// (and above the keyboard), over a clear barrier. Content that outgrows
 /// it scrolls. It can be dragged down to close: past 72dp or on a fast
@@ -53,8 +56,8 @@ class AdaptiveSheetRoute<T> extends PopupRoute<T> with FrostBeforeOpening<T> {
     this.barrierLabel,
   }) : _avoidKeyboard = ValueNotifier(avoidKeyboard);
 
-  /// How many sheets are open (or closing). The home tab bar hides while any
-  /// is, because its white glass would otherwise show through the frost.
+  /// How many sheets are open (or closing). The small phone tab bar hides
+  /// from behind the overlapping frost; wide sheets leave room for it.
   static final open = ValueNotifier<int>(0);
   bool _counted = false;
 
@@ -168,7 +171,6 @@ class _SheetFrameState extends State<_SheetFrame>
   bool _canDismissDrag = false;
   static const _maxWidth = 640.0;
   static const _wideMaxWidth = 560.0;
-  static const _wideBreakpoint = 720.0;
   static const _wideMargin = 24.0;
 
   /// How far the sheet is currently dragged below its resting position.
@@ -232,17 +234,24 @@ class _SheetFrameState extends State<_SheetFrame>
         ? media.padding.bottom
         : media.viewPadding.bottom;
     final floating = route.floating;
-    final wide = floating && media.size.width >= _wideBreakpoint;
+    final wide = floating && SheetBottomAnchor.wide(media);
     final inset = floating ? 8.0 : 0.0;
-    final bottomInset = floating ? bottomSafe + 4.0 : 0.0;
-    // Wide floating sheets get an evenly spaced, safe content rectangle.
-    // For docked sheets and phones retain the existing edge spacing.
+    final bottomInset = floating ? bottomSafe + SheetBottomAnchor.margin : 0.0;
+    // Keep the same bottom anchor across tall, compact and stacked wide
+    // sheets. Full feature pages have no reserved navigation strip.
+    final navReserve = SheetBottomAnchor.reservedNavigation(context);
+    final wideBottom = SheetBottomAnchor.bottomInset(
+      safe: bottomSafe,
+      keyboard: keyboard,
+      navigation: navReserve,
+    );
+    // Preserve phone and explicitly docked sheet spacing.
     final padding = wide
         ? EdgeInsets.fromLTRB(
             media.padding.left + _wideMargin,
             media.padding.top + math.max(_wideMargin, route.topClearance),
             media.padding.right + _wideMargin,
-            keyboard + bottomSafe + _wideMargin,
+            wideBottom,
           )
         : EdgeInsets.fromLTRB(inset, inset, inset, keyboard + bottomInset);
     final availableHeight = wide
@@ -310,25 +319,26 @@ class _SheetFrameState extends State<_SheetFrame>
       ),
     );
 
+    final frame = Align(
+      alignment: Alignment.bottomCenter,
+      child: Padding(
+        padding: unavailable ? EdgeInsets.zero : padding,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: wide ? _wideMaxWidth : _maxWidth,
+            maxHeight: unavailable
+                ? math.min(media.size.height, 480.0)
+                : maxHeight,
+          ),
+          child: SizedBox(width: double.infinity, child: moving),
+        ),
+      ),
+    );
     return Offstage(
       // Keep the sheet subtree and any unsaved draft alive if an unusually
       // large keyboard temporarily leaves no room to show it.
       offstage: unavailable,
-      child: Align(
-        alignment: wide ? Alignment.center : Alignment.bottomCenter,
-        child: Padding(
-          padding: unavailable ? EdgeInsets.zero : padding,
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              maxWidth: wide ? _wideMaxWidth : _maxWidth,
-              maxHeight: unavailable
-                  ? math.min(media.size.height, 480.0)
-                  : maxHeight,
-            ),
-            child: SizedBox(width: double.infinity, child: moving),
-          ),
-        ),
-      ),
+      child: SheetBottomAnchor.clipAboveNavigation(context, child: frame),
     );
   }
 }

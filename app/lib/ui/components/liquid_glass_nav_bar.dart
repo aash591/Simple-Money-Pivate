@@ -14,6 +14,7 @@ import '../theme/app_theme.dart' show AppChrome, usesAurora, usesGlass;
 import 'glass_button.dart' show GlassRim;
 import 'inner_glow.dart' show rasterCachingEnabled, rasterScaleOf;
 import 'nav_icon_motion.dart';
+import 'sheet_bottom_anchor.dart';
 
 /// Aurora in dark mode, but not the true-black variant, which keeps the
 /// plain black pill.
@@ -75,14 +76,19 @@ class LiquidGlassNavBar extends StatefulWidget {
 
 class _LiquidGlassNavBarState extends State<LiquidGlassNavBar>
     with TickerProviderStateMixin {
-  static const _height = 53.0;
+  static const _height = SheetBottomAnchor.navHeight;
   // The gap between the bar's rim and the resting pill, the same on every
   // side: the pill's corners are then concentric with the bar's.
   static const _inset = 2.0;
-  static const _margin = EdgeInsets.fromLTRB(16, 8, 16, 8);
+  static const _margin = EdgeInsets.fromLTRB(
+    16,
+    SheetBottomAnchor.navVerticalMargin,
+    16,
+    SheetBottomAnchor.navVerticalMargin,
+  );
   static const _maxWidth = 520.0;
   static const _compactWideWidth = 420.0;
-  static const _wideBreakpoint = 720.0;
+  static const _wideBreakpoint = SheetBottomAnchor.wideBreakpoint;
   // Reference proportions: a close-fitting resting pill and a modest raised
   // lens on press. Keep these independent of the tabs' content padding.
   static const _handleHeight = _height - 2 * _inset;
@@ -1053,13 +1059,18 @@ class _FrostedGlass extends StatelessWidget {
   @override
   Widget build(BuildContext context) => BackdropFilter(
     filter: ui.ImageFilter.blur(
-      sigmaX: kIsWeb ? 14 : 6,
-      sigmaY: kIsWeb ? 14 : 6,
+      sigmaX: kIsWeb ? 12 : 6,
+      sigmaY: kIsWeb ? 12 : 6,
     ),
     child: DecoratedBox(
+      key: const Key('liquid-nav-frosted-surface'),
       decoration: ShapeDecoration(
-        // Browsers can't run the lens, so the frost must stay see-through.
-        color: color.withValues(alpha: kIsWeb ? .4 : .78),
+        // The incoming tint is transparent; replacing its alpha with .4
+        // made it a dark wash on web, almost hiding the wallpaper. A thin
+        // white frost lets the page supply the colour in both glass styles.
+        color: kIsWeb
+            ? Colors.white.withValues(alpha: dark ? .10 : .16)
+            : color.withValues(alpha: .78),
         shape: StadiumBorder(
           side: BorderSide(
             color: Colors.white.withValues(alpha: dark ? .12 : .6),

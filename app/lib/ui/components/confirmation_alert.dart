@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'glass_button.dart';
 import 'modal_transition.dart';
 import 'frosted_modal_surface.dart';
+import 'sheet_bottom_anchor.dart';
 
 /// A bottom-aligned frosted confirmation with equally sized pill actions.
 /// Dismissing the barrier or pressing Back is equivalent to Cancel.
@@ -31,34 +32,36 @@ Future<bool> showConfirmationAlert(
     'An alert needs something under its title.',
   );
   VibrationSettings.lightImpact();
-  return await Navigator.of(context, rootNavigator: true).push<bool>(
-        _AlertRoute<bool>(
-          barrierColor: Colors.transparent,
-          barrierDismissible: true,
-          barrierLabel: MaterialLocalizations.of(context)
-              .modalBarrierDismissLabel,
-          transitionDuration: ModalTransition.duration,
-          transitionBuilder: (context, animation, secondaryAnimation, child) =>
-              ModalTransition(animation: animation, child: child),
-          pageBuilder: (_, animation, secondaryAnimation) => SafeArea(
-            child: ConfirmationAlert(
-              title: title,
-              message: message,
-              content: content,
-              confirmLabel: confirmLabel,
-              cancelLabel: cancelLabel,
-              onCancel: onCancel,
-              extraActionLabel: extraActionLabel,
-              onExtraAction: onExtraAction,
-              destructive: destructive,
-              confirmFirst: confirmFirst,
-              confirmEnabled: confirmEnabled,
-              autofocusCancel: autofocusCancel,
-              showCancel: showCancel,
-            ),
-          ),
+  final route = _AlertRoute<bool>(
+    barrierColor: Colors.transparent,
+    barrierDismissible: true,
+    barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
+    transitionDuration: ModalTransition.duration,
+    transitionBuilder: (context, animation, secondaryAnimation, child) =>
+        SheetBottomAnchor.clipAboveNavigation(
+          context,
+          child: ModalTransition(animation: animation, child: child),
         ),
-      ) ??
+    pageBuilder: (_, animation, secondaryAnimation) => SafeArea(
+      child: ConfirmationAlert(
+        title: title,
+        message: message,
+        content: content,
+        confirmLabel: confirmLabel,
+        cancelLabel: cancelLabel,
+        onCancel: onCancel,
+        extraActionLabel: extraActionLabel,
+        onExtraAction: onExtraAction,
+        destructive: destructive,
+        confirmFirst: confirmFirst,
+        confirmEnabled: confirmEnabled,
+        autofocusCancel: autofocusCancel,
+        showCancel: showCancel,
+      ),
+    ),
+  );
+  SheetBottomAnchor.inheritNavigation(context, route);
+  return await Navigator.of(context, rootNavigator: true).push<bool>(route) ??
       false;
 }
 
@@ -336,7 +339,17 @@ class ConfirmationAlert extends StatelessWidget {
       surfaceTintColor: Colors.transparent,
       shadowColor: Colors.transparent,
       elevation: 0,
-      insetPadding: const EdgeInsets.fromLTRB(8, 24, 8, 4),
+      insetPadding: EdgeInsets.fromLTRB(
+        8,
+        24,
+        8,
+        SheetBottomAnchor.bottomInset(
+              safe: 0,
+              keyboard: MediaQuery.viewInsetsOf(context).bottom,
+              navigation: SheetBottomAnchor.reservedNavigation(context),
+            ) -
+            MediaQuery.viewInsetsOf(context).bottom,
+      ),
       shape: const RoundedRectangleBorder(borderRadius: radius),
       child: FrostedModalSurface(
         borderRadius: radius,
