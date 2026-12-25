@@ -20,8 +20,9 @@ class BudgetRepository {
   Future<BudgetMonth> loadMonth(
     DateTime month,
     String currency,
-    int digits,
-  ) => database.transaction(() async {
+    int digits, {
+    DateTime? through,
+  }) => database.transaction(() async {
     final scope = [Variable(currency), Variable(digits)];
     final budgets = await database
         .customSelect(
@@ -57,7 +58,13 @@ class BudgetRepository {
           variables: [
             Variable(DateTime(month.year, month.month).millisecondsSinceEpoch),
             Variable(
-              DateTime(month.year, month.month + 1).millisecondsSinceEpoch,
+              (through != null &&
+                          through.isBefore(
+                            DateTime(month.year, month.month + 1),
+                          )
+                      ? through
+                      : DateTime(month.year, month.month + 1))
+                  .millisecondsSinceEpoch,
             ),
             ...scope,
           ],

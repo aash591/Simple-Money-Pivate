@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../../data/backup/sync_repository.dart';
 import '../../state/account_store.dart';
+import '../../state/budget_store.dart';
 import '../../state/category_store.dart';
 import '../../state/debt_store.dart';
 import '../../state/loan_store.dart';
@@ -27,6 +28,7 @@ import '../../data/agent/ai_session.dart';
 import 'ai/ai_assistant_screen.dart';
 import 'ai/ai_suggestions_screen.dart';
 import 'pro/pro_screen.dart';
+import 'insights/spending_insights_screen.dart';
 import 'help/help_screen.dart';
 import 'settings/settings_screen.dart';
 import 'smart_tracking/smart_tracking_screen.dart';
@@ -49,6 +51,7 @@ class MoreScreen extends StatelessWidget {
     this.debtStore,
     this.loanStore,
     this.recurringPaymentStore,
+    this.budgetStore,
     this.onLedgerChanged,
     this.onRulesChanged,
     this.smsStore,
@@ -62,6 +65,7 @@ class MoreScreen extends StatelessWidget {
   final DebtStore? debtStore;
   final LoanStore? loanStore;
   final RecurringPaymentStore? recurringPaymentStore;
+  final BudgetStore? budgetStore;
 
   /// Reloads the ledger screens after something here changed it.
   final VoidCallback? onLedgerChanged;
@@ -215,6 +219,21 @@ class MoreScreen extends StatelessWidget {
                 MenuGroup(
                   label: 'Money',
                   children: [
+                    MenuRow(
+                      icon: Icons.insights_rounded,
+                      title: 'Spending insights',
+                      onTap: () => Navigator.of(context).push(
+                        FeatureRoute<void>(
+                          SpendingInsightsScreen(
+                            accountStore: store,
+                            categoryStore: categoryStore,
+                            transactionStore: transactionStore,
+                            recurringStore: recurringPaymentStore,
+                            budgetStore: budgetStore,
+                          ),
+                        ),
+                      ),
+                    ),
                     MenuRow(
                       icon: Icons.account_balance_wallet_rounded,
                       title: 'Accounts',

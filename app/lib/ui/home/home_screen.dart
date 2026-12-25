@@ -778,6 +778,7 @@ class _HomeScreenState extends State<HomeScreen>
                 budgetStore: widget.budgetStore,
               ),
               MoreScreen(
+                budgetStore: widget.budgetStore,
                 syncController: widget.syncController,
                 store: widget.accountStore,
                 categoryStore: widget.categoryStore,
