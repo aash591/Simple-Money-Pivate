@@ -146,6 +146,15 @@
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/quick_actions_grid_widget_info" />
         </receiver>
         <provider
+            android:name=".DebtStatementFileProvider"
+            android:authorities="${applicationId}.debt_statements"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/debt_statement_paths" />
+        </provider>
+        <provider
             android:name=".UpiQrFileProvider"
             android:authorities="${applicationId}.upi_qr"
             android:exported="false"

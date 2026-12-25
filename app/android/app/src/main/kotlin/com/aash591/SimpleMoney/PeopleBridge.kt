@@ -3,6 +3,13 @@ package com.aash591.SimpleMoney
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.content.ClipData
+import androidx.core.content.FileProvider
+import java.io.File
+import java.util.UUID
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import android.provider.ContactsContract.CommonDataKinds.Phone
 import androidx.activity.result.contract.ActivityResultContracts
 import io.flutter.embedding.android.FlutterFragmentActivity
@@ -42,6 +49,58 @@ class PeopleBridge(private val activity: FlutterFragmentActivity) {
         }
     }
 
+    /** Share a private cached PNG through a read-only content URI using
+     * application/octet-stream. Both Intent and provider use document MIME,
+     * so the target receives the original file, not the media share flow.
+     */
+    private fun shareDebtStatement(png: ByteArray?, result: MethodChannel.Result) {
+        if (png == null || png.size < 8 || png.size > 100_000_000 ||
+            png.take(8) != listOf(137,80,78,71,13,10,26,10).map{ it.toByte() }) {
+            result.error("invalid", "Could not prepare the debt statement.", null)
+            return
+        }
+        Thread {
+            var file: File? = null
+            try {
+                val dir = File(activity.cacheDir, "debt_statements")
+                check(dir.isDirectory || dir.mkdirs()) { "Could not prepare the statement." }
+                val cutoff = System.currentTimeMillis() - 24 * 60 * 60 * 1000L
+                dir.listFiles()?.filter {
+                    it.isFile && it.name.startsWith("SimpleMoney-Debt-") &&
+                        it.extension == "png" && it.lastModified() < cutoff
+                }?.forEach { it.delete() }
+                val stamp = SimpleDateFormat("yyyy-MM-dd-HHmmss", Locale.US).format(Date())
+                val created = File(dir, "SimpleMoney-Debt-${stamp}-${UUID.randomUUID().toString().take(4)}.png")
+                file = created
+                created.writeBytes(png)
+                val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.debt_statements", created)
+                activity.runOnUiThread {
+                    try {
+                        if (activity.isFinishing || activity.isDestroyed) {
+                            created.delete()
+                            result.error("closed", "Sharing was cancelled.", null)
+                            return@runOnUiThread
+                        }
+                        val send = Intent(Intent.ACTION_SEND).apply {
+                            type = "application/octet-stream"
+                            putExtra(Intent.EXTRA_STREAM, uri)
+                            clipData = ClipData.newUri(activity.contentResolver, "Debt statement", uri)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        activity.startActivity(Intent.createChooser(send, "Share debt statement"))
+                        result.success(null)
+                    } catch (error: Exception) {
+                        created.delete()
+                        result.error("share_failed", "Could not open sharing.", null)
+                    }
+                }
+            } catch (error: Exception) {
+                file?.delete()
+                activity.runOnUiThread { result.error("share_failed", "Could not prepare the statement.", null) }
+            }
+        }.start()
+    }
+
     fun attach(engine: FlutterEngine) {
         MethodChannel(engine.dartExecutor.binaryMessenger, "simple_money/people")
             .setMethodCallHandler { call, result ->
@@ -71,6 +130,7 @@ class PeopleBridge(private val activity: FlutterFragmentActivity) {
                         activity.startActivity(Intent.createChooser(send, null))
                         result.success(null)
                     }
+                    "shareDebtStatement" -> shareDebtStatement(call.argument<ByteArray>("png"), result)
                     else -> result.notImplemented()
                 }
             }

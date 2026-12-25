@@ -1,4 +1,6 @@
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart'
+    show kIsWeb, defaultTargetPlatform, TargetPlatform;
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
 
 import 'contact_picker_stub.dart'
@@ -37,4 +39,18 @@ class PeoplePlatform {
 
   Future<void> shareText(String text) =>
       channel.invokeMethod<void>('shareText', {'text': text});
+
+  /// Android offers the image as an original PNG document rather than media.
+  /// Other platforms can download/save the same unmodified file.
+  Future<void> shareDebtStatement(Uint8List png) async {
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      await channel.invokeMethod<void>('shareDebtStatement', {'png': png});
+    } else {
+      await FilePicker.saveFile(
+        fileName: 'SimpleMoney-Debt-Statement.png',
+        bytes: png,
+        mimeType: 'image/png',
+      );
+    }
+  }
 }

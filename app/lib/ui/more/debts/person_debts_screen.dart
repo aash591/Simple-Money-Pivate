@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../data/people_platform.dart';
+import '../../../data/debt_history_image.dart';
 import '../../../domain/account.dart';
 import '../../../domain/debt.dart';
 import '../../../state/debt_store.dart';
@@ -44,6 +45,7 @@ class PersonDebtsScreen extends StatefulWidget {
 class _PersonDebtsScreenState extends State<PersonDebtsScreen> {
   static const _sortKey = 'debt_history_sort';
   var _sort = _HistorySort.date;
+  var _sharing = false;
 
   DebtStore get store => widget.store;
   int get personId => widget.personId;
@@ -104,6 +106,31 @@ class _PersonDebtsScreenState extends State<PersonDebtsScreen> {
     _HistorySort.date => entries,
     _HistorySort.added => [...entries]..sort((a, b) => b.id.compareTo(a.id)),
   };
+
+  Future<void> _shareHistory(PersonDebts debts, List<DebtEntry> entries) async {
+    if (_sharing || entries.isEmpty) return;
+    setState(() => _sharing = true);
+    try {
+      final snapshot = PersonDebts(
+        debts.person,
+        List<DebtEntry>.of(debts.entries),
+      );
+      final statement = await renderDebtHistoryImage(
+        snapshot,
+        entries: List<DebtEntry>.of(entries),
+      );
+      if (!mounted) return;
+      await const PeoplePlatform().shareDebtStatement(statement.png);
+    } catch (_) {
+      if (mounted)
+        showAppToast(
+          context,
+          'Could not share the debt statement. Please try again.',
+        );
+    } finally {
+      if (mounted) setState(() => _sharing = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -204,26 +231,48 @@ class _PersonDebtsScreenState extends State<PersonDebtsScreen> {
               ],
             ),
             const SizedBox(height: 22),
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    'History',
-                    style: Theme.of(context).textTheme.titleMedium,
+            LayoutBuilder(
+              builder: (context, constraints) => Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'History',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
                   ),
-                ),
-                TextButton.icon(
-                  onPressed: _chooseSort,
-                  style: TextButton.styleFrom(
-                    minimumSize: const Size(48, 32),
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                  IconButton(
+                    tooltip: 'Share debt history',
+                    onPressed: _sharing || entries.isEmpty
+                        ? null
+                        : () => _shareHistory(debts, entries),
+                    color: Theme.of(context).colorScheme.primary,
+                    icon: _sharing
+                        ? const SizedBox.square(
+                            dimension: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.share_outlined, size: 21),
                   ),
-                  icon: const Icon(Icons.sort_rounded, size: 18),
-                  label: Text(
-                    _sort == _HistorySort.date ? 'Date' : 'Recently added',
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: constraints.maxWidth * .48,
+                    ),
+                    child: TextButton.icon(
+                      onPressed: _chooseSort,
+                      style: TextButton.styleFrom(
+                        minimumSize: const Size(48, 32),
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                      ),
+                      icon: const Icon(Icons.sort_rounded, size: 18),
+                      label: Text(
+                        _sort == _HistorySort.date ? 'Date' : 'Recently added',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
             const SizedBox(height: 10),
             DetailHistoryCard(
