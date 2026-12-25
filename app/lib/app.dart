@@ -349,6 +349,7 @@ class _SimpleMoneyAppState extends State<SimpleMoneyApp>
     if (state == AppLifecycleState.resumed && _quickAction == null) {
       _reloadLedger();
       _themeMode.expirePreviews();
+      unawaited(ProController.instance.restoreLocalPreview());
       if (_monetized) ProController.instance.refresh();
     }
   }

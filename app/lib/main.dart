@@ -9,6 +9,7 @@ import 'data/realtime_sms.dart';
 import 'data/upi_reminder.dart';
 import 'state/appearance_controller.dart';
 import 'state/onboarding.dart';
+import 'state/pro_controller.dart';
 import 'state/review_prompt.dart';
 import 'state/vibration_settings.dart';
 import 'state/balance_adjustment_settings.dart';
@@ -25,7 +26,7 @@ Future<void> upiPaymentMain() => processBackgroundUpiPayment();
 Future<void> main() async {
   installWebBackNavigation();
   WidgetsFlutterBinding.ensureInitialized();
-  final (_, _, _, onboarding, _, _, _) = await (
+  final (_, _, _, onboarding, _, _, _, _) = await (
     VibrationSettings.instance.restore(),
     DevicePerformance.restore(),
     ReviewPrompt.instance.restore(),
@@ -35,6 +36,8 @@ Future<void> main() async {
     // Icons the user made, so they draw on the first frame.
     CustomIcons.load(),
     BalanceAdjustmentSettings.instance.restore(),
+    // Local preview works on Android, web and shortcuts without Google.
+    ProController.instance.restoreLocalPreview(),
   ).wait;
   // Lets Flutter draw behind the status bar, so screens can show content (or
   // a blurred scrim) through it instead of a solid OS-painted bar.y

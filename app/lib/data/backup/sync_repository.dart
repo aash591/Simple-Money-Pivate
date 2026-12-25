@@ -52,12 +52,15 @@ class SyncStatus {
     this.combinedConsent = false,
     this.proofExpires = 0,
     this.preview,
+    this.syncPreviewActive = false,
+    this.syncPreviewExpired = false,
     this.accountChangePending = false,
   });
   final bool enabled, busy;
   final bool scopeWeb, combined, combinedConsent, accountChangePending;
   final int proofExpires;
   final ProPreviewRecord? preview;
+  final bool syncPreviewActive, syncPreviewExpired;
   final bool restorePending;
   final BackupEncryption? encryption;
 
@@ -79,6 +82,8 @@ class SyncStatus {
       preview?.startedAt == other.preview?.startedAt &&
       preview?.verified == other.preview?.verified &&
       preview?.owner == other.preview?.owner &&
+      syncPreviewActive == other.syncPreviewActive &&
+      syncPreviewExpired == other.syncPreviewExpired &&
       accountChangePending == other.accountChangePending &&
       busy == other.busy &&
       encryption == other.encryption &&
@@ -93,7 +98,7 @@ class SyncStatus {
       lastSynced == other.lastSynced;
 
   @override
-  int get hashCode => Object.hash(
+  int get hashCode => Object.hashAll([
     enabled,
     scopeWeb,
     combined,
@@ -102,6 +107,8 @@ class SyncStatus {
     preview?.startedAt,
     preview?.verified,
     preview?.owner,
+    syncPreviewActive,
+    syncPreviewExpired,
     accountChangePending,
     busy,
     encryption,
@@ -114,7 +121,7 @@ class SyncStatus {
     pictureUrl,
     error,
     lastSynced,
-  );
+  ]);
 }
 
 /// One file to upload: a section of this phone's data (see
@@ -391,6 +398,8 @@ class SyncRepository {
       combinedConsent: access?.consent ?? false,
       proofExpires: access?.expiresAt ?? 0,
       preview: access?.preview,
+      syncPreviewActive: access?.previewValid(_now) == true,
+      syncPreviewExpired: access?.preview?.expired(_now) == true,
       accountChangePending: accountPending,
       pending: row.read<int>('pending'),
       email: row.readNullable<String>('email'),

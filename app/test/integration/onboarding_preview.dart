@@ -143,10 +143,13 @@ void main() {
     await waitFor('Welcome to Simple Money');
     await shot('welcome');
     await tap('Get started');
+    await waitFor('Try Pro features');
+    await shot('pro_preview');
+    await tap('Continue');
     await waitFor('Choose your currency');
     await shot('currency');
     await tap('Continue');
-    await waitFor('Try all Pro features');
+    await waitFor('Sync and back up');
     await shot('backup');
     await tap('Skip');
     await waitFor('Track spending automatically');

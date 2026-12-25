@@ -74,6 +74,17 @@ class SyncScreen extends StatelessWidget {
                 const SizedBox(height: 16),
                 _ScopeCard(sync: sync, status: status),
               ],
+              if (!status.combined &&
+                  !ProController.instance.isPro &&
+                  status.proofExpires <=
+                      DateTime.now().millisecondsSinceEpoch) ...[
+                const SizedBox(height: 16),
+                _SyncPreviewOffer(
+                  key: const Key('sync-preview-offer'),
+                  sync: sync,
+                  status: status,
+                ),
+              ],
               const SizedBox(height: 16),
               MoneyCard(
                 padding: const EdgeInsets.symmetric(
@@ -128,7 +139,8 @@ class SyncScreen extends StatelessWidget {
                           onTap:
                               sync.connecting ||
                                   sync.restoring ||
-                                  sync.changingScope
+                                  sync.changingScope ||
+                                  sync.activatingPreview
                               ? null
                               : sync.disconnect,
                         ),
@@ -140,7 +152,8 @@ class SyncScreen extends StatelessWidget {
                           onTap:
                               sync.connecting ||
                                   sync.restoring ||
-                                  sync.changingScope
+                                  sync.changingScope ||
+                                  sync.activatingPreview
                               ? null
                               : () => signOutOfDrive(context, sync),
                         ),
@@ -193,7 +206,7 @@ class _Off extends StatelessWidget {
         Text(
           paused
               ? 'Changes on this phone aren’t being synced.'
-              : 'Keep your data safe in your own Google Drive.',
+              : 'Keep a free backup in your own Google Drive.',
           textAlign: TextAlign.center,
           style: text.bodyMedium?.copyWith(
             color: Theme.of(context).colorScheme.onSurfaceVariant,
@@ -382,6 +395,153 @@ class _Connected extends StatelessWidget {
   }
 }
 
+/// Account-bound all-device sync preview. Starting it does not enable
+/// combined reads; the separate scope confirmation remains underneath.
+class _SyncPreviewOffer extends StatefulWidget {
+  const _SyncPreviewOffer({
+    super.key,
+    required this.sync,
+    required this.status,
+  });
+  final SyncController sync;
+  final SyncStatus status;
+
+  @override
+  State<_SyncPreviewOffer> createState() => _SyncPreviewOfferState();
+}
+
+class _SyncPreviewOfferState extends State<_SyncPreviewOffer> {
+  bool _busy = false;
+
+  Future<void> _activate() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    final sync = widget.sync;
+    try {
+      if (sync.status?.enabled != true ||
+          sync.uploadsHeld ||
+          sync.needsAuthorization) {
+        if (!await connectDrive(context, sync) || !mounted) return;
+      }
+      if (sync.status?.syncPreviewExpired == true) {
+        showAppToast(
+          context,
+          'This Google account has already used its sync preview.',
+        );
+        return;
+      }
+      final active =
+          sync.status?.syncPreviewActive == true ||
+          await sync.activateSyncPreview();
+      if (!mounted) return;
+      showAppToast(
+        context,
+        active
+            ? 'Sync preview active. Choose Enable all devices to combine.'
+            : sync.previewError ?? 'Could not verify your sync preview.',
+      );
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final sync = widget.sync;
+    final status = widget.status;
+    final active = status.syncPreviewActive;
+    final expired = status.syncPreviewExpired;
+    final busy =
+        _busy ||
+        sync.activatingPreview ||
+        sync.connecting ||
+        sync.restoring ||
+        sync.managingData ||
+        sync.changingScope ||
+        sync.changingEncryption;
+    final connected =
+        status.enabled && !sync.uploadsHeld && !sync.needsAuthorization;
+    final end = status.preview?.endsAt;
+    final ends = end == null
+        ? ''
+        : DateFormat.yMMMd().add_jm().format(
+            DateTime.fromMillisecondsSinceEpoch(end),
+          );
+    return MoneyCard(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.devices_rounded, color: theme.colorScheme.primary),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  active
+                      ? 'All-device sync preview active'
+                      : expired
+                      ? 'All-device sync preview ended'
+                      : 'Try all-device sync for 48 hours',
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            active
+                ? 'This Google account’s sync preview ends $ends. Enable all devices separately to combine your ledger; your saved changes will stay after it ends.'
+                : expired
+                ? 'This Google account has used its 48-hour sync preview. Your own Google Drive backup remains free.'
+                : 'Try combined sync once per Google account. Sign in also enables your private Drive backup. Your devices stay separate until you explicitly choose to combine them.',
+            style: theme.textTheme.bodyMedium,
+          ),
+          if (!active && !expired) ...[
+            const SizedBox(height: 8),
+            Text(
+              'This is separate from the local Pro preview. No payment or subscription starts here.',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 12),
+            FilledButton.tonalIcon(
+              key: const Key('activate-sync-preview'),
+              onPressed: busy ? null : _activate,
+              icon: busy
+                  ? const SizedBox.square(
+                      dimension: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.devices_outlined),
+              label: Text(
+                busy
+                    ? 'Checking...'
+                    : connected
+                    ? (status.preview == null
+                          ? 'Start 48-hour sync preview'
+                          : 'Check sync preview')
+                    : 'Sign in to try all-device sync',
+              ),
+            ),
+            if (sync.previewError != null)
+              Text(
+                sync.previewError!,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.error,
+                ),
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
 class _ScopeCard extends StatelessWidget {
   const _ScopeCard({required this.sync, required this.status});
   final SyncController sync;
@@ -398,6 +558,7 @@ class _ScopeCard extends StatelessWidget {
         : 'This device';
     final blocked =
         sync.changingScope ||
+        sync.activatingPreview ||
         sync.connecting ||
         sync.restoring ||
         sync.managingData ||
@@ -438,7 +599,7 @@ class _ScopeCard extends StatelessWidget {
           if (status.combinedConsent && !status.combined) ...[
             const SizedBox(height: 8),
             Text(
-              'All-device sync is paused until Pro is verified again. Your own backup and data are safe.',
+              'All-device sync is paused until Pro or the Google-account sync preview is verified. Your own backup and data are safe.',
               style: theme.textTheme.bodySmall,
             ),
           ],
@@ -448,7 +609,7 @@ class _ScopeCard extends StatelessWidget {
                   true) ...[
             const SizedBox(height: 6),
             Text(
-              'All-device sync is included until your preview ends. Already merged data will stay.',
+              'All-device sync is included until the Google-account sync preview ends. Already merged data will stay.',
               style: theme.textTheme.bodySmall,
             ),
           ] else if (status.combined && status.proofExpires > 0) ...[
@@ -493,7 +654,7 @@ class _ScopeCard extends StatelessWidget {
                       final accepted = await showConfirmationAlert(
                         context,
                         title: 'Combine data across devices?',
-                        message: 'Saved records from Android and web will combine. Independent accounts may both remain; review them after merging. Data already merged stays when Pro or the preview ends. A verified Play purchase or active account preview can enable combined sync.',
+                        message: 'Saved records from Android and web will combine. Independent accounts may both remain; review them after merging. Data already merged stays when Pro or the preview ends. A verified Play purchase or active Google-account sync preview can enable combined sync. The local Pro preview does not enable it.',
                         confirmLabel: 'Enable all devices',
                         destructive: false,
                       );
@@ -515,7 +676,7 @@ class _ScopeCard extends StatelessWidget {
             ),
           if (!status.combined &&
               !ProController.instance.isPro &&
-              !ProController.instance.previewActive)
+              !status.syncPreviewActive)
             TextButton(
               onPressed: blocked
                   ? null
@@ -525,9 +686,9 @@ class _ScopeCard extends StatelessWidget {
                     ),
               child: const Text('Explore Pro'),
             ),
-          if (!status.combined && web && !ProController.instance.previewActive)
+          if (!status.combined && web && !status.syncPreviewActive)
             Text(
-              'Start a Pro preview or enable Pro sync on Android with this same Google account.',
+              'Start the separate sync preview here or enable Pro sync on Android with this same Google account.',
               style: theme.textTheme.bodySmall,
             ),
         ],

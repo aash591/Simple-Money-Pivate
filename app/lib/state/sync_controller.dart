@@ -1,6 +1,8 @@
 import '../data/platform_info.dart';
 
 import 'dart:async';
+import 'dart:typed_data';
+import '../data/backup/sync_scope.dart';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
@@ -198,14 +200,8 @@ class SyncController extends ChangeNotifier with WidgetsBindingObserver {
     if (_disposed) return;
     final previous = status;
     status = next;
-    // A paused backup may keep the verified account. A signed-out account
-    // has neither email nor a bound preview, and an unsettled restore holds
-    // access until the person confirms which Google account to use.
-    ProController.instance.bindPreview(
-      next.email != null && !next.restorePending && !next.accountChangePending
-          ? next.preview
-          : null,
-    );
+    // Google-account preview is for sync scope only. It must not affect
+    // local premium tools or the local preview timer.
     // Polling is needed to observe background uploads, but unchanged results
     // should not rebuild the profile and sync screens.
     if (previous == next) return;
@@ -582,7 +578,7 @@ class SyncController extends ChangeNotifier with WidgetsBindingObserver {
 
   /// Explicit activation only, from a user-selected preview action. Does
   /// not enable combined sync or start a Play trial or paid subscription.
-  Future<bool> activateProPreview() async {
+  Future<bool> activateSyncPreview() async {
     if (activatingPreview ||
         connecting ||
         restoring ||
@@ -598,16 +594,23 @@ class SyncController extends ChangeNotifier with WidgetsBindingObserver {
       await _check;
       final record = await engine.checkProPreview(activate: true);
       await refresh();
-      final active = record != null && ProController.instance.previewActive;
+      final current = status;
+      final active =
+          record != null &&
+          current?.enabled == true &&
+          current?.restorePending == false &&
+          current?.accountChangePending == false &&
+          current?.preview?.owner == record.owner &&
+          current?.syncPreviewActive == true;
       if (!active)
-        previewError = ProController.instance.previewExpired
-            ? 'Your 48-hour preview has ended.'
-            : 'Could not verify your preview. Check the date, connection and Google account.';
+        previewError = current?.syncPreviewExpired == true
+            ? 'This Google account has used its 48-hour sync preview.'
+            : 'Could not verify your sync preview. Check the date, connection and Google account.';
       return active;
     } catch (error) {
       previewError = describeError(
         error,
-        'Could not start your preview. Try again when online.',
+        'Could not start your sync preview. Try again when online.',
       );
       return false;
     } finally {
@@ -618,6 +621,7 @@ class SyncController extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<bool> enableAllDevices() async {
     if (changingScope ||
+        activatingPreview ||
         connecting ||
         restoring ||
         managingData ||
@@ -634,7 +638,7 @@ class SyncController extends ChangeNotifier with WidgetsBindingObserver {
       if (isAndroidPlatform) await ProController.instance.refresh();
       final enabled = await engine.enableCombined();
       await refresh();
-      if (!enabled) scopeError = 'No active preview or recent Pro sync verification found. Link this account on an Android device that owns Pro, or start a preview.';
+      if (!enabled) scopeError = 'No active sync preview or recent Pro sync verification found. Start the sync preview here, or link this Google account on Android that owns Pro.';
       return enabled;
     } catch (error) {
       scopeError = describeError(
@@ -788,7 +792,12 @@ class SyncController extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> disconnect() async {
-    if (connecting || changingEncryption || managingData || restoring) return;
+    if (connecting ||
+        changingEncryption ||
+        managingData ||
+        restoring ||
+        activatingPreview)
+      return;
     connecting = true;
     _notify();
     try {
@@ -809,7 +818,12 @@ class SyncController extends ChangeNotifier with WidgetsBindingObserver {
 
   /// Turns sync off and forgets the connected Google account.
   Future<void> signOut() async {
-    if (connecting || changingEncryption || managingData || restoring) return;
+    if (connecting ||
+        changingEncryption ||
+        managingData ||
+        restoring ||
+        activatingPreview)
+      return;
     connecting = true;
     _notify();
     try {
@@ -926,6 +940,40 @@ class SyncController extends ChangeNotifier with WidgetsBindingObserver {
       client?.close();
     }
   }
+
+  bool get wallpaperBackupAvailable {
+    final current = status;
+    return current?.enabled == true && current?.email != null &&
+        !needsAuthorization && !offline && !uploadsHeld &&
+        current?.accountChangePending != true && current?.encryption == null &&
+        current?.peerEncryption == null && !changingEncryption && !connecting &&
+        !restoring && !managingData;
+  }
+
+  Future<T> _wallpaperDrive<T>(Future<T> Function(DriveClient,String,String) action) async {
+    if (!wallpaperBackupAvailable) throw StateError('Connect Drive and use unencrypted backup before managing wallpaper.');
+    final email = status!.email!;
+    final token = await _authorization.token(email: email);
+    final client = DriveClient(token);
+    try {
+      final account = await client.account();
+      final subject = account['sub'];
+      if (subject is! String || account['email'] != email ||
+          account['email_verified'] != true || !await repository.matchesSubject(subject) ||
+          status?.email != email || !wallpaperBackupAvailable) {
+        throw StateError('Google account changed. Try again.');
+      }
+      final result = await action(client,syncOwner(subject),kIsWeb ? 'web' : 'mobile');
+      if (status?.email != email || !wallpaperBackupAvailable ||
+          !await repository.matchesSubject(subject)) throw StateError('Google account changed. Try again.');
+      return result;
+    } finally { client.close(); }
+  }
+
+  Future<void> backupWallpaper(Uint8List png) =>
+      _wallpaperDrive((client,owner,slot) => client.uploadWallpaper(owner,slot,png));
+  Future<Uint8List?> restoreWallpaper() =>
+      _wallpaperDrive((client,owner,slot) => client.restoreWallpaper(owner,slot));
 
   String describeError(Object error, String fallback) => switch (error) {
     DriveSyncException(:final message) => message,

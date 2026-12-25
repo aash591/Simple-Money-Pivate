@@ -20,6 +20,7 @@ import 'package:simple_money/state/pro_controller.dart';
 import 'package:simple_money/state/pro_promotion.dart';
 import 'package:simple_money/state/sync_controller.dart';
 import 'package:simple_money/ui/more/pro/pro_screen.dart';
+import 'package:simple_money/ui/more/settings/sync/sync_screen.dart';
 import 'package:simple_money/ui/theme/app_theme.dart';
 
 import 'scoped_sync_test.dart' show Device, ScopedDrive, PreviewController;
@@ -80,7 +81,7 @@ void main() {
   setUp(() {
     reinstall();
     SharedPreferences.setMockInitialValues({});
-    pro.bindPreview(null);
+    pro.bindLocalPreview(null);
     pro.ownsLifetime = pro.subscribed = false;
     ProController.debugPro = false;
     ProController.enforceLimits = true;
@@ -91,7 +92,7 @@ void main() {
   });
 
   tearDown(() async {
-    pro.bindPreview(null);
+    pro.bindLocalPreview(null);
     pro.previewClock = DateTime.now;
     for (final d in devices) {
       d.engine.close();
@@ -108,6 +109,14 @@ void main() {
     expect(await a.engine.checkProPreview(), isNull);
     final started = (await a.engine.checkProPreview(activate: true))!;
     expect(started.active(now), isTrue);
+    // Even an incomplete preference restore cannot turn a new sync-only
+    // observation into an automatic local preview.
+    await SharedPreferencesAsync().remove(
+      'simple_money_local_pro_preview_migrated_v1',
+    );
+    await pro.restoreLocalPreview();
+    expect(pro.previewUsed, isFalse);
+    expect(pro.featuresUnlocked, isFalse);
     expect(started.startedAt, now);
     expect(drive.writes, 1);
     expect(drive.proofs, isEmpty);
@@ -128,6 +137,8 @@ void main() {
     final another = await make('reinstalled');
     final expired = (await another.engine.checkProPreview(activate: true))!;
     expect(expired.active(now), isFalse);
+    await pro.restoreLocalPreview();
+    expect(pro.previewUsed, isFalse);
     expect(expired.expired(now), isTrue);
     expect(drive.writes, 1);
   });
@@ -294,8 +305,7 @@ void main() {
   });
 
   test('preview access separate from purchase; selected appearance saved, hidden after expiry and restored for paid account', () async {
-    final owner = syncOwner('test');
-    final record = (await ProPreviewCache.observe(owner, now, now))!;
+    final record = await LocalProPreviewStore.start(now);
     final settings = AppearanceController();
     final photo = File(
       '${Directory.systemTemp.path}/simple-money-preview-test-${DateTime.now().microsecondsSinceEpoch}.jpg',
@@ -307,7 +317,7 @@ void main() {
     });
     await settings.setStyle(AppStyle.simple);
     await settings.setAccent(const Color(0xff087cff));
-    pro.bindPreview(record);
+    pro.bindLocalPreview(record);
     await Future<void>.delayed(Duration.zero);
     expect(pro.featuresUnlocked, isTrue);
     expect(pro.aiUnlocked, isTrue);
@@ -318,7 +328,7 @@ void main() {
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getString('aurora_wallpaper'), photo.path);
     now = record.endsAt;
-    pro.bindPreview(record);
+    pro.bindLocalPreview(record);
     await Future<void>.delayed(Duration.zero);
     expect(pro.previewActive, isFalse);
     expect(pro.featuresUnlocked, isFalse);
@@ -330,8 +340,8 @@ void main() {
     expect(prefs.getString('ui_style'), 'aurora');
     expect(prefs.getString('aurora_wallpaper'), photo.path);
     pro.ownsLifetime = true;
-    // Binding a different account notifies the appearance controller.
-    pro.bindPreview(null);
+    // Paid access restores the saved look independently of the local preview.
+    pro.bindLocalPreview(null);
     await Future<void>.delayed(Duration.zero);
     expect(settings.style, AppStyle.aurora);
     expect(settings.accentColor, const Color(0xff008580));
@@ -342,25 +352,20 @@ void main() {
   testWidgets(
     'preview expires while the app stays open and listeners are notified',
     (tester) async {
-      final owner = syncOwner('test');
       final start = now - const Duration(hours: 48).inMilliseconds + 3000;
-      final record = ProPreviewRecord(
-        owner: owner,
-        startedAt: start,
-        observedAt: now,
-      );
+      final record = LocalProPreviewRecord(startedAt: start, observedAt: now);
       var changes = 0;
       void changed() => changes++;
       pro.addListener(changed);
       addTearDown(() => pro.removeListener(changed));
-      pro.bindPreview(record);
+      pro.bindLocalPreview(record);
       expect(pro.previewActive, isTrue);
       now += 4000;
       await tester.pump(const Duration(seconds: 4));
       expect(pro.previewActive, isFalse);
       expect(pro.previewExpired, isTrue);
       expect(changes, greaterThan(1));
-      pro.bindPreview(null);
+      pro.bindLocalPreview(null);
     },
   );
 
@@ -378,8 +383,179 @@ void main() {
     );
   });
 
+  test('local preview starts once, works offline, survives relaunch and may reset on reinstall', () async {
+    expect(await LocalProPreviewStore.restore(), isNull);
+    expect(pro.featuresUnlocked, isFalse);
+    expect(await pro.startLocalPreview(), isTrue);
+    expect(pro.featuresUnlocked, isTrue);
+    expect(pro.aiUnlocked, isTrue);
+    expect(pro.isPro, isFalse);
+    final start = pro.previewEndsAt!;
+    expect(
+      start.millisecondsSinceEpoch,
+      now + const Duration(hours: 48).inMilliseconds,
+    );
+    now += const Duration(hours: 10).inMilliseconds;
+    expect(await pro.startLocalPreview(), isTrue);
+    expect(pro.previewEndsAt, start);
+    pro.bindLocalPreview(null);
+    await pro.restoreLocalPreview();
+    expect(pro.previewActive, isTrue);
+    expect(pro.previewEndsAt, start);
+    expect(drive.writes, 0);
+    expect(drive.proofs, isEmpty);
+
+    now = start.millisecondsSinceEpoch;
+    await LocalProPreviewStore.markObserved(
+      (await LocalProPreviewStore.restore())!,
+      now,
+    );
+    pro.bindLocalPreview(null);
+    await pro.restoreLocalPreview();
+    expect(pro.previewExpired, isTrue);
+    expect(await pro.startLocalPreview(), isFalse);
+    now -= const Duration(hours: 1).inMilliseconds;
+    pro.bindLocalPreview(null);
+    await pro.restoreLocalPreview();
+    expect(pro.previewActive, isFalse);
+    expect(pro.previewExpired, isTrue);
+
+    // New installation has no server-side local record by design.
+    reinstall();
+    pro.bindLocalPreview(null);
+    await pro.restoreLocalPreview();
+    expect(pro.previewUsed, isFalse);
+    expect(await pro.startLocalPreview(), isTrue);
+    expect(
+      pro.previewEndsAt!.millisecondsSinceEpoch,
+      now + const Duration(hours: 48).inMilliseconds,
+    );
+    expect(drive.writes, 0);
+  });
+
+  test('migration preserves a previous verified Drive preview exactly once, without renewal by new account', () async {
+    final owner = syncOwner('legacy-owner');
+    final started = now - const Duration(hours: 9).inMilliseconds;
+    final legacy = ProPreviewRecord(
+      owner: owner,
+      startedAt: started,
+      observedAt: now,
+    );
+    await SharedPreferencesAsync().setString(
+      'pro_preview_v1_$owner',
+      jsonEncode(legacy.toJson()),
+    );
+    await pro.restoreLocalPreview();
+    expect(pro.previewActive, isTrue);
+    expect(pro.previewEndsAt!.millisecondsSinceEpoch, legacy.endsAt);
+    expect((await LocalProPreviewStore.restore())!.promotionKey, owner);
+    final other = syncOwner('new-account');
+    await ProPreviewCache.observe(other, now, now);
+    expect((await LocalProPreviewStore.restore())!.startedAt, started);
+    now = legacy.endsAt;
+    await LocalProPreviewStore.markObserved(
+      (await LocalProPreviewStore.restore())!,
+      now,
+    );
+    pro.bindLocalPreview(null);
+    await pro.restoreLocalPreview();
+    expect(pro.previewExpired, isTrue);
+    expect(await pro.startLocalPreview(), isFalse);
+  });
+
+  test('local and account previews expire independently and local access cannot authorize combined sync', () async {
+    final a = await make('android');
+    expect(await pro.startLocalPreview(), isTrue);
+    final localEnd = pro.previewEndsAt!.millisecondsSinceEpoch;
+    expect(await a.engine.enableCombined(), isFalse);
+    expect(drive.writes, 0);
+    now += const Duration(hours: 12).inMilliseconds;
+    final syncPreview = (await a.engine.checkProPreview(activate: true))!;
+    expect(syncPreview.endsAt, greaterThan(localEnd));
+    expect(pro.previewEndsAt!.millisecondsSinceEpoch, localEnd);
+    expect((await a.repo.scopeAccess())!.combined(now), isFalse);
+    expect(await a.engine.enableCombined(), isTrue);
+    now = localEnd;
+    await LocalProPreviewStore.markObserved(
+      (await LocalProPreviewStore.restore())!,
+      now,
+    );
+    pro.bindLocalPreview(null);
+    await pro.restoreLocalPreview();
+    expect(pro.previewExpired, isTrue);
+    expect(pro.featuresUnlocked, isFalse);
+    expect((await a.repo.scopeAccess())!.combined(now), isTrue);
+    now = syncPreview.endsAt;
+    expect((await a.repo.scopeAccess())!.combined(now), isFalse);
+    expect(await pro.startLocalPreview(), isFalse);
+    expect(drive.proofs, isEmpty);
+    expect(drive.writes, 1);
+  });
+
+  test(
+    'signing out or switching Google account cannot alter a local preview',
+    () async {
+      final a = await make('android');
+      final sync = PreviewController(a.repo, engine: a.engine);
+      addTearDown(sync.dispose);
+      expect(await pro.startLocalPreview(), isTrue);
+      final end = pro.previewEndsAt;
+      await sync.refresh();
+      await a.repo.signOut();
+      await sync.refresh();
+      expect(pro.previewActive, isTrue);
+      expect(pro.previewEndsAt, end);
+      expect(await sync.activateSyncPreview(), isFalse);
+      expect(drive.writes, 0);
+    },
+  );
+
   testWidgets(
-    'existing linked account activates from the actual Pro screen, not by purchase',
+    'actual Pro screen activates local preview without a Google account',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(theme: appTheme(Brightness.light), home: const ProScreen()),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Free forever').hitTestable(), findsOneWidget);
+      final activate = find.byKey(const Key('activate-pro-preview'));
+      expect(activate.hitTestable(), findsNothing);
+      await tester.scrollUntilVisible(
+        activate,
+        340,
+        scrollable: find.byType(Scrollable).first,
+        maxScrolls: 30,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Start 48-hour preview'), findsOneWidget);
+      expect(
+        find.textContaining('no sign-in, payment or subscription required'),
+        findsOneWidget,
+      );
+      await tester.runAsync(() async {
+        await tester.tap(activate);
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+      });
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining(RegExp(r'^Pro preview .*hours left$')),
+        findsOneWidget,
+      );
+      expect(find.text('No automatic subscription.'), findsOneWidget);
+      expect(pro.isPro, isFalse);
+      expect(pro.featuresUnlocked, isTrue);
+      expect(drive.writes, 0);
+      expect(drive.proofs, isEmpty);
+      expect(tester.takeException(), isNull);
+      pro.bindLocalPreview(null);
+    },
+  );
+
+  testWidgets(
+    'actual Sync screen starts Google-account preview without local access or merging until separately confirmed',
     (tester) async {
       late Device a;
       late PreviewController sync;
@@ -395,39 +571,50 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           theme: appTheme(Brightness.light),
-          builder: (context, child) =>
-              SyncScope(controller: sync, child: child!),
-          home: const ProScreen(),
+          home: SyncScreen(controller: sync),
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Free forever').hitTestable(), findsOneWidget);
-      expect(
-        find.byKey(const Key('activate-pro-preview')).hitTestable(),
-        findsNothing,
-      );
+      final activate = find.byKey(const Key('activate-sync-preview'));
       await tester.scrollUntilVisible(
-        find.byKey(const Key('activate-pro-preview')),
-        340,
+        activate,
+        300,
         scrollable: find.byType(Scrollable).first,
-        maxScrolls: 30,
       );
       await tester.pumpAndSettle();
-      expect(find.text('Start 48-hour preview'), findsOneWidget);
+      expect(find.text('Start 48-hour sync preview'), findsOneWidget);
       expect(drive.writes, 0);
       await tester.runAsync(() async {
-        await tester.tap(find.byKey(const Key('activate-pro-preview')));
+        await tester.tap(activate);
         await Future<void>.delayed(const Duration(milliseconds: 250));
       });
       await tester.pumpAndSettle();
-      expect(find.textContaining('Pro preview ·'), findsOneWidget);
-      expect(find.text('No automatic subscription.'), findsOneWidget);
-      expect(pro.isPro, isFalse);
-      expect(pro.featuresUnlocked, isTrue);
+      expect(sync.status?.syncPreviewActive, isTrue);
+      expect(sync.status?.combined, isFalse);
+      expect(pro.previewUsed, isFalse);
+      expect(pro.featuresUnlocked, isFalse);
       expect(drive.writes, 1);
       expect(drive.proofs, isEmpty);
+      final merge = find.text('Enable all devices');
+      await tester.scrollUntilVisible(
+        merge,
+        -260,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(merge);
+      await tester.pumpAndSettle();
+      expect(find.text('Combine data across devices?'), findsOneWidget);
+      expect(sync.status?.combined, isFalse);
+      await tester.runAsync(() async {
+        await tester.tap(find.text('Enable all devices').last);
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+      });
+      await tester.pumpAndSettle();
+      expect(sync.status?.combined, isTrue);
+      expect(pro.featuresUnlocked, isFalse);
+      expect(drive.proofs, isEmpty);
       expect(tester.takeException(), isNull);
-      pro.bindPreview(null);
     },
   );
 }

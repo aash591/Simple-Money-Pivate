@@ -55,7 +55,7 @@ abstract final class ProPromotion {
     try {
       final prefs = await SharedPreferences.getInstance();
       // After an actual preview expires, an eligible store trial can be
-      // offered immediately on idle Home, once per account on this install.
+      // offered immediately on idle Home, once for this local preview.
       // The ordinary promotion remains restricted to new, engaged installs.
       if (endedPreviewOwner != null) {
         final key = '${stateKey}_preview_$endedPreviewOwner';

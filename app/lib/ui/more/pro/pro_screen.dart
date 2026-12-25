@@ -212,7 +212,7 @@ class _ProScreenState extends State<ProScreen>
         : ProOfferCopy.monthlyEquivalent(annual, locale);
     final sync = SyncScope.maybeOf(context);
     final trial = annual?.trialInfo;
-    final previewSupported = sync?.supported == true;
+    final previewSupported = _pro.featureLimitsEnabled || _pro.aiRequiresPro;
 
     Widget heading(String title) => Text(
       title,
@@ -286,7 +286,7 @@ class _ProScreenState extends State<ProScreen>
             const SizedBox(height: 28),
             heading('Preview and trial'),
             const SizedBox(height: 12),
-            if (previewSupported) ProPreviewCard(sync: sync!),
+            if (previewSupported) const ProPreviewCard(),
             if (previewSupported && trial != null) const SizedBox(height: 12),
             if (trial != null)
               MoneyCard(

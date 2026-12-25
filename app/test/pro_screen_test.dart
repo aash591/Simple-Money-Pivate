@@ -101,7 +101,7 @@ void main() {
       find.text("Google Play isn't available on this device."),
       findsOneWidget,
     );
-    expect(find.text('Preview and trial'), findsNothing);
+    expect(find.text('Google Play trial available'), findsNothing);
     await reveal(tester, find.text('Restore purchases'));
     expect(find.text('Restore purchases'), findsOneWidget);
     expect(find.byKey(const Key('pro-purchase')), findsNothing);

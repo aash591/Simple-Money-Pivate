@@ -369,7 +369,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         _index > 0 &&
         !_saving &&
         !_asking &&
-        !((_step == _Step.backup || _step == _Step.pro) &&
+        !(_step == _Step.pro &&
+            ProController.instance.activatingLocalPreview) &&
+        !(_step == _Step.backup &&
             (widget.sync?.connecting == true ||
                 widget.sync?.restoring == true))) {
       setState(() => _index--);
@@ -422,44 +424,54 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             : 0);
   }
 
+  Widget _pageScrollBody(BuildContext context, _Step step) {
+    final body = SetupScrollBody(
+      controller: step == _Step.accounts ? _scroll : null,
+      // Only the accounts step, which has no picture, is centred.
+      alignment: step == _Step.accounts
+          ? Alignment.center
+          : const Alignment(0, -1),
+      child: switch (step) {
+        _Step.welcome => _WelcomeContent(
+          smsSupported: _sms.supported,
+          driveSupported: widget.sync?.supported ?? false,
+        ),
+        _Step.pro => _proContent(context),
+        _Step.currency => _currencyContent(context),
+        _Step.appearance => const OnboardingAppearance(
+          includeProIntroduction: false,
+        ),
+        _Step.backup => const BackupWelcomeContent(),
+        _Step.sms => _SmsContent(
+          currency: _currency,
+          denied: _smsDenied,
+          alreadyOn: _smsWasOn,
+        ),
+        _Step.accounts => _accountsContent(context),
+        _Step.save => _saveContent(context),
+      },
+    );
+    // Non-account pages use the platform's own scroll behaviour, including
+    // the desktop scrollbar that is attached to their actual ScrollPosition.
+    if (step != _Step.accounts) return body;
+    // The balances list has its own controller and a permanently visible
+    // thumb. Avoid a second automatic desktop scrollbar around it.
+    return ScrollConfiguration(
+      behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
+      child: Scrollbar(
+        controller: _scroll,
+        thumbVisibility: true,
+        thickness: 5,
+        radius: const Radius.circular(3),
+        child: body,
+      ),
+    );
+  }
+
   Widget _page(BuildContext context, _Step step) => Column(
     children: [
       _header(step),
-      Expanded(
-        child: Scrollbar(
-          controller: step == _Step.accounts ? _scroll : null,
-          // The balances list is long: keep its handle on show.
-          thumbVisibility: step == _Step.accounts,
-          thickness: 5,
-          radius: const Radius.circular(3),
-          child: SetupScrollBody(
-            controller: step == _Step.accounts ? _scroll : null,
-            // Only the accounts step, which has no picture, is centred.
-            alignment: step == _Step.accounts
-                ? Alignment.center
-                : const Alignment(0, -1),
-            child: switch (step) {
-              _Step.welcome => _WelcomeContent(
-                smsSupported: _sms.supported,
-                driveSupported: widget.sync?.supported ?? false,
-              ),
-              _Step.pro => _proContent(context),
-              _Step.currency => _currencyContent(context),
-              _Step.appearance => const OnboardingAppearance(
-                includeProIntroduction: false,
-              ),
-              _Step.backup => const BackupWelcomeContent(),
-              _Step.sms => _SmsContent(
-                currency: _currency,
-                denied: _smsDenied,
-                alreadyOn: _smsWasOn,
-              ),
-              _Step.accounts => _accountsContent(context),
-              _Step.save => _saveContent(context),
-            },
-          ),
-        ),
-      ),
+      Expanded(child: _pageScrollBody(context, step)),
       switch (step) {
         _Step.welcome => _welcomeBar(),
         _Step.pro => _proBar(),
@@ -578,44 +590,38 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   );
 
   Widget _proContent(BuildContext context) {
-    final sync = widget.sync;
     return OnboardingStage(
       art: Icon(
         Icons.workspace_premium_rounded,
         size: 94,
         color: Theme.of(context).colorScheme.primary,
       ),
-      title: 'Try all Pro features',
-      description: 'Extra tools to help you plan ahead. You can always continue with Free. No subscription starts here.',
+      title: 'Try Pro features',
+      description: 'Try premium tools for 48 hours without signing in. You can always continue with Free. All-device sync requires a separate Google account preview. No subscription starts here.',
       children: [
         const SizedBox(height: 16),
         const OnboardingProBenefits(),
-        if (sync != null && sync.supported) ...[
-          const SizedBox(height: 12),
-          ProPreviewCard(sync: sync),
-        ],
+        const SizedBox(height: 12),
+        const ProPreviewCard(),
       ],
     );
   }
 
-  Widget _proBar() {
-    final sync = widget.sync;
-    Widget button(bool busy) => Padding(
+  Widget _proBar() => ListenableBuilder(
+    listenable: ProController.instance,
+    builder: (context, _) => Padding(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
       child: SizedBox(
         width: double.infinity,
-        child: PillButton(label: 'Continue', onPressed: busy ? null : _next),
+        child: PillButton(
+          label: 'Continue',
+          onPressed: ProController.instance.activatingLocalPreview
+              ? null
+              : _next,
+        ),
       ),
-    );
-    return sync == null
-        ? button(false)
-        : ListenableBuilder(
-            listenable: sync,
-            builder: (context, _) => button(
-              sync.connecting || sync.restoring || sync.activatingPreview,
-            ),
-          );
-  }
+    ),
+  );
 
   Widget _currencyBar() => Padding(
     padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),

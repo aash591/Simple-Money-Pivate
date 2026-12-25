@@ -4,16 +4,21 @@ import 'dart:ui' as ui;
 
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/foundation.dart'
+    show debugDefaultTargetPlatformOverride;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+// ignore: depend_on_referenced_packages
+import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
+// ignore: depend_on_referenced_packages
+import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 import 'package:simple_money/data/backup/sync_repository.dart';
 import 'package:simple_money/data/backup/sync_restore.dart';
-import 'package:simple_money/data/backup/pro_preview.dart';
-import 'package:simple_money/data/backup/sync_scope.dart';
 import 'package:simple_money/data/bank_sms_parser.dart';
 import 'package:simple_money/data/db/app_database.dart';
 import 'package:simple_money/data/repositories/account_repository.dart';
@@ -88,18 +93,9 @@ class _PreviewSync extends _Sync {
   }
 
   @override
-  Future<bool> activateProPreview() async {
+  Future<bool> activateSyncPreview() async {
     activations++;
-    final now = DateTime.now().millisecondsSinceEpoch;
-    ProController.instance.bindPreview(
-      ProPreviewRecord(
-        owner: syncOwner('synthetic-preview-user'),
-        startedAt: now,
-        observedAt: now,
-      ),
-    );
-    notifyListeners();
-    return true;
+    return false;
   }
 }
 
@@ -125,7 +121,11 @@ void main() {
     );
   });
 
+  final initialAsync = SharedPreferencesAsyncPlatform.instance;
   setUp(() {
+    SharedPreferencesAsyncPlatform.instance =
+        InMemorySharedPreferencesAsync.empty();
+    ProController.instance.bindLocalPreview(null);
     SharedPreferences.setMockInitialValues({});
     db = AppDatabase(NativeDatabase.memory(), false);
     inbox = _Inbox();
@@ -137,6 +137,8 @@ void main() {
     done = false;
   });
   tearDown(() async {
+    ProController.instance.bindLocalPreview(null);
+    SharedPreferencesAsyncPlatform.instance = initialAsync;
     store.dispose();
     await db.close();
   });
@@ -187,7 +189,7 @@ void main() {
   }
 
   Future<void> leavePro(WidgetTester tester) async {
-    await waitFor(tester, () => shows('Try all Pro features'));
+    await waitFor(tester, () => shows('Try Pro features'));
     expect(find.text('Free forever'), findsNothing);
     await tester.tap(find.text('Continue'));
   }
@@ -195,36 +197,58 @@ void main() {
   Future<SharedPreferences> prefs() => SharedPreferences.getInstance();
 
   testWidgets(
-    'optional Pro preview signs in once; Continue does not sign in again',
+    'optional local Pro preview never signs in; free backup is separate',
     (tester) async {
       final sync = _PreviewSync(SyncRepository(db));
       addTearDown(sync.dispose);
-      addTearDown(() => ProController.instance.bindPreview(null));
+      addTearDown(() => ProController.instance.bindLocalPreview(null));
       await open(tester, sync: sync);
       await waitFor(tester, () => shows('Welcome to Simple Money'));
       await tester.tap(find.text('Get started'));
-      await waitFor(tester, () => shows('Try all Pro features'));
+      await waitFor(tester, () => shows('Try Pro features'));
       final activate = find.byKey(const Key('activate-pro-preview'));
       await tester.ensureVisible(activate);
       await tester.pumpAndSettle();
       await tester.tap(activate);
       await waitFor(tester, () => ProController.instance.previewActive);
-      expect(sync.signIns, 1);
-      expect(sync.activations, 1);
+      expect(sync.signIns, 0);
+      expect(sync.activations, 0);
       expect(find.text('Free backup only'), findsNothing);
       await tester.tap(find.text('Continue'));
       await waitFor(tester, () => shows('Sync and back up'));
-      expect(find.text('Free backup only'), findsNothing);
+      expect(find.text('Free backup only'), findsOneWidget);
       expect(find.byKey(const Key('activate-pro-preview')), findsNothing);
-      await tester.tap(find.text('Continue'));
+      await tester.tap(find.text('Free backup only'));
       await waitFor(tester, () => shows('Not now'));
       await tester.tap(find.text('Not now'));
       await waitFor(tester, () => shows('Track spending automatically'));
       expect(sync.signIns, 1);
-      expect(sync.activations, 1);
+      expect(sync.activations, 0);
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('desktop onboarding wheel scrolls without unattached scrollbar', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    await open(tester);
+    await waitFor(tester, () => shows('Welcome to Simple Money'));
+    final scrollable = tester.state<ScrollableState>(
+      find.byType(Scrollable).first,
+    );
+    final before = scrollable.position.pixels;
+    await tester.sendEventToBinding(
+      const PointerScrollEvent(
+        position: Offset(170, 360),
+        scrollDelta: Offset(0, 320),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(scrollable.position.pixels, greaterThan(before));
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('backup, then SMS; Skip finishes without asking', (tester) async {
     final sync = _Sync(SyncRepository(db));
@@ -252,7 +276,7 @@ void main() {
     final heroTop = tester.getRect(find.byType(HeroSlot).last).top;
     final heroSize = tester.getSize(find.byType(HeroSlot).last);
     await tester.tap(find.text('Get started'));
-    await waitFor(tester, () => shows('Try all Pro features'));
+    await waitFor(tester, () => shows('Try Pro features'));
     expect(find.text('Free backup only'), findsNothing);
     expect(find.text('Free forever'), findsNothing);
     expect(find.byKey(const Key('activate-pro-preview')), findsOneWidget);
@@ -486,7 +510,7 @@ void main() {
       expect(find.byType(OnboardingSmsExample), findsOneWidget);
       expect(inbox.requests, 0);
       await tester.binding.handlePopRoute();
-      await waitFor(tester, () => shows('Try all Pro features'));
+      await waitFor(tester, () => shows('Try Pro features'));
       await tester.binding.handlePopRoute();
       await waitFor(tester, () => shows('Welcome to Simple Money'));
       await tester.tap(getStarted);
@@ -774,7 +798,7 @@ void main() {
       );
       await shot('01b-free-details');
       await tester.tap(find.text('Get started'));
-      await waitFor(tester, () => shows('Try all Pro features'));
+      await waitFor(tester, () => shows('Try Pro features'));
       await shot('01c-pro');
       await tester.ensureVisible(find.byKey(const Key('activate-pro-preview')));
       await shot('01d-preview-action');

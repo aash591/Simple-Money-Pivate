@@ -70,7 +70,10 @@ class ProController extends ChangeNotifier {
   /// for everyone while [aiNeedsPro] is off.
   bool get aiUnlocked => isPro || previewActive || !aiRequiresPro;
 
-  ProPreviewRecord? _preview;
+  LocalProPreviewRecord? _preview;
+  bool activatingLocalPreview = false;
+  int _previewGeneration = 0;
+  String? localPreviewError;
   final _previewElapsed = Stopwatch();
   int _previewAnchor = 0;
   bool _wasPreviewActive = false;
@@ -84,13 +87,14 @@ class ProController extends ChangeNotifier {
     return _wall > elapsed ? _wall : elapsed;
   }
 
-  /// This is timed access, not a purchase or Play subscription. Never use
-  /// it to publish the paid ownership proof.
+  /// Local-install access, not a purchase, subscription or Google identity.
+  /// This state never grants combined sync, which has its own Drive marker.
   bool get previewUsed => _preview != null;
   bool get previewActive =>
       _preview?.active(_previewNow) == true && _wall >= _preview!.observedAt;
   bool get previewExpired => _preview?.expired(_previewNow) == true;
-  String? get previewPromotionKey => previewExpired ? _preview?.owner : null;
+  String? get previewPromotionKey =>
+      previewExpired ? _preview?.promotionKey : null;
   DateTime? get previewEndsAt => _preview == null
       ? null
       : DateTime.fromMillisecondsSinceEpoch(_preview!.endsAt);
@@ -98,22 +102,59 @@ class ProController extends ChangeNotifier {
       ? Duration(milliseconds: _preview!.endsAt - _previewNow)
       : Duration.zero;
 
-  /// Bound only to the currently linked Google subject, refreshed by Sync.
+  /// Restore only local preferences. This is called before the first frame
+  /// on mobile and web, including shortcuts; no Google or Play call.
+  Future<void> restoreLocalPreview() async {
+    final generation = _previewGeneration;
+    try {
+      final saved = await LocalProPreviewStore.restore();
+      if (generation == _previewGeneration) bindLocalPreview(saved);
+    } catch (_) {
+      // If local preferences cannot be read, don't grant access by guessing.
+      // Free tracking and verified paid access are unaffected.
+      if (generation == _previewGeneration) bindLocalPreview(null);
+    }
+  }
+
+  /// User action, once per installation. No request leaves this device.
+  Future<bool> startLocalPreview() async {
+    if (activatingLocalPreview) return false;
+    if (isPro) return true;
+    activatingLocalPreview = true;
+    _previewGeneration++;
+    localPreviewError = null;
+    notifyListeners();
+    try {
+      final saved = await LocalProPreviewStore.start(_wall);
+      bindLocalPreview(saved);
+      if (!previewActive) {
+        localPreviewError = previewExpired
+            ? 'Your 48-hour local preview has ended.'
+            : 'Check your device date and time to continue your preview.';
+      }
+      return previewActive;
+    } catch (_) {
+      localPreviewError =
+          'Could not save your preview on this device. Please try again.';
+      return false;
+    } finally {
+      activatingLocalPreview = false;
+      notifyListeners();
+    }
+  }
+
   /// A same-record refresh cannot restart the in-process elapsed clock.
-  void bindPreview(ProPreviewRecord? next) {
+  @visibleForTesting
+  void bindLocalPreview(LocalProPreviewRecord? next) {
     final before = _preview;
-    if (next?.owner == before?.owner &&
-        next?.startedAt == before?.startedAt &&
-        next?.verified == before?.verified &&
+    if (next?.startedAt == before?.startedAt &&
+        next?.promotionKey == before?.promotionKey &&
         next?.observedAt == before?.observedAt) {
       if (_wasPreviewActive != previewActive) _updatePreviewClock();
       return;
     }
     final same =
-        next != null &&
-        before != null &&
-        next.owner == before.owner &&
-        next.startedAt == before.startedAt;
+        next != null && before != null && next.startedAt == before.startedAt;
     final previousNow = _previewNow;
     _preview = next;
     _previewTimer?.cancel();
@@ -136,9 +177,10 @@ class ProController extends ChangeNotifier {
         remaining < minute ? remaining : minute,
         _updatePreviewClock,
       );
-    } else if (_preview case final record? when record.expired(_previewNow)) {
+    }
+    if (_preview case final record?) {
       unawaited(
-        ProPreviewCache.markExpired(
+        LocalProPreviewStore.markObserved(
           record,
           _previewNow,
         ).catchError((Object _) {}),

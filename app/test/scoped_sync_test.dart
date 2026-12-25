@@ -824,7 +824,11 @@ void main() {
     expect(find.text('Web browsers'), findsOneWidget);
     await capture('phone-web');
     final backupRow = find.text('Device backups');
-    await tester.ensureVisible(backupRow);
+    await tester.scrollUntilVisible(
+      backupRow,
+      220,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.pumpAndSettle();
     await tester.runAsync(() async {
       await tester.tap(backupRow);
