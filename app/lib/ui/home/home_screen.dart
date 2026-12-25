@@ -11,6 +11,7 @@ import '../../data/repositories/sms_import_repository.dart';
 import '../../state/sms_import_store.dart';
 import '../sms/sms_review_flow.dart';
 import 'home_dashboard.dart';
+import 'responsive_home_layout.dart';
 import '../../data/repositories/upi_repository.dart';
 import '../../state/upi_settings.dart';
 import '../upi/upi_payment_flow.dart';
@@ -18,6 +19,7 @@ import '../components/accent_glow.dart';
 import '../components/adaptive_sheet.dart';
 import '../budgets/budgets_screen.dart';
 import '../components/common.dart';
+import '../components/content_end_float_location.dart';
 import '../components/review_prompt_alert.dart';
 import '../../state/review_prompt.dart';
 import '../components/liquid_glass_nav_bar.dart';
@@ -644,6 +646,13 @@ class _HomeScreenState extends State<HomeScreen>
           ),
         ),
       ),
+      floatingActionButtonLocation: ContentEndFloatLocation(
+        maxContentWidth: selectedTab == 0
+            ? HomeResponsiveLayout.maxContentWidthFor(
+                MediaQuery.sizeOf(context).width,
+              )
+            : 620,
+      ),
       floatingActionButton: switch (selectedTab) {
         0 => Column(
           mainAxisSize: MainAxisSize.min,
@@ -672,18 +681,21 @@ class _HomeScreenState extends State<HomeScreen>
       // it isn't painted either, so its glass costs nothing meanwhile.
       bottomNavigationBar: ValueListenableBuilder<int>(
         valueListenable: AdaptiveSheetRoute.open,
-        builder: (context, sheets, child) => IgnorePointer(
-          ignoring: sheets > 0,
-          child: AnimatedOpacity(
-            opacity: sheets > 0 ? 0 : 1,
-            // Gone at once when a sheet opens (it slides up over this spot
-            // within a frame or two): fading it drew the bar's glass into a
-            // fresh layer on every frame of the sheet's entrance, and kept it
-            // in the screen the sheet's frost is made from.
-            duration: sheets > 0
-                ? Duration.zero
-                : const Duration(milliseconds: 180),
-            child: child,
+        builder: (context, sheets, child) => ExcludeFocus(
+          excluding: sheets > 0,
+          child: IgnorePointer(
+            ignoring: sheets > 0,
+            child: AnimatedOpacity(
+              opacity: sheets > 0 ? 0 : 1,
+              // Gone at once when a sheet opens (it slides up over this spot
+              // within a frame or two): fading it drew the bar's glass into a
+              // fresh layer on every frame of the sheet's entrance, and kept it
+              // in the screen the sheet's frost is made from.
+              duration: sheets > 0
+                  ? Duration.zero
+                  : const Duration(milliseconds: 180),
+              child: child,
+            ),
           ),
         ),
         child: ListenableBuilder(

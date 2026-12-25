@@ -185,6 +185,7 @@ class AmountPage extends StatelessWidget {
                 : CalculationHistory(text: calculatorStatus!),
           ),
           NumberKeypad(
+            onSubmit: onContinue,
             onOperation: onOperation,
             onDigit: onDigit,
             onDecimalPoint: onDecimalPoint,

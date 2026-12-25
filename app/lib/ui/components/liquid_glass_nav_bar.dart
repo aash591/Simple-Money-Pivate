@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart';
 
 import '../../data/device_performance.dart';
 import '../theme/app_theme.dart' show AppChrome, usesAurora, usesGlass;
@@ -80,6 +81,8 @@ class _LiquidGlassNavBarState extends State<LiquidGlassNavBar>
   static const _inset = 2.0;
   static const _margin = EdgeInsets.fromLTRB(16, 8, 16, 8);
   static const _maxWidth = 520.0;
+  static const _compactWideWidth = 420.0;
+  static const _wideBreakpoint = 720.0;
   // Reference proportions: a close-fitting resting pill and a modest raised
   // lens on press. Keep these independent of the tabs' content padding.
   static const _handleHeight = _height - 2 * _inset;
@@ -282,19 +285,30 @@ class _LiquidGlassNavBarState extends State<LiquidGlassNavBar>
   @override
   Widget build(BuildContext context) {
     final bottom = MediaQuery.viewPaddingOf(context).bottom;
-    return Padding(
-      padding: _margin.copyWith(bottom: _margin.bottom + bottom),
-      child: Center(
-        heightFactor: 1,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: _maxWidth),
-          child: SizedBox(
-            height: _height,
-            child: LayoutBuilder(
-              builder: (context, constraints) => _bar(
-                context,
-                (constraints.maxWidth - _inset * 2) /
-                    widget.destinations.length,
+    // Window width, not platform or device identity, decides the cap.
+    // The compact capsule leaves space on tablets and desktop without
+    // changing the familiar phone dimensions or rebuilding tab state.
+    return LayoutBuilder(
+      builder: (context, constraints) => Padding(
+        padding: _margin.copyWith(bottom: _margin.bottom + bottom),
+        child: Center(
+          heightFactor: 1,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: constraints.maxWidth >= _wideBreakpoint
+                  ? _compactWideWidth
+                  : _maxWidth,
+            ),
+            child: SizedBox(
+              key: const Key('liquid-nav-capsule'),
+              height: _height,
+              width: double.infinity,
+              child: LayoutBuilder(
+                builder: (context, constraints) => _bar(
+                  context,
+                  (constraints.maxWidth - _inset * 2) /
+                      widget.destinations.length,
+                ),
               ),
             ),
           ),
@@ -498,7 +512,6 @@ class _LiquidGlassNavBarState extends State<LiquidGlassNavBar>
                               destination: widget.destinations[i],
                               selected: i == widget.selectedIndex,
                               lit: lit,
-                              onTap: () => _select(i),
                             ),
                           ),
                       ],
@@ -634,7 +647,163 @@ class _LiquidGlassNavBarState extends State<LiquidGlassNavBar>
                 );
               },
             ),
+            Positioned.fill(
+              child: Padding(
+                padding: const EdgeInsets.all(_inset),
+                child: FocusTraversalGroup(
+                  child: Row(
+                    children: [
+                      for (var i = 0; i < widget.destinations.length; i++)
+                        Expanded(
+                          child: _NavDestinationInteraction(
+                            key: ValueKey('nav-destination-$i'),
+                            index: i,
+                            destination: widget.destinations[i],
+                            selected: i == widget.selectedIndex,
+                            onActivate: () => _select(i),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// One stable interactive target per destination. The painted tabs are
+/// duplicated/clipped as the glass pill moves, so giving those visual copies
+/// focus would make keyboard traversal and semantics jump during a drag.
+class _NavDestinationInteraction extends StatefulWidget {
+  const _NavDestinationInteraction({
+    super.key,
+    required this.index,
+    required this.destination,
+    required this.selected,
+    required this.onActivate,
+  });
+
+  final int index;
+  final LiquidGlassDestination destination;
+  final bool selected;
+  final VoidCallback onActivate;
+
+  @override
+  State<_NavDestinationInteraction> createState() =>
+      _NavDestinationInteractionState();
+}
+
+class _NavDestinationInteractionState
+    extends State<_NavDestinationInteraction> {
+  final _focus = FocusNode();
+  bool _focused = false;
+  bool _hovered = false;
+
+  // A touch does not leave a mouse-style focus ring on the phone. Keyboard
+  // traversal (including a physical keyboard on Android) shows the ring.
+  bool get _showFocus =>
+      _focused &&
+      FocusManager.instance.highlightMode == FocusHighlightMode.traditional;
+
+  @override
+  void initState() {
+    super.initState();
+    FocusManager.instance.addHighlightModeListener(_highlightModeChanged);
+  }
+
+  void _highlightModeChanged(FocusHighlightMode _) {
+    if (mounted && _focused) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    FocusManager.instance.removeHighlightModeListener(_highlightModeChanged);
+    _focus.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Semantics(
+      container: true,
+      label: widget.destination.label,
+      button: true,
+      selected: widget.selected,
+      focusable: true,
+      focused: _focused,
+      onTap: widget.onActivate,
+      child: Shortcuts(
+        shortcuts: const {
+          SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+          SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+          SingleActivator(LogicalKeyboardKey.numpadEnter): ActivateIntent(),
+        },
+        child: Actions(
+          actions: <Type, Action<Intent>>{
+            ActivateIntent: CallbackAction<ActivateIntent>(
+              onInvoke: (_) {
+                widget.onActivate();
+                return null;
+              },
+            ),
+          },
+          child: Focus(
+            focusNode: _focus,
+            includeSemantics: false,
+            onFocusChange: (value) => setState(() => _focused = value),
+            child: MouseRegion(
+              // Translucent targets do not block hit-testing of the painted
+              // tab underneath (or the parent's existing drag recognizer).
+              opaque: false,
+              hitTestBehavior: HitTestBehavior.translucent,
+              cursor: SystemMouseCursors.click,
+              onEnter: (_) => setState(() => _hovered = true),
+              onExit: (_) => setState(() => _hovered = false),
+              child: Listener(
+                behavior: HitTestBehavior.translucent,
+                onPointerDown: (event) {
+                  if (event.kind == ui.PointerDeviceKind.mouse) {
+                    _focus.requestFocus();
+                  }
+                },
+                child: IgnorePointer(
+                  child: Padding(
+                    padding: const EdgeInsets.all(3),
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        const SizedBox.expand(),
+                        if (_hovered)
+                          DecoratedBox(
+                            key: ValueKey('nav-hover-${widget.index}'),
+                            decoration: BoxDecoration(
+                              color: scheme.onSurface.withValues(alpha: .08),
+                              borderRadius: BorderRadius.circular(24),
+                            ),
+                          ),
+                        if (_showFocus)
+                          DecoratedBox(
+                            key: ValueKey('nav-focus-${widget.index}'),
+                            decoration: BoxDecoration(
+                              border: Border.all(
+                                color: scheme.onSurface,
+                                width: 2,
+                              ),
+                              borderRadius: BorderRadius.circular(24),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
         ),
       ),
     );
@@ -677,13 +846,11 @@ class _Tab extends StatelessWidget {
     required this.destination,
     required this.selected,
     required this.lit,
-    required this.onTap,
   });
   final LiquidGlassDestination destination;
   final bool selected;
 
   final bool lit;
-  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -707,11 +874,7 @@ class _Tab extends StatelessWidget {
         : simple
         ? scheme.onSurface
         : const Color(0xff171817);
-    return Semantics(
-      container: true,
-      button: true,
-      selected: selected,
-      onTap: onTap,
+    return ExcludeSemantics(
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [

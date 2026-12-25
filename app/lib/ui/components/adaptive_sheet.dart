@@ -37,8 +37,8 @@ Future<T?> showAdaptiveSheet<T>(
   ),
 );
 
-/// A full-width sheet anchored to the bottom of the screen, exactly as tall
-/// as its content but never taller than the space below the status bar
+/// A sheet anchored to the bottom on phones and centered on wide screens,
+/// exactly as tall as its content but never taller than the space below the status bar
 /// (and above the keyboard), over a clear barrier. Content that outgrows
 /// it scrolls. It can be dragged down to close: past 72dp or on a fast
 /// fling it dismisses, otherwise it springs back into place.
@@ -167,6 +167,9 @@ class _SheetFrameState extends State<_SheetFrame>
   static const _dismissDragAreaHeight = 120.0;
   bool _canDismissDrag = false;
   static const _maxWidth = 640.0;
+  static const _wideMaxWidth = 560.0;
+  static const _wideBreakpoint = 720.0;
+  static const _wideMargin = 24.0;
 
   /// How far the sheet is currently dragged below its resting position.
   late final _drag = AnimationController.unbounded(vsync: this);
@@ -229,17 +232,34 @@ class _SheetFrameState extends State<_SheetFrame>
         ? media.padding.bottom
         : media.viewPadding.bottom;
     final floating = route.floating;
+    final wide = floating && media.size.width >= _wideBreakpoint;
     final inset = floating ? 8.0 : 0.0;
     final bottomInset = floating ? bottomSafe + 4.0 : 0.0;
-    final maxHeight = math.min(
-      media.size.height -
-          media.padding.top -
-          route.topClearance -
-          keyboard -
-          inset -
-          bottomInset,
-      media.size.height * route.maxHeightFactor,
+    // Wide floating sheets get an evenly spaced, safe content rectangle.
+    // For docked sheets and phones retain the existing edge spacing.
+    final padding = wide
+        ? EdgeInsets.fromLTRB(
+            media.padding.left + _wideMargin,
+            media.padding.top + math.max(_wideMargin, route.topClearance),
+            media.padding.right + _wideMargin,
+            keyboard + bottomSafe + _wideMargin,
+          )
+        : EdgeInsets.fromLTRB(inset, inset, inset, keyboard + bottomInset);
+    final availableHeight = wide
+        ? media.size.height - padding.vertical
+        : media.size.height -
+              media.padding.top -
+              route.topClearance -
+              keyboard -
+              inset -
+              bottomInset;
+    final maxHeight = math.max(
+      0.0,
+      math.min(availableHeight, media.size.height * route.maxHeightFactor),
     );
+    // A nearly full-screen keyboard can temporarily leave no usable area.
+    // Keep the route alive, rather than passing negative box constraints.
+    final unavailable = maxHeight < 20;
 
     final sheet = FrostedModalSurface(
       borderRadius: floating
@@ -290,21 +310,23 @@ class _SheetFrameState extends State<_SheetFrame>
       ),
     );
 
-    return Align(
-      alignment: Alignment.bottomCenter,
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(
-          inset,
-          inset,
-          inset,
-          keyboard + bottomInset,
-        ),
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxWidth: _maxWidth,
-            maxHeight: maxHeight,
+    return Offstage(
+      // Keep the sheet subtree and any unsaved draft alive if an unusually
+      // large keyboard temporarily leaves no room to show it.
+      offstage: unavailable,
+      child: Align(
+        alignment: wide ? Alignment.center : Alignment.bottomCenter,
+        child: Padding(
+          padding: unavailable ? EdgeInsets.zero : padding,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: wide ? _wideMaxWidth : _maxWidth,
+              maxHeight: unavailable
+                  ? math.min(media.size.height, 480.0)
+                  : maxHeight,
+            ),
+            child: SizedBox(width: double.infinity, child: moving),
           ),
-          child: SizedBox(width: double.infinity, child: moving),
         ),
       ),
     );
@@ -451,6 +473,7 @@ class SheetPage extends StatefulWidget {
 
 class _SheetPageState extends State<SheetPage> {
   final _scroll = ScrollController(keepScrollOffset: false);
+  final _bodyKey = GlobalKey();
 
   @override
   void dispose() {
@@ -459,28 +482,55 @@ class _SheetPageState extends State<SheetPage> {
   }
 
   @override
-  Widget build(BuildContext context) => Column(
-    mainAxisSize: MainAxisSize.min,
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      widget.header,
-      Flexible(
-        child: SheetScrollIndicator(
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final padding = widget.actions == null
+          ? widget.bodyPadding.copyWith(bottom: 16)
+          : widget.bodyPadding;
+      // If a very short desktop window or keyboard leaves too little space
+      // for both header and footer, scroll the complete page rather than
+      // clipping the action or throwing a RenderFlex overflow.
+      if (constraints.maxHeight < 180) {
+        return SheetScrollIndicator(
           child: SingleChildScrollView(
             controller: _scroll,
-            // Reversing the viewport anchors its initial position at the
-            // bottom without a visible post-layout jump. The body's reading
-            // order stays unchanged, and users can scroll back to the summary.
-            reverse: widget.startAtBottom,
-            padding: widget.actions == null
-                ? widget.bodyPadding.copyWith(bottom: 16)
-                : widget.bodyPadding,
-            child: widget.body,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                widget.header,
+                Padding(
+                  padding: padding,
+                  child: KeyedSubtree(key: _bodyKey, child: widget.body),
+                ),
+                ?widget.actions,
+              ],
+            ),
           ),
-        ),
-      ),
-      ?widget.actions,
-    ],
+        );
+      }
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          widget.header,
+          Flexible(
+            child: SheetScrollIndicator(
+              child: SingleChildScrollView(
+                controller: _scroll,
+                // Reversing the viewport anchors its initial position at the
+                // bottom without a visible post-layout jump. The body's reading
+                // order stays unchanged, and users can scroll back to the summary.
+                reverse: widget.startAtBottom,
+                padding: padding,
+                child: KeyedSubtree(key: _bodyKey, child: widget.body),
+              ),
+            ),
+          ),
+          ?widget.actions,
+        ],
+      );
+    },
   );
 }
 

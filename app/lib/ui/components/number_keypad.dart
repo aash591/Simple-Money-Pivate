@@ -1,5 +1,6 @@
 import 'package:simple_money/state/vibration_settings.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../theme/sheet_colors.dart';
 import 'glass_button.dart';
@@ -15,6 +16,7 @@ class NumberKeypad extends StatelessWidget {
     this.onClear,
     this.decimalEnabled = true,
     this.onOperation,
+    this.onSubmit,
   });
   final ValueChanged<String> onDigit;
   final VoidCallback onDecimalPoint;
@@ -28,12 +30,111 @@ class NumberKeypad extends StatelessWidget {
   final bool decimalEnabled;
   final ValueChanged<String>? onOperation;
 
+  /// Optional action when the hardware Enter key is pressed on the keypad.
+  final VoidCallback? onSubmit;
+
   static const _gap = 10.0;
   static const _digitRows = [
     ['7', '8', '9'],
     ['4', '5', '6'],
     ['1', '2', '3'],
   ];
+
+  static final _hardwareDigits = {
+    LogicalKeyboardKey.digit0: '0',
+    LogicalKeyboardKey.digit1: '1',
+    LogicalKeyboardKey.digit2: '2',
+    LogicalKeyboardKey.digit3: '3',
+    LogicalKeyboardKey.digit4: '4',
+    LogicalKeyboardKey.digit5: '5',
+    LogicalKeyboardKey.digit6: '6',
+    LogicalKeyboardKey.digit7: '7',
+    LogicalKeyboardKey.digit8: '8',
+    LogicalKeyboardKey.digit9: '9',
+    LogicalKeyboardKey.numpad0: '0',
+    LogicalKeyboardKey.numpad1: '1',
+    LogicalKeyboardKey.numpad2: '2',
+    LogicalKeyboardKey.numpad3: '3',
+    LogicalKeyboardKey.numpad4: '4',
+    LogicalKeyboardKey.numpad5: '5',
+    LogicalKeyboardKey.numpad6: '6',
+    LogicalKeyboardKey.numpad7: '7',
+    LogicalKeyboardKey.numpad8: '8',
+    LogicalKeyboardKey.numpad9: '9',
+  };
+
+  static final _hardwareOperators = {
+    LogicalKeyboardKey.numpadAdd: '+',
+    LogicalKeyboardKey.numpadSubtract: '-',
+    LogicalKeyboardKey.numpadMultiply: '×',
+    LogicalKeyboardKey.numpadDivide: '÷',
+    LogicalKeyboardKey.numpadEqual: '=',
+  };
+
+  KeyEventResult _handleKey(BuildContext context, KeyEvent event) {
+    if ((event is! KeyDownEvent && event is! KeyRepeatEvent) ||
+        ModalRoute.of(context)?.isCurrent == false) {
+      return KeyEventResult.ignored;
+    }
+    final keyboard = HardwareKeyboard.instance;
+    if (keyboard.isControlPressed ||
+        keyboard.isMetaPressed ||
+        keyboard.isAltPressed) {
+      return KeyEventResult.ignored;
+    }
+    final key = event.logicalKey;
+
+    final character = event.character ?? key.keyLabel;
+    // On real keyboards, shifted digits may actually be operator characters.
+    final digit = RegExp(r'^\d$').hasMatch(character)
+        ? character
+        : event.character == null || event.character!.isEmpty
+        ? _hardwareDigits[key]
+        : null;
+    if (digit != null) {
+      onDigit(digit);
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.backspace) {
+      onBackspace();
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.delete && onClear != null) {
+      onClear!();
+      return KeyEventResult.handled;
+    }
+    if (character == '.' ||
+        key == LogicalKeyboardKey.period ||
+        key == LogicalKeyboardKey.numpadDecimal) {
+      if (decimalEnabled) onDecimalPoint();
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.enter ||
+        key == LogicalKeyboardKey.numpadEnter) {
+      if (onSubmit != null && event is KeyDownEvent) {
+        onSubmit!();
+        return KeyEventResult.handled;
+      }
+      return KeyEventResult.ignored;
+    }
+
+    final operation =
+        _hardwareOperators[key] ??
+        switch (character) {
+          '+' => '+',
+          '-' => '-',
+          '*' => '×',
+          '/' => '÷',
+          '%' => '%',
+          '=' => '=',
+          _ => null,
+        };
+    if (operation != null && onOperation != null) {
+      if (event is KeyDownEvent) onOperation!(operation);
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -102,7 +203,7 @@ class NumberKeypad extends StatelessWidget {
               ),
             ],
           ];
-    return Column(
+    final keypad = Column(
       mainAxisSize: MainAxisSize.min,
       children: [
         for (var r = 0; r < rows.length; r++) ...[
@@ -117,6 +218,23 @@ class NumberKeypad extends StatelessWidget {
           ),
         ],
       ],
+    );
+    final platform = Theme.of(context).platform;
+    final hardwareLayout =
+        MediaQuery.sizeOf(context).width >= 720 ||
+        const [
+          TargetPlatform.windows,
+          TargetPlatform.linux,
+          TargetPlatform.macOS,
+        ].contains(platform);
+    if (!hardwareLayout) return keypad;
+    // Focus only the keypad while the step is visible. Other sheet fields
+    // retain normal typing and traversal; covered routes cannot handle keys.
+    return Focus(
+      autofocus: true,
+      skipTraversal: true,
+      onKeyEvent: (_, event) => _handleKey(context, event),
+      child: keypad,
     );
   }
 }

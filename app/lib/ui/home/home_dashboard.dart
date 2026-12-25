@@ -37,6 +37,7 @@ import 'cards/currency_scope_bar.dart';
 import 'cards/home_card.dart';
 import 'cards/home_skeleton.dart';
 import 'home_cards.dart';
+import 'responsive_home_layout.dart';
 import 'top_categories_screen.dart';
 import '../sms/balance_mismatch_card.dart';
 import 'cards/home_header.dart';
@@ -88,6 +89,12 @@ class _HomeDashboardState extends State<HomeDashboard> {
   int generation = 0;
   Future<void>? _reloadFuture;
   final _monthAnchor = GlobalKey();
+  // Cards keep their elements when resizing between the original phone list
+  // and the wide grid, including private-amount reveal and chart state.
+  final _cardKeys = {
+    for (final id in HomeCardId.values) id: GlobalKey(debugLabel: id.name),
+  };
+  final _balanceKey = GlobalKey(debugLabel: 'balance-mismatches');
 
   /// Used when no saved layout is provided, as in tests.
   static final _defaultLayout = HomeLayout();
@@ -360,7 +367,7 @@ class _HomeDashboardState extends State<HomeDashboard> {
     final sms = widget.smsStore;
     if (sms == null) return null;
     return BalanceMismatchCards(
-      key: const ValueKey('balance-mismatches'),
+      key: _balanceKey,
       accountStore: widget.accountStore,
       categoryStore: widget.categoryStore,
       transactionStore: widget.transactionStore,
@@ -458,98 +465,135 @@ class _HomeDashboardState extends State<HomeDashboard> {
     final now = DateTime.now();
     final viewingPast = month.isBefore(DateTime(now.year, now.month));
     return StatusBarBlurScope(
-      builder: (context, scrollController, topInset) => Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 620),
-          child: RefreshIndicator(
-            onRefresh: _retry,
-            edgeOffset: topInset,
-            child: ListView(
-              controller: scrollController,
-              padding: EdgeInsets.fromLTRB(
-                18,
-                topInset + 4,
-                18,
-                96 + MediaQuery.paddingOf(context).bottom,
+      builder: (context, scrollController, topInset) => LayoutBuilder(
+        builder: (context, constraints) {
+          final columns = HomeResponsiveLayout.columnsForWidth(
+            constraints.maxWidth,
+          );
+          final items = <(HomeCardId?, Widget)>[
+            // Balance questions sit under Net savings, or lead the page when
+            // that card is turned off.
+            if (!layout.visible.contains(HomeCardId.overview))
+              if (_balanceCards() case final card?) (null, card),
+            for (final id in layout.visible) ...[
+              if (_card(id, viewingPast, scope) case final card?)
+                (id, _KeptCard(key: _cardKeys[id], child: card)),
+              if (id == HomeCardId.overview)
+                if (_balanceCards() case final card?) (null, card),
+            ],
+          ];
+          return Center(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxWidth: HomeResponsiveLayout.maxContentWidthFor(
+                  constraints.maxWidth,
+                ),
               ),
-              children: [
-                HomeHeader(
-                  month: month,
-                  anchorKey: _monthAnchor,
-                  picking: _pickingMonth,
-                  onPickMonth: _pickMonth,
-                  onOpenTransactions: _transactions,
-                  themeMode: widget.themeMode,
-                  onChangeThemeMode: widget.onChangeThemeMode,
-                ),
-                if (singles.length > 1)
-                  CurrencyScopeBar(
-                    accounts: widget.accountStore.accounts,
-                    scope: scope,
-                    combined: _combined,
-                    singles: singles,
-                    onChanged: (value) {
-                      selectedCurrency = value;
-                      _currencyChanged();
-                    },
+              child: RefreshIndicator(
+                onRefresh: _retry,
+                edgeOffset: topInset,
+                child: ListView(
+                  controller: scrollController,
+                  padding: EdgeInsets.fromLTRB(
+                    18,
+                    topInset + 4,
+                    18,
+                    96 + MediaQuery.paddingOf(context).bottom,
                   ),
-                CurrencyNotice(
-                  scope: scope,
-                  missing: {
-                    ...?summary?.missingCurrencies,
-                    ...?insights?.missingCurrencies,
-                    ..._missingCurrencies(),
-                  },
-                ),
-                // Balance questions sit under Net savings, or lead the
-                // page when that card is turned off.
-                if (!layout.visible.contains(HomeCardId.overview))
-                  ?_balanceCards(),
-                // Every store change reloads the summary; keep the last one
-                // up meanwhile rather than tearing the page down to a spinner.
-                for (final id in layout.visible) ...[
-                  if (_card(id, viewingPast, scope) case final card?)
-                    _KeptCard(key: ValueKey(id), child: card),
-                  if (id == HomeCardId.overview) ?_balanceCards(),
-                ],
-                if (error != null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: homeCardGap),
-                    child: HomeCard(
-                      child: Column(
+                  children: [
+                    HomeHeader(
+                      month: month,
+                      anchorKey: _monthAnchor,
+                      picking: _pickingMonth,
+                      onPickMonth: _pickMonth,
+                      onOpenTransactions: _transactions,
+                      themeMode: widget.themeMode,
+                      onChangeThemeMode: widget.onChangeThemeMode,
+                    ),
+                    if (singles.length > 1)
+                      CurrencyScopeBar(
+                        accounts: widget.accountStore.accounts,
+                        scope: scope,
+                        combined: _combined,
+                        singles: singles,
+                        onChanged: (value) {
+                          selectedCurrency = value;
+                          _currencyChanged();
+                        },
+                      ),
+                    CurrencyNotice(
+                      scope: scope,
+                      missing: {
+                        ...?summary?.missingCurrencies,
+                        ...?insights?.missingCurrencies,
+                        ..._missingCurrencies(),
+                      },
+                    ),
+                    // Keep the existing lazy one-column list on phones. Wide
+                    // cards are natural height and self-hidden tiles take no slot.
+                    if (columns == 1)
+                      for (final (_, card) in items) card
+                    else
+                      HomeResponsiveGrid(
+                        columns: columns,
                         children: [
-                          Text(error!),
-                          TextButton(
-                            onPressed: _retry,
-                            child: const Text('Try again'),
-                          ),
+                          for (final (id, card) in items)
+                            HomeGridTile(
+                              key: ValueKey(id ?? 'balance'),
+                              span: switch (id) {
+                                null || HomeCardId.smsHistory => 0,
+                                HomeCardId.overview => 2,
+                                _ => 1,
+                              },
+                              emptyHeight: homeCardGap,
+                              child: card,
+                            ),
                         ],
                       ),
-                    ),
-                  )
-                else if (data == null && loading)
-                  const Padding(
-                    padding: EdgeInsets.only(top: homeCardGap),
-                    child: HomeSkeleton(),
-                  ),
-                if (HomeLayoutScope.maybeOf(context) case final saved?)
-                  Padding(
-                    padding: const EdgeInsets.only(top: homeCardGap),
-                    child: Center(
-                      child: TextButton.icon(
-                        onPressed: () => Navigator.push(
-                          context,
-                          FeatureRoute<void>(HomeLayoutScreen(layout: saved)),
+                    if (error != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: homeCardGap),
+                        child: HomeCard(
+                          child: Column(
+                            children: [
+                              Text(error!),
+                              TextButton(
+                                onPressed: _retry,
+                                child: const Text('Try again'),
+                              ),
+                            ],
+                          ),
                         ),
-                        icon: const Icon(Icons.swap_vert_rounded, size: 18),
-                        label: const Text('Arrange cards'),
+                      )
+                    else if (data == null && loading)
+                      Padding(
+                        padding: EdgeInsets.only(
+                          top: columns == 1 ? homeCardGap : 0,
+                        ),
+                        child: HomeSkeleton(columns: columns),
                       ),
-                    ),
-                  ),
-              ],
+                    if (HomeLayoutScope.maybeOf(context) case final saved?)
+                      Padding(
+                        padding: const EdgeInsets.only(top: homeCardGap),
+                        child: Center(
+                          child: TextButton.icon(
+                            onPressed: () => Navigator.push(
+                              context,
+                              FeatureRoute<void>(
+                                HomeLayoutScreen(layout: saved),
+                              ),
+                            ),
+                            icon: const Icon(Icons.swap_vert_rounded, size: 18),
+                            label: const Text('Arrange cards'),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
             ),
-          ),
-        ),
+          );
+        },
       ),
     );
   }

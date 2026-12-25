@@ -467,11 +467,14 @@ class _SimpleMoneyAppState extends State<SimpleMoneyApp>
   );
 }
 
-/// Gives every route and overlay the same width as the web content column.
+/// Keep the compact web layout on phone-sized windows. Wide windows must
+/// expose their real viewport to each adaptive route and overlay, rather
+/// than forcing the entire Navigator into a phone-sized column.
 class _WebAppViewport extends StatelessWidget {
   const _WebAppViewport({required this.child});
 
-  static const double _maxWidth = 520;
+  static const double _compactWidth = 520;
+  static const double _wideBreakpoint = 720;
 
   final Widget child;
 
@@ -481,9 +484,11 @@ class _WebAppViewport extends StatelessWidget {
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final width = constraints.maxWidth < _maxWidth
+        final width =
+            constraints.maxWidth >= _wideBreakpoint ||
+                constraints.maxWidth < _compactWidth
             ? constraints.maxWidth
-            : _maxWidth;
+            : _compactWidth;
         final size = Size(width, constraints.maxHeight);
         return ColoredBox(
           color: Theme.of(context).scaffoldBackgroundColor,

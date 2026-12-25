@@ -4,28 +4,54 @@ import 'package:flutter/material.dart';
 
 import '../../components/common.dart';
 import '../../components/skeleton.dart';
+import '../responsive_home_layout.dart';
 
 /// Home while its numbers load: the same cards, in the same order and at the
 /// same sizes as the real ones (month overview, spending donut, money in vs
 /// out, accounts, recent transactions), so nothing jumps when they land.
 class HomeSkeleton extends StatelessWidget {
-  const HomeSkeleton({super.key});
+  const HomeSkeleton({super.key, this.columns = 1});
+
+  final int columns;
 
   @override
-  Widget build(BuildContext context) => const Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      _OverviewBones(),
-      SizedBox(height: homeCardGap),
-      _DonutBones(),
-      SizedBox(height: homeCardGap),
-      _CashFlowBones(),
-      SizedBox(height: homeCardGap),
-      _AccountsBones(),
-      SizedBox(height: homeCardGap),
-      _RecentBones(),
-    ],
-  );
+  Widget build(BuildContext context) {
+    if (columns > 1) {
+      return HomeResponsiveGrid(
+        columns: columns,
+        children: [
+          for (final (span, child) in const [
+            (2, _OverviewBones()),
+            (1, _DonutBones()),
+            (1, _CashFlowBones()),
+            (1, _AccountsBones()),
+            (1, _RecentBones()),
+          ])
+            HomeGridTile(
+              span: span,
+              child: Padding(
+                padding: const EdgeInsets.only(top: homeCardGap),
+                child: child,
+              ),
+            ),
+        ],
+      );
+    }
+    return const Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _OverviewBones(),
+        SizedBox(height: homeCardGap),
+        _DonutBones(),
+        SizedBox(height: homeCardGap),
+        _CashFlowBones(),
+        SizedBox(height: homeCardGap),
+        _AccountsBones(),
+        SizedBox(height: homeCardGap),
+        _RecentBones(),
+      ],
+    );
+  }
 }
 
 /// A card's title line, as [SectionTitle] sets it.
