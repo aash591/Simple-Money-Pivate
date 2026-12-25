@@ -213,12 +213,12 @@ void main() {
       await waitFor(tester, () => ProController.instance.previewActive);
       expect(sync.signIns, 0);
       expect(sync.activations, 0);
-      expect(find.text('Free backup only'), findsNothing);
+      expect(find.text('Sign in with Google'), findsNothing);
       await tester.tap(find.text('Continue'));
       await waitFor(tester, () => shows('Sync and back up'));
-      expect(find.text('Free backup only'), findsOneWidget);
+      expect(find.text('Sign in with Google'), findsOneWidget);
       expect(find.byKey(const Key('activate-pro-preview')), findsNothing);
-      await tester.tap(find.text('Free backup only'));
+      await tester.tap(find.text('Sign in with Google'));
       await waitFor(tester, () => shows('Not now'));
       await tester.tap(find.text('Not now'));
       await waitFor(tester, () => shows('Track spending automatically'));
@@ -277,7 +277,7 @@ void main() {
     final heroSize = tester.getSize(find.byType(HeroSlot).last);
     await tester.tap(find.text('Get started'));
     await waitFor(tester, () => shows('Try Pro features'));
-    expect(find.text('Free backup only'), findsNothing);
+    expect(find.text('Sign in with Google'), findsNothing);
     expect(find.text('Free forever'), findsNothing);
     expect(find.byKey(const Key('activate-pro-preview')), findsOneWidget);
     expect(
@@ -290,7 +290,7 @@ void main() {
     expect(shows('No subscription starts here'), isTrue);
     await tester.tap(find.text('Continue'));
     await waitFor(tester, () => shows('Sync and back up'));
-    expect(find.text('Free backup only'), findsOneWidget);
+    expect(find.text('Sign in with Google'), findsOneWidget);
     expect(find.byKey(const Key('activate-pro-preview')), findsNothing);
     expect(shows('What Pro adds'), isFalse);
     expect(shows('Free keeps Android devices separate'), isTrue);
@@ -527,6 +527,7 @@ void main() {
     'non-SMS platform welcome shows manual benefits, not SMS claims',
     (tester) async {
       inbox.available = false;
+      SharedPreferences.setMockInitialValues({Onboarding.backupSeenKey: true});
       final sync = _Sync(SyncRepository(db));
       addTearDown(sync.dispose);
       await open(tester, sync: sync);
@@ -539,11 +540,32 @@ void main() {
       await tester.tap(find.text('Get started'));
       await leavePro(tester);
       await waitFor(tester, () => shows('Sync and back up'));
+      expect(find.text('Sign in with Google'), findsOneWidget);
       await tester.tap(find.text('Skip'));
       await waitFor(tester, () => done);
       expect(inbox.requests, 0);
     },
   );
+
+  testWidgets('configured non-SMS platform does not ask a linked user again', (
+    tester,
+  ) async {
+    inbox.available = false;
+    final sync = _PreviewSync(SyncRepository(db));
+    sync.status = const SyncStatus(
+      enabled: true,
+      pending: 0,
+      email: 'already-linked@example.invalid',
+    );
+    addTearDown(sync.dispose);
+    await open(tester, sync: sync);
+    await waitFor(tester, () => shows('Welcome to Simple Money'));
+    await tester.tap(find.text('Get started'));
+    await leavePro(tester);
+    await waitFor(tester, () => done);
+    expect(sync.signIns, 0);
+    expect(find.text('Sign in with Google'), findsNothing);
+  });
 
   testWidgets(
     'appearance choice uses real settings, free preview and skip safely',

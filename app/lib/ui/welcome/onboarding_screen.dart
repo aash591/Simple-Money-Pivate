@@ -139,13 +139,19 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     }
     _freshForPromotion = await ProPromotion.isFreshDatabase(widget.database);
     final sync = widget.sync;
+    // A fresh onboarding should offer backup whenever no account is linked,
+    // even if an earlier setup or restored preference marked this step seen.
+    // On the web keep the optional step visible even when OAuth is unavailable
+    // (missing build configuration or an insecure browser origin).
     var backup = false;
-    try {
-      if (sync != null && sync.supported && !await Onboarding.backupSeen()) {
-        if (sync.status == null) await sync.refresh();
-        backup = sync.status?.email == null;
+    if (sync != null && (sync.supported || kIsWeb)) {
+      try {
+        if (sync.supported && sync.status == null) await sync.refresh();
+      } catch (_) {
+        // A failed lookup must not silently remove the sign-in option.
       }
-    } catch (_) {}
+      backup = sync.status?.email == null;
+    }
     if (_sms.supported) {
       try {
         _smsWasOn =
@@ -441,7 +447,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         _Step.appearance => const OnboardingAppearance(
           includeProIntroduction: false,
         ),
-        _Step.backup => const BackupWelcomeContent(),
+        _Step.backup => BackupWelcomeContent(
+          available: widget.sync?.supported ?? false,
+        ),
         _Step.sms => _SmsContent(
           currency: _currency,
           denied: _smsDenied,
@@ -721,12 +729,20 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                     onPressed: _connect,
                   ),
                 )
-              else
+              else if (sync.supported)
                 GoogleSignInButton(
-                  label: 'Free backup only',
+                  label: 'Sign in with Google',
                   busy: busy,
                   busyLabel: sync.restoring ? 'Restoring your data…' : null,
                   onPressed: _connect,
+                )
+              else
+                SizedBox(
+                  width: double.infinity,
+                  child: PillButton(
+                    label: 'Continue offline',
+                    onPressed: _next,
+                  ),
                 ),
             ],
           ),
