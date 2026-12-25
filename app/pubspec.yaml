@@ -25,6 +25,8 @@ dependencies:
   path_provider: ^2.1.6
   workmanager: ^0.10.10
   file_picker: ^12.3.0
+  image: ^4.13.1
+  web: ^1.1.2
   local_auth: ^3.0.2
   mobile_scanner: ^7.4.1
   qr: ^4.0.0

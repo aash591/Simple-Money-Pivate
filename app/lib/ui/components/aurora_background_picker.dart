@@ -42,10 +42,13 @@ class _AuroraBackgroundPickerState extends State<AuroraBackgroundPicker> {
     try {
       await action();
     } catch (error) {
+      debugPrint('Wallpaper operation failed: ${error.runtimeType}');
       if (mounted) {
         setState(
           () => _error = error is StateError
               ? error.message
+              : error is FormatException
+              ? 'Could not decode this picture. Choose a JPEG, PNG or WebP.'
               : 'Could not change the wallpaper. Try again.',
         );
       }

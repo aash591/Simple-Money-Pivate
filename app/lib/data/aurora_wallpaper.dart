@@ -10,6 +10,9 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
+import 'wallpaper_normalize_stub.dart'
+    if (dart.library.js_interop) 'wallpaper_normalize_web.dart';
+
 /// The picture behind the Aurora style: one image the user chose, copied
 /// into the app's own storage so it stays even if the original moves.
 class AuroraWallpaper {
@@ -68,6 +71,7 @@ class AuroraWallpaper {
             String.fromCharCodes(data.sublist(8, 12)) == 'WEBP')) {
       throw const FormatException('Unsupported image');
     }
+    if (kIsWeb) return normalizeBrowserWallpaper(data, maxWebBytes);
     final buffer = await ui.ImmutableBuffer.fromUint8List(data);
     ui.ImageDescriptor? descriptor;
     try {
