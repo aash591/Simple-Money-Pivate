@@ -751,7 +751,7 @@ void main() {
       expect(find.byType(CircularProgressIndicator), findsNothing);
       await tester.tap(find.byTooltip('More options'));
       await tester.pumpAndSettle();
-      expect(find.text('Change rate'), findsOneWidget);
+      expect(find.text('Change repayment terms'), findsOneWidget);
       await tester.tap(find.text('Edit loan'));
       await tester.pumpAndSettle();
       // Only fields that can really change are shown, with no financial summary.
@@ -925,7 +925,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('More options'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Change rate'));
+    await tester.tap(find.text('Change repayment terms'));
     await capture('rate-sheet');
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();

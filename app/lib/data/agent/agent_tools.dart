@@ -39,6 +39,7 @@ import '../statements/upi_statement.dart';
 import 'agent_accounts.dart';
 import 'agent_category_assignments.dart';
 import 'agent_loans.dart';
+import 'agent_loan_revisions.dart';
 import 'agent_portfolio.dart';
 import 'agent_sms_saver.dart';
 import 'agent_recurring.dart';
@@ -178,7 +179,10 @@ class AgentTools {
       'test_parser_rule, suggest_parser_rule. '
       'Loan statements: suggest_loan with documented amounts, dates, principal outstanding '
       'and payments from the start; never invent interest splits or fees. Confirm '
-      'related_sms with the user before linking. For an EMI funded by someone else, '
+      'related_sms with the user before linking. For changed existing repayment terms, '
+      'use list_loans then suggest_loan_terms_change with the actual effective date; '
+      'do not import the loan again. It changes no ledger entry. '
+      'For an EMI funded by someone else, '
       'Record EMI > Count as my expense off: loan history only, no account or '
       'spending entry. Keep on for personal cost; loan-only imports do not prove who paid. '
       'For debts use suggest_debt_entries; recurring payments use find_recurring_payments '
@@ -902,7 +906,9 @@ class AgentTools {
         for (final s in page.take(limit))
           {
             'id': s.id,
-            'kind': s.kind.storageValue,
+            'kind': s.isLoanRevision
+                ? 'loan_terms_change'
+                : s.kind.storageValue,
             'about': s.summary,
             'changes': s.detail,
             'reason': ?s.reason,
@@ -1316,6 +1322,20 @@ class AgentTools {
               'currency': l.terms.currency,
               'amount': _amount(l.terms.principal, l.terms.digits),
               'left': _amount(l.outstanding, l.terms.digits),
+              'repayment_mode': l.terms.mode.name,
+              if (l.currentRateKnown) 'annual_rate': l.rate,
+              if (l.terms.startDate case final date?)
+                'start_date': _isoDay(date),
+              if (l.terms.snapshotDate case final date?)
+                'snapshot_date': _isoDay(date),
+              if (l.events.lastOrNull case final event?)
+                'last_action_date': _isoDay(event.date),
+              if (l.plannedPaymentCount > 0)
+                'remaining_months': math.max(0, l.plannedPaymentCount - l.paid),
+              'repayment_day': l.repaymentDay,
+              if (l.events.where((e) => e.repaymentRevision).lastOrNull
+                  case final event?)
+                'last_terms_change': _isoDay(event.date),
               if (l.emi > 0) 'emi': _amount(l.emi, l.terms.digits),
               if (!l.closed && l.emi > 0) 'next_due': _isoDay(l.nextDue),
               'paid_from': ?accounts
@@ -1964,6 +1984,38 @@ class AgentTools {
         'unparsed_sms':
             'Not searched: SimpleMoney can’t read SMS on this phone now.',
     };
+  }
+
+  Future<Object?> _suggestLoanTermsChange(Map<String, Object?> args) async {
+    final annual = args['annual_rate'];
+    if (annual != null && annual is! num) {
+      throw const _BadInput('annual_rate must be a number, e.g. 12.5.');
+    }
+    DateTime date(String key) {
+      final raw = _requiredString(args, key);
+      final parsed = _day(args, key);
+      if (_isoDay(parsed) != raw) {
+        throw _BadInput('Give $key as a valid YYYY-MM-DD calendar date.');
+      }
+      return parsed;
+    }
+
+    final plan = await AgentLoanRevisions(database).prepare(
+      loanId:
+          _int(args, 'loan_id') ??
+          (throw const _BadInput('Give loan_id from list_loans.')),
+      effectiveDate: date('effective_date'),
+      annualRate: (annual as num?)?.toDouble(),
+      paymentAmount: _rawString(args, 'payment_amount'),
+      remainingMonths: _int(args, 'remaining_months'),
+      nextPaymentDate: args['next_payment_date'] == null
+          ? null
+          : date('next_payment_date'),
+      reason: _string(args, 'reason'),
+    );
+    await suggestions.add([plan.draft]);
+    onSuggestionsChanged?.call();
+    return {'suggested': 1, ...plan.report};
   }
 
   Future<Object?> _suggestDebtEntries(Map<String, Object?> args) => _suggest(

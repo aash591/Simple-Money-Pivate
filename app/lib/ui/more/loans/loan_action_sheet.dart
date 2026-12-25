@@ -205,7 +205,7 @@ class _LoanActionSheetState extends State<LoanActionSheet> {
         rate: rate,
         emi: emi,
         first: loan.nextDue,
-        day: loan.terms.day,
+        day: loan.repaymentDay,
         paid: loan.paid,
         mode: loan.terms.mode,
         months: loan.remainingMonths,

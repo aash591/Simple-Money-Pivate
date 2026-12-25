@@ -472,6 +472,22 @@ class LoanTerms {
 
 enum LoanEventKind { emi, partPayment, rateChange, closure }
 
+/// A lender-confirmed change to future repayment terms, effective on a
+/// recorded date. The original loan and every payment remain intact.
+class LoanRepaymentRevision {
+  const LoanRepaymentRevision({
+    required this.effectiveDate,
+    this.annualRate,
+    this.paymentMinor,
+    this.remainingMonths,
+    this.nextPaymentDate,
+  });
+  final DateTime effectiveDate;
+  final double? annualRate;
+  final int? paymentMinor, remainingMonths;
+  final DateTime? nextPaymentDate;
+}
+
 class LoanEvent {
   const LoanEvent({
     required this.id,
@@ -482,6 +498,9 @@ class LoanEvent {
     this.fee = 0,
     this.emiAfter,
     this.rateAfter,
+    this.repaymentRevision = false,
+    this.nextDueAfter,
+    this.remainingMonthsAfter,
     this.accountId,
     this.transactionId,
     this.accountName,
@@ -496,6 +515,11 @@ class LoanEvent {
   final DateTime date;
   final int? emiAfter, accountId, transactionId;
   final double? rateAfter;
+  // Keep the existing rateChange storage kind for compatibility. These fields
+  // distinguish a general repayment revision from the legacy rate-only event.
+  final bool repaymentRevision;
+  final DateTime? nextDueAfter;
+  final int? remainingMonthsAfter;
   final String? accountName;
   final int? principalBefore, interestBefore, interestAfter;
 
@@ -515,6 +539,10 @@ class LoanEvent {
     'fee': fee,
     'emiAfter': emiAfter,
     'rateAfter': rateAfter,
+    if (repaymentRevision) 'repaymentRevision': true,
+    if (nextDueAfter != null) 'nextDueAfter': nextDueAfter!.toIso8601String(),
+    if (remainingMonthsAfter != null)
+      'remainingMonthsAfter': remainingMonthsAfter,
     'accountName': accountName,
     'principalBefore': principalBefore,
     'interestBefore': interestBefore,
@@ -537,6 +565,9 @@ class LoanEvent {
     fee: j['fee'],
     emiAfter: j['emiAfter'],
     rateAfter: (j['rateAfter'] as num?)?.toDouble(),
+    repaymentRevision: j['repaymentRevision'] == true,
+    nextDueAfter: DateTime.tryParse(j['nextDueAfter'] as String? ?? ''),
+    remainingMonthsAfter: j['remainingMonthsAfter'] as int?,
     accountName: j['accountName'],
     accountId: accountId,
     transactionId: transactionId,
@@ -592,9 +623,188 @@ class Loan {
       terms.rate;
   int get emi =>
       events.where((e) => e.emiAfter != null).lastOrNull?.emiAfter ?? terms.emi;
-  DateTime get nextDue => terms.mode == LoanRepaymentMode.flexible
-      ? terms.maturityDate ?? terms.firstDue
-      : loanMonth(terms.firstDue, paid - terms.paidBefore, terms.day);
+  int get _dueRevisionIndex =>
+      events.lastIndexWhere((e) => e.nextDueAfter != null);
+  int get repaymentDay => _dueRevisionIndex < 0
+      ? terms.day
+      : events[_dueRevisionIndex].nextDueAfter!.day;
+  int _paymentsAfter(int index) =>
+      events.skip(index + 1).where((e) => e.kind == LoanEventKind.emi).length;
+  DateTime get nextDue {
+    if (terms.mode == LoanRepaymentMode.flexible) {
+      return terms.maturityDate ?? terms.firstDue;
+    }
+    final i = _dueRevisionIndex;
+    return i < 0
+        ? loanMonth(terms.firstDue, paid - terms.paidBefore, terms.day)
+        : loanMonth(events[i].nextDueAfter!, _paymentsAfter(i), repaymentDay);
+  }
+
+  bool get currentRateKnown =>
+      terms.rateKnown || events.any((e) => e.rateAfter != null);
+
+  int get _termRevisionIndex =>
+      events.lastIndexWhere((e) => e.remainingMonthsAfter != null);
+  int get plannedPaymentCount {
+    final i = _termRevisionIndex;
+    if (i < 0) return terms.months;
+    return paid - _paymentsAfter(i) + events[i].remainingMonthsAfter!;
+  }
+
+  bool get canEstimateCurrent =>
+      currentRateKnown &&
+      (rate == 0 ||
+          (terms.interestBasis != LoanInterestBasis.unknown &&
+              terms.compounding != LoanCompounding.unknown));
+
+  /// Builds a prospective, zero-cash event. Shared by the screen, MCP preview
+  /// and repository. Only monthly EMI loans may revise amount, term or due day.
+  /// The effective date is a date that has actually occurred, not a future
+  /// prediction. Forecasts always use the same dated accrual engine.
+  Loan previewRevision(LoanRepaymentRevision revision, {DateTime? asOf}) {
+    DateTime day(DateTime d) => DateTime(d.year, d.month, d.day);
+    final today = day(asOf ?? DateTime.now());
+    final effective = day(revision.effectiveDate);
+    if (closed) throw StateError('This loan is closed.');
+    final first = terms.snapshotDate ?? terms.startDate;
+    if (effective.isAfter(today) ||
+        (first != null && effective.isBefore(day(first))) ||
+        (events.isNotEmpty && effective.isBefore(day(events.last.date)))) {
+      throw ArgumentError(
+        'Use an effective date from the last loan action through today.',
+      );
+    }
+    final annual = revision.annualRate;
+    if (annual != null && (!annual.isFinite || annual < 0 || annual > 100)) {
+      throw ArgumentError('Enter an annual interest rate from 0 to 100%.');
+    }
+    final entered = revision.paymentMinor;
+    final months = revision.remainingMonths;
+    final due = revision.nextPaymentDate == null
+        ? null
+        : day(revision.nextPaymentDate!);
+    if (entered != null && months != null) {
+      throw ArgumentError(
+        'Choose either the revised payment or remaining months, not both.',
+      );
+    }
+    if (!terms.mode.amortises &&
+        (entered != null || months != null || due != null)) {
+      throw ArgumentError(
+        'Only monthly EMI loans support changes to payment amount, tenure or due date.',
+      );
+    }
+    if (entered != null && entered <= 0)
+      throw ArgumentError('Enter a positive monthly payment.');
+    if (months != null && (months < 1 || months > 600)) {
+      throw ArgumentError('Enter 1 to 600 remaining months.');
+    }
+    if (due != null &&
+        (due.isBefore(effective) ||
+            due.isAfter(loanMonth(effective, 12, effective.day)))) {
+      throw ArgumentError(
+        'The revised next payment must be on or after the effective date, within 12 months.',
+      );
+    }
+    final changedRate = annual != null && (!currentRateKnown || annual != rate);
+    if (!changedRate &&
+        (entered == null || entered == emi) &&
+        months == null &&
+        (due == null || due == day(nextDue))) {
+      throw ArgumentError('Change at least one repayment detail.');
+    }
+    final rateAfter = annual ?? (currentRateKnown ? rate : null);
+    final accrued = unpaidInterestAt(effective);
+    Loan candidate(int? newPayment) => Loan(
+      id: id,
+      terms: terms,
+      accountId: accountId,
+      disbursalId: disbursalId,
+      chargesId: chargesId,
+      events: [
+        ...events,
+        LoanEvent(
+          id: -1,
+          kind: LoanEventKind.rateChange,
+          date: effective,
+          repaymentRevision: true,
+          rateAfter: rateAfter,
+          emiAfter: newPayment,
+          nextDueAfter: due,
+          remainingMonthsAfter: months,
+          principalBefore: outstanding,
+          interestBefore: accrued,
+        ),
+      ],
+    );
+    List<LoanInstallment> rows(Loan result, {int maxPayments = 600}) {
+      if (result.terms.tracked) {
+        return result.projectedSchedule(today, maxPayments: maxPayments);
+      }
+      if (!result.canEstimateCurrent) return [];
+      try {
+        final schedule = loanSchedule(
+          principal: result.outstanding,
+          rate: result.rate,
+          emi: result.emi,
+          first: result.nextDue,
+          day: result.repaymentDay,
+          paid: result.paid,
+          mode: terms.mode,
+          months: result.remainingMonths,
+          basis: terms.interestBasis,
+          originalPrincipal: terms.principal,
+        );
+        return schedule.length <= maxPayments ? schedule : [];
+      } on ArgumentError {
+        return [];
+      }
+    }
+
+    if (months != null) {
+      // Find the smallest payment that clears the loan by the requested
+      // horizon, including accrued interest, irregular first period and
+      // minor-unit rounding. Never invent an EMI on unknown interest.
+      final probe = candidate(emi);
+      if (!probe.canEstimateCurrent ||
+          (terms.tracked && probe.unpaidInterestAt(today) == null)) {
+        throw ArgumentError(
+          'An estimate is unavailable. Enter the lender-confirmed monthly payment instead.',
+        );
+      }
+      var high = math.max(1, emi);
+      bool clears(int amount) =>
+          rows(candidate(amount), maxPayments: months).isNotEmpty;
+      for (var i = 0; i < 40 && !clears(high); i++) {
+        high *= 2;
+        if (high > 9007199254740991) {
+          throw ArgumentError('Cannot estimate a payment for this tenure.');
+        }
+      }
+      if (!clears(high))
+        throw ArgumentError('Cannot estimate a payment for this tenure.');
+      var low = 1;
+      while (low < high) {
+        final mid = low + (high - low) ~/ 2;
+        if (clears(mid)) {
+          high = mid;
+        } else {
+          low = mid + 1;
+        }
+      }
+      return candidate(low);
+    }
+    final result = candidate(entered);
+    if (terms.mode.amortises &&
+        result.canEstimateCurrent &&
+        (!terms.tracked || result.unpaidInterestAt(today) != null) &&
+        rows(result).isEmpty) {
+      throw ArgumentError(
+        'The monthly payment must cover interest and repay the loan within 50 years.',
+      );
+    }
+    return result;
+  }
 
   /// How far along the loan is: principal repaid where payments amortise,
   /// otherwise how much of the term has been served — a gold loan repays no
@@ -606,18 +816,18 @@ class Loan {
   /// Payments left, for the modes whose schedule doesn't work itself out.
   int get remainingMonths => terms.mode == LoanRepaymentMode.bullet
       ? terms.months
-      : math.max(1, terms.months - paid);
+      : math.max(1, plannedPaymentCount - paid);
 
   late final List<LoanInstallment> schedule = terms.tracked
       ? projectedSchedule(DateTime.now())
-      : !terms.hasSchedule
+      : !canEstimateCurrent
       ? []
       : loanSchedule(
           principal: outstanding,
           rate: rate,
           emi: emi,
           first: nextDue,
-          day: terms.day,
+          day: repaymentDay,
           paid: paid,
           mode: terms.mode,
           months: remainingMonths,
@@ -628,8 +838,11 @@ class Loan {
   /// Forecast actual allocations from the dated ledger, keeping accrued
   /// interest separate. Overdue payments are estimated as paid today; no
   /// historical principal reduction is invented. Flexible loans have no plan.
-  List<LoanInstallment> projectedSchedule(DateTime asOf) {
-    if (!terms.mode.amortises || !terms.canEstimate || emi <= 0) return [];
+  List<LoanInstallment> projectedSchedule(
+    DateTime asOf, {
+    int maxPayments = 600,
+  }) {
+    if (!terms.mode.amortises || !canEstimateCurrent || emi <= 0) return [];
     final today = DateTime(asOf.year, asOf.month, asOf.day);
     if (unpaidInterestAt(today) == null) return [];
     final simulated = [...events];
@@ -637,7 +850,7 @@ class Loan {
     var balance = outstanding;
     var due = nextDue.isBefore(today) ? today : nextDue;
     var index = 0;
-    for (var i = 0; i < 600; i++) {
+    for (var i = 0; i < maxPayments; i++) {
       final forecast = Loan(
         id: id,
         terms: terms,
@@ -651,7 +864,8 @@ class Loan {
       var principal = math.min(balance, emi - interest);
       // Rounding the EMI leaves a few rupees over, which lenders add to the
       // last instalment rather than billing a month more for them.
-      if (paid + i + 1 == terms.months && (balance - principal) * 100 <= emi) {
+      if (paid + i + 1 == plannedPaymentCount &&
+          (balance - principal) * 100 <= emi) {
         principal = balance;
       }
       balance -= principal;
@@ -671,8 +885,8 @@ class Loan {
       if (balance == 0 && accrued == interest) return rows;
       do {
         index++;
-      } while (!loanMonth(nextDue, index, terms.day).isAfter(due));
-      due = loanMonth(nextDue, index, terms.day);
+      } while (!loanMonth(nextDue, index, repaymentDay).isAfter(due));
+      due = loanMonth(nextDue, index, repaymentDay);
     }
     return []; // No supported payoff horizon; do not claim the loan clears.
   }

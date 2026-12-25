@@ -2,11 +2,15 @@ import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:drift/drift.dart';
+import 'package:flutter/foundation.dart' show compute;
 
 import '../../domain/loan.dart';
 import '../../domain/transaction.dart';
 import '../db/app_database.dart';
 import 'transaction_repository.dart';
+
+LoanEvent _revisionEvent(({Loan loan, LoanRepaymentRevision revision}) input) =>
+    input.loan.previewRevision(input.revision).events.last;
 
 /// The three ledger categories a loan writes into.
 enum _LoanCategory { disbursal, emi, charges }
@@ -367,6 +371,32 @@ class LoanRepository {
     );
   });
 
+  /// A dated repayment revision is an event, never a cash transaction.
+  Future<void> reviseRepayment(
+    Loan loan,
+    LoanRepaymentRevision revision,
+  ) => database.transaction(() async {
+    final current = await _current(loan.id, loan.version);
+    if (jsonEncode(current.terms.toJson()) != jsonEncode(loan.terms.toJson()) ||
+        current.accountId != loan.accountId) {
+      throw StateError('This loan changed. Reopen the action and try again.');
+    }
+    final event = await compute(_revisionEvent, (
+      loan: current,
+      revision: revision,
+    ));
+    await database.customInsert(
+      '''INSERT INTO loan_events
+             (id, loan_id, kind, installment, payload, account_id, transaction_id)
+             VALUES (${newRowId('loan_events')}, ?, ?, NULL, ?, NULL, NULL)''',
+      variables: [
+        Variable(current.id),
+        Variable(event.kind.name),
+        Variable(jsonEncode(event.toJson())),
+      ],
+    );
+  });
+
   Future<void> record(
     Loan loan, {
     required LoanEventKind kind,
@@ -481,7 +511,7 @@ class LoanRepository {
         rate: rateAfter ?? current.rate,
         emi: emiAfter ?? current.emi,
         first: current.nextDue,
-        day: current.terms.day,
+        day: current.repaymentDay,
         mode: current.terms.mode,
         months: current.remainingMonths,
         basis: current.terms.interestBasis,

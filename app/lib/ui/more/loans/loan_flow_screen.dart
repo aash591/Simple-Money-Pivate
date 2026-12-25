@@ -1725,7 +1725,7 @@ class _LoanFlowScreenState extends State<LoanFlowScreen> {
         ),
       ] else if (!loan.closed)
         const LoanNote(
-          'Past terms and payments stay unchanged. Use Change rate for a new interest rate.',
+          'Past terms and payments stay unchanged. Use Change repayment terms for lender-confirmed changes.',
         ),
     ]);
   }

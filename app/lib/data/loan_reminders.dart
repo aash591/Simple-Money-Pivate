@@ -97,7 +97,7 @@ class LoanReminders {
     final dates = <LoanInstallment>[];
     if (loan.terms.mode.amortises) {
       for (var i = 0; i < 600 && dates.length < 12; i++) {
-        final due = loanMonth(loan.nextDue, i, loan.terms.day);
+        final due = loanMonth(loan.nextDue, i, loan.repaymentDay);
         if (!due.isBefore(today)) {
           dates.add(
             LoanInstallment(

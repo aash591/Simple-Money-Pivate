@@ -27,6 +27,7 @@ import '../user_sms_rules.dart';
 import 'agent_accounts.dart';
 import 'agent_category_assignments.dart';
 import 'agent_loans.dart';
+import 'agent_loan_revisions.dart';
 import 'agent_portfolio.dart';
 import 'agent_sms_saver.dart';
 import 'statement_samples.dart';
@@ -111,6 +112,9 @@ class AgentSuggestion {
   /// ledger.
   bool get isCategoryAssignment =>
       kind == AgentSuggestionKind.newCategory && payload['assignments'] is List;
+
+  bool get isLoanRevision =>
+      kind == AgentSuggestionKind.newLoan && payload['loanRevision'] == true;
 
   bool get canUndo =>
       status == AgentSuggestionStatus.applied &&
@@ -1560,7 +1564,12 @@ class AgentSuggestionRepository {
               ],
             );
           case AgentSuggestionKind.newLoan:
-            await _keepForUndo(id, await _loans.applyLoan(suggestion.payload));
+            await _keepForUndo(
+              id,
+              suggestion.isLoanRevision
+                  ? await AgentLoanRevisions(database).apply(suggestion.payload)
+                  : await _loans.applyLoan(suggestion.payload),
+            );
           case AgentSuggestionKind.debtEntry:
             await _keepForUndo(
               id,
@@ -1634,6 +1643,7 @@ class AgentSuggestionRepository {
     final payload = Map<String, Object?>.from(
       jsonDecode(row.read<String>('payload')) as Map,
     );
+    if (payload['loanRevision'] == true) return;
     for (final payment in payload['payments'] as List) {
       final p = payment as Map;
       if (p['transactionId'] == null) p['offLedger'] = !on;
@@ -1829,7 +1839,11 @@ class AgentSuggestionRepository {
           await AgentAccounts(database)
               .undo(before['action'] as String, before);
         } else if (row.read<String>('kind') == 'new_loan') {
-          await _loans.undoLoan(before);
+          if (before['loanRevision'] == true) {
+            await AgentLoanRevisions(database).undo(before);
+          } else {
+            await _loans.undoLoan(before);
+          }
         } else if (row.read<String>('kind') == 'debt_entry') {
           await _loans.undoDebtEntry(before);
         } else if (row.read<String>('kind') == 'recurring_payment') {

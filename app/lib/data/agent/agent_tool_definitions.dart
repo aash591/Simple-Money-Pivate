@@ -801,7 +801,9 @@ extension _AgentToolDefinitions on AgentTools {
       title: 'List loans',
       description:
           'The loans the user tracks: what is left, the instalment, the next '
-          'due date and the account that pays. Check here before suggesting '
+          'due date and the account that pays, current annual rate and remaining '
+          'contract months where known. Check here before suggesting '
+          'dated term revisions with suggest_loan_terms_change or '
           'a loan. Loan-only payments have no personal account or spending entry. '
           'To record an EMI funded by someone else, turn off Count as my expense '
           'in Record EMI. Keep it on when paying from your own funds. Loan-only '
@@ -1357,6 +1359,51 @@ extension _AgentToolDefinitions on AgentTools {
         required: ['lender', 'amount', 'start_date'],
       ),
       handler: _suggestLoan,
+    ),
+    AgentTool(
+      name: 'suggest_loan_terms_change',
+      title: 'Suggest revised loan repayment terms',
+      description:
+          'Records lender-confirmed repayment terms on an existing loan from '
+          'the actual effective date, for approval. Use list_loans first. '
+          'No cash, account balance or past payments change. The app previews '
+          'the revised forecast; choose either payment_amount or remaining_months '
+          '(which estimates the payment), not both. Amount, term and next due '
+          'changes are for monthly EMI loans only. An annual interest rate may '
+          'also be revised. Omit unchanged fields. Never guess lender terms.',
+      readOnly: false,
+      inputSchema: AgentTools._schema(
+        {
+          'loan_id': {'type': 'integer', 'description': 'ID from list_loans'},
+          'effective_date': {
+            ...AgentTools._date,
+            'description': 'Actual date the terms changed, last loan action through today.',
+          },
+          'annual_rate': {
+            'type': 'number',
+            'minimum': 0,
+            'maximum': 100,
+            'description': 'New percent a year, e.g. 12.5; omit if unchanged.',
+          },
+          'payment_amount': {
+            'type': 'string',
+            'description': 'New monthly payment in loan currency as an exact decimal string. Do not combine with remaining_months.',
+          },
+          'remaining_months': {
+            'type': 'integer',
+            'minimum': 1,
+            'maximum': 600,
+            'description': 'New remaining term; the app estimates monthly payment. Do not combine with payment_amount.',
+          },
+          'next_payment_date': {
+            ...AgentTools._date,
+            'description': 'New next due date; effective date or later, within twelve months.',
+          },
+          'reason': {'type': 'string'},
+        },
+        required: ['loan_id', 'effective_date'],
+      ),
+      handler: _suggestLoanTermsChange,
     ),
     AgentTool(
       name: 'suggest_debt_entries',

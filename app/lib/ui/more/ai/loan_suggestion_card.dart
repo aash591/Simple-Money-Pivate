@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../components/money_amount_text.dart';
 
+import '../../../data/agent/agent_suggestion_repository.dart';
 import '../../../domain/account.dart';
 import '../../../domain/loan.dart';
 import '../../components/app_icon.dart';
@@ -12,6 +13,7 @@ import '../../theme/sheet_colors.dart';
 import '../../transactions/transaction_widgets.dart';
 import '../loans/loan_widgets.dart';
 import '../../components/settled_progress.dart';
+import 'suggestion_review_widgets.dart';
 
 /// A suggested loan as it would stand once approved: what it is, how far
 /// along, which account pays, and each payment beside the transaction it
@@ -659,4 +661,149 @@ class _ReviewHeading extends StatelessWidget {
     style: Theme.of(context).textTheme.titleSmall
         ?.copyWith(fontWeight: FontWeight.w600),
   );
+}
+
+/// A dated revision compares saved and suggested terms without depicting a
+/// payment or account change. Historical approval retains the exact snapshot.
+class LoanRevisionSuggestionPreview extends StatelessWidget {
+  const LoanRevisionSuggestionPreview({super.key, required this.suggestion});
+  final AgentSuggestion suggestion;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = suggestion.payload;
+    final original = Map<String, Object?>.from(p['original'] as Map);
+    final revised = Map<String, Object?>.from(p['revised'] as Map);
+    final request = Map<String, Object?>.from(p['revision'] as Map);
+    final currency = p['currency'] as String;
+    final digits = p['digits'] as int;
+    final theme = Theme.of(context);
+    final muted = theme.textTheme.bodySmall?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+    String display(String field, Object? value) {
+      if (value == null) return 'Not available';
+      switch (field) {
+        case 'annual_rate':
+          final number = (value as num).toDouble();
+          return '${number % 1 == 0 ? number.toInt() : number}%';
+        case 'payment_amount':
+        case 'estimated_remaining_interest':
+          final minor = parseAccountAmount(value as String, digits);
+          return minor == null
+              ? 'Not available'
+              : formatAccountMoney(minor, digits: digits, currency: currency);
+        case 'next_payment_date':
+        case 'estimated_payoff_date':
+          return loanDate(DateTime.parse(value as String));
+        default:
+          return '$value';
+      }
+    }
+
+    const fields = {
+      'annual_rate': 'Annual interest',
+      'payment_amount': 'Monthly payment',
+      'remaining_months': 'Contract months left',
+      'next_payment_date': 'Next payment',
+      'estimated_payments': 'Estimated payments left',
+      'estimated_payoff_date': 'Estimated payoff',
+      'estimated_remaining_interest': 'Estimated remaining interest',
+    };
+    const moneyFields = {'payment_amount', 'estimated_remaining_interest'};
+    final changed = fields.keys
+        .where((field) => original[field] != revised[field])
+        .toList();
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const SuggestionReviewHeading('Revise repayment terms'),
+          const SizedBox(height: 10),
+          SuggestionReviewIdentity(
+            icon: AppIcon(p['icon'] as String?, size: 40),
+            title: p['title'] as String,
+            subtitle:
+                'Effective ${loanDate(DateTime.parse(request['effectiveDate'] as String))}',
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(child: Text('Before', style: muted)),
+              const SizedBox(width: 24),
+              Expanded(
+                child: Text(
+                  'Revised',
+                  style: muted?.copyWith(color: theme.colorScheme.primary),
+                  textAlign: TextAlign.end,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          for (final field in changed) ...[
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(fields[field]!, style: muted),
+                  const SizedBox(height: 3),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: MoneyAmountText(
+                          display(field, original[field]),
+                          style: theme.textTheme.bodyMedium,
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      Icon(
+                        Icons.arrow_forward_rounded,
+                        size: 16,
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                      const SizedBox(width: 4),
+                      Expanded(
+                        child: MoneyAmountText(
+                          display(field, revised[field]),
+                          textAlign: TextAlign.end,
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            fontWeight: FontWeight.w700,
+                            color: theme.colorScheme.primary,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            const Divider(height: 1),
+          ],
+          if (changed.isEmpty)
+            const Text(
+              'The lender terms are recorded from this date. The forecast is unchanged.',
+            ),
+          for (final field in [
+            'payment_amount',
+            'next_payment_date',
+            'estimated_payoff_date',
+          ])
+            if (!changed.contains(field) && revised[field] != null)
+              SuggestionReviewFact(
+                fields[field]!,
+                display(field, revised[field]),
+                money: moneyFields.contains(field),
+              ),
+          const SizedBox(height: 10),
+          const SuggestionReviewNotice(
+            'Terms only. Account balances, transactions and recorded payments stay unchanged.',
+          ),
+        ],
+      ),
+    );
+  }
 }

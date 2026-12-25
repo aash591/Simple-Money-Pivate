@@ -576,6 +576,7 @@ class _AiSuggestionsScreenState extends State<AiSuggestionsScreen>
     }.contains(s.kind)) {
       return StructuredSuggestionPreview(suggestion: s);
     }
+    if (s.isLoanRevision) return LoanRevisionSuggestionPreview(suggestion: s);
     if (s.kind == AgentSuggestionKind.newLoan) {
       final pending = s.status == AgentSuggestionStatus.pending;
       return LoanSuggestionPreview(

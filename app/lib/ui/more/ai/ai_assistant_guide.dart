@@ -145,6 +145,11 @@ const aiAssistantGuide = InfoGuide(
             'far.',
       ),
       GuideTip.prompt(
+        'Change loan repayment terms',
+        'My lender revised my existing loan. Suggest the new confirmed terms '
+            'from their effective date, without changing earlier payments: ',
+      ),
+      GuideTip.prompt(
         'Set up my portfolio',
         'Here’s my broker statement. Add the broker, then each stock, fund '
             'or coin I hold with what I paid, so my portfolio matches it.',

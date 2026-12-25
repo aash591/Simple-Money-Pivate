@@ -21,6 +21,7 @@ import '../../components/detail_page.dart';
 import '../../components/feature_page.dart';
 import '../debts/debt_widgets.dart';
 import 'loan_action_sheet.dart';
+import 'loan_repayment_revision_sheet.dart';
 import 'loan_flow_screen.dart';
 import 'loan_payoff_chart.dart';
 import 'loan_payment_details.dart';
@@ -73,6 +74,8 @@ class _LoanDetailScreenState extends State<LoanDetailScreen>
         if (mounted) showAppToast(context, 'Latest action undone');
       } else if (action == 'edit') {
         await showEditLoanFlow(context, widget.store, loan);
+      } else if (action == 'rateChange') {
+        await showLoanRepaymentRevision(context, widget.store, loan);
       } else {
         await showLoanAction(
           context,
@@ -262,7 +265,7 @@ class _LoanDetailScreenState extends State<LoanDetailScreen>
                     if (!loan.closed) ...[
                       const MorePopupItem(
                         value: 'rateChange',
-                        label: 'Change rate',
+                        label: 'Change repayment terms',
                         icon: Icons.percent_rounded,
                       ),
                       const MorePopupItem(
@@ -451,13 +454,15 @@ class _LoanDetailScreenState extends State<LoanDetailScreen>
           loanDate(start),
         ),
         DetailFact(
-          'Annual interest rate',
-          !t.rateKnown
+          loan.events.any((e) => e.rateAfter != null)
+              ? 'Current annual rate'
+              : 'Annual interest rate',
+          !loan.currentRateKnown
               ? 'Unknown'
               : loan.rate == 0
               ? 'None'
               : '$rate%',
-          quiet: !t.rateKnown,
+          quiet: !loan.currentRateKnown,
         ),
         if (months > 0)
           DetailFact(
@@ -576,7 +581,10 @@ class _LoanDetailScreenState extends State<LoanDetailScreen>
         tiles.add(
           _LoanEntryRow(
             icon: switch (event.kind) {
-              LoanEventKind.rateChange => Icons.percent_rounded,
+              LoanEventKind.rateChange =>
+                event.repaymentRevision
+                    ? Icons.tune_rounded
+                    : Icons.percent_rounded,
               _ => null,
             },
             number: serial[event.id],
@@ -584,7 +592,10 @@ class _LoanDetailScreenState extends State<LoanDetailScreen>
             title: switch (event.kind) {
               LoanEventKind.emi => '${loan.terms.mode.paymentNoun} paid',
               LoanEventKind.partPayment => 'Part-payment',
-              LoanEventKind.rateChange => 'Interest rate changed',
+              LoanEventKind.rateChange =>
+                event.repaymentRevision
+                    ? 'Repayment terms changed'
+                    : 'Interest rate changed',
               LoanEventKind.closure => 'Loan closed',
             },
             subtitle: [
@@ -593,10 +604,20 @@ class _LoanDetailScreenState extends State<LoanDetailScreen>
               if (event.offLedger) 'Loan only',
             ].join(' · '),
             amount: rateChange
-                ? '${event.rateAfter}% p.a.'
+                ? event.repaymentRevision && event.emiAfter != null
+                      ? money(event.emiAfter!)
+                      : event.rateAfter != null
+                      ? '${event.rateAfter}% p.a.'
+                      : event.nextDueAfter != null
+                      ? loanDate(event.nextDueAfter!)
+                      : 'Updated'
                 : money(event.amount),
             caption: rateChange
-                ? loan.terms.mode.amortises && event.emiAfter != null
+                ? event.repaymentRevision
+                      ? event.nextDueAfter != null
+                            ? 'Next due ${loanDate(event.nextDueAfter!)}'
+                            : 'No payment'
+                      : loan.terms.mode.amortises && event.emiAfter != null
                       ? 'EMI ${money(event.emiAfter!)}'
                       : null
                 : event.interest > 0
@@ -653,7 +674,7 @@ class _LoanDetailScreenState extends State<LoanDetailScreen>
     context,
     builder: (context) => SheetPage(
       header: SheetHeader(
-        'Rate change',
+        event.repaymentRevision ? 'Repayment terms changed' : 'Rate change',
         trailing: CloseButton(onPressed: () => Navigator.pop(context)),
       ),
       body: Column(
@@ -662,7 +683,18 @@ class _LoanDetailScreenState extends State<LoanDetailScreen>
           LoanSection(
             children: [
               LoanValue('Effective date', loanDate(event.date)),
-              LoanValue('Interest rate', '${event.rateAfter}% p.a.'),
+              if (event.rateAfter != null)
+                LoanValue('Interest rate', '${event.rateAfter}% p.a.'),
+              if (event.nextDueAfter != null)
+                LoanValue(
+                  'Revised next payment date',
+                  loanDate(event.nextDueAfter!),
+                ),
+              if (event.remainingMonthsAfter != null)
+                LoanValue(
+                  'Revised remaining months',
+                  '${event.remainingMonthsAfter}',
+                ),
               if (loan.terms.mode.amortises && event.emiAfter != null)
                 LoanValue(
                   'Revised EMI',

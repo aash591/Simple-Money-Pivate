@@ -171,9 +171,11 @@ class LoanFormActions extends StatelessWidget {
     required this.onSave,
     required this.onBack,
     this.error,
+    this.secondaryLabel = 'Cancel',
+    this.busyLabel = 'Saving...',
   });
   final bool saving;
-  final String label;
+  final String label, secondaryLabel, busyLabel;
   final VoidCallback? onSave;
   final VoidCallback onBack;
   final String? error;
@@ -187,9 +189,9 @@ class LoanFormActions extends StatelessWidget {
           child: LoanNote(error!, error: true),
         ),
       ActionButtonBar(
-        secondaryLabel: 'Cancel',
+        secondaryLabel: secondaryLabel,
         onSecondary: saving ? null : onBack,
-        primaryLabel: saving ? 'Saving...' : label,
+        primaryLabel: saving ? busyLabel : label,
         onPrimary: saving ? null : onSave,
       ),
     ],
