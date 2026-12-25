@@ -11,38 +11,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../data/monetization_config.dart';
 import '../domain/holding.dart';
 
-enum ProPlanKind { yearly, monthly, lifetime }
-
-/// One way to buy Pro, priced by Google Play.
-class ProPlan {
-  const ProPlan(this.kind, this.product, {this.trial});
-  final ProPlanKind kind;
-
-  /// The base plan (or the one-time product), whose price is shown.
-  final GooglePlayProductDetails product;
-
-  /// A free-trial offer on the base plan, when Play says this user may use it.
-  final GooglePlayProductDetails? trial;
-
-  String get price => product.price;
-  double get rawPrice => product.rawPrice;
-
-  /// "7-day free trial", from the offer's ISO 8601 period such as P7D.
-  String? get trialLabel {
-    final offer = trial
-        ?.productDetails
-        .subscriptionOfferDetails?[trial!.subscriptionIndex!];
-    final period = offer?.pricingPhases.first.billingPeriod;
-    final match = RegExp(r'^P(\d+)([DWM])$').firstMatch(period ?? '');
-    if (match == null) return null;
-    final unit = switch (match[2]) {
-      'D' => 'day',
-      'W' => 'week',
-      _ => 'month',
-    };
-    return '${match[1]}-$unit free trial';
-  }
-}
+import 'pro_offer.dart';
+export 'pro_offer.dart';
 
 /// Whether this install owns Pro, and the plans to buy it with.
 ///
@@ -155,13 +125,21 @@ class ProController extends ChangeNotifier {
 
   /// Re-reads what Play says this account owns. An expired or refunded
   /// subscription drops out here.
-  Future<void> refresh() async {
-    if (!storeAvailable) return;
+  Future<bool> refresh() async {
+    final wasAvailable = storeAvailable;
+    if (!await _checkStore()) return false;
     try {
       final response = await _iap
           .getPlatformAddition<InAppPurchaseAndroidPlatformAddition>()
           .queryPastPurchases();
-      if (response.error != null) return;
+      if (response.error != null) return false;
+      pending = response.pastPurchases.any(
+        (purchase) =>
+            (purchase.productID == MonetizationConfig.subscriptionId ||
+                purchase.productID == MonetizationConfig.lifetimeId) &&
+            purchase.billingClientPurchase.purchaseState ==
+                PurchaseStateWrapper.pending,
+      );
       final owned = [
         for (final purchase in response.pastPurchases)
           if (purchase.billingClientPurchase.purchaseState ==
@@ -182,24 +160,46 @@ class ProController extends ChangeNotifier {
           (p) => p.productID == MonetizationConfig.subscriptionId,
         ),
       );
+      notifyListeners();
+      if (!wasAvailable) unawaited(loadPlans());
+      return true;
     } catch (_) {
       // Offline or Play unavailable: keep the cached answer.
+      return false;
     }
   }
 
+  Future<bool> _checkStore() async {
+    try {
+      storeAvailable = await _iap.isAvailable();
+    } catch (_) {
+      storeAvailable = false;
+    }
+    if (!storeAvailable) plans = const [];
+    notifyListeners();
+    return storeAvailable;
+  }
+
+  Future<List<ProPlan>> _queryPlans() async {
+    final response = await _iap.queryProductDetails({
+      MonetizationConfig.subscriptionId,
+      MonetizationConfig.lifetimeId,
+    });
+    if (response.error != null && response.productDetails.isEmpty)
+      throw StateError('Google Play offers unavailable');
+    return ProPlan.fromStore(
+      response.productDetails.whereType<GooglePlayProductDetails>().toList(),
+    );
+  }
+
   Future<void> loadPlans() async {
-    if (!storeAvailable || loadingPlans) return;
+    if (loadingPlans || purchasing) return;
     loadingPlans = true;
+    plans = const [];
+    error = null;
     notifyListeners();
     try {
-      final response = await _iap.queryProductDetails({
-        MonetizationConfig.subscriptionId,
-        MonetizationConfig.lifetimeId,
-      });
-      final products = response.productDetails
-          .whereType<GooglePlayProductDetails>()
-          .toList();
-      plans = [for (final kind in ProPlanKind.values) ?_plan(kind, products)];
+      if (await _checkStore()) plans = await _queryPlans();
     } catch (_) {
       plans = const [];
     } finally {
@@ -208,43 +208,24 @@ class ProController extends ChangeNotifier {
     }
   }
 
-  static ProPlan? _plan(
-    ProPlanKind kind,
-    List<GooglePlayProductDetails> products,
-  ) {
-    if (kind == ProPlanKind.lifetime) {
-      final product = products
-          .where((p) => p.id == MonetizationConfig.lifetimeId)
-          .firstOrNull;
-      return product == null ? null : ProPlan(kind, product);
-    }
-    final basePlan = kind == ProPlanKind.monthly
-        ? MonetizationConfig.monthlyPlan
-        : MonetizationConfig.yearlyPlan;
-    GooglePlayProductDetails? base, trial;
-    for (final product in products) {
-      final index = product.subscriptionIndex;
-      if (product.id != MonetizationConfig.subscriptionId || index == null) {
-        continue;
-      }
-      final offer = product.productDetails.subscriptionOfferDetails![index];
-      if (offer.basePlanId != basePlan) continue;
-      if (offer.offerId == null) {
-        base = product;
-      } else if (offer.pricingPhases.first.priceAmountMicros == 0) {
-        trial = product;
-      }
-    }
-    return base == null ? null : ProPlan(kind, base, trial: trial);
-  }
-
   Future<void> buy(ProPlan plan) async {
-    if (purchasing) return;
-    final details = plan.trial ?? plan.product;
+    if (purchasing || pending || isPro || !plan.valid) return;
     purchasing = true;
     error = null;
     notifyListeners();
     try {
+      // Never turn a missing free trial into a paid base-plan purchase
+      // without the person reviewing the new terms and tapping again.
+      if (!await _checkStore()) throw StateError('Store unavailable');
+      plans = await _queryPlans();
+      final fresh = plans.where((p) => p.kind == plan.kind).firstOrNull;
+      if (fresh == null || !plan.samePurchaseTerms(fresh)) {
+        purchasing = false;
+        error = 'The offer has changed. Review the current terms before continuing.';
+        notifyListeners();
+        return;
+      }
+      final details = fresh.purchaseProduct;
       final started = await _iap.buyNonConsumable(
         purchaseParam: GooglePlayPurchaseParam(
           productDetails: details,
@@ -256,14 +237,13 @@ class ProController extends ChangeNotifier {
       purchasing = false;
       error = 'Could not start the purchase. Please try again.';
       notifyListeners();
-      // Most often the account already owns it.
       unawaited(refresh());
     }
   }
 
   /// For "Restore purchases": true when this account owns Pro.
   Future<bool> restore() async {
-    await refresh();
+    if (!await refresh()) throw StateError('Google Play unavailable');
     return isPro;
   }
 

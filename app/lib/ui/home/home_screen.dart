@@ -11,6 +11,12 @@ import '../../data/repositories/sms_import_repository.dart';
 import '../../state/sms_import_store.dart';
 import '../sms/sms_review_flow.dart';
 import 'home_dashboard.dart';
+import '../../state/pro_controller.dart';
+import '../../state/pro_promotion.dart';
+import '../../state/security_controller.dart';
+import '../components/feature_page.dart';
+import '../more/pro/pro_screen.dart';
+import '../more/pro/pro_promotion_card.dart';
 import 'responsive_home_layout.dart';
 import '../../data/repositories/upi_repository.dart';
 import '../../state/upi_settings.dart';
@@ -57,7 +63,9 @@ class HomeScreen extends StatefulWidget {
     this.recurringPaymentStore,
     this.syncController,
     this.community,
+    this.allowProPromotion = false,
   });
+  final bool allowProPromotion;
   final ValueListenable<ThemeMode> themeMode;
   final ValueChanged<ThemeMode> onChangeThemeMode;
   final AccountStore accountStore;
@@ -157,6 +165,127 @@ class _HomeScreenState extends State<HomeScreen>
     });
     unawaited(_syncCommunity());
     unawaited(_watchNetwork());
+    _schedulePromo();
+  }
+
+  Timer? _promoTimer;
+  int _promoGeneration = 0;
+  ProPlan? _promoPlan;
+  ProPromotionVisit? _promoVisit;
+  final _promoKey = GlobalKey();
+
+  void _cancelPromoAttempt() {
+    if (_promoPlan != null) return;
+    _promoGeneration++;
+    _promoTimer?.cancel();
+  }
+
+  void _leavePromoVisit() {
+    _promoGeneration++;
+    _promoTimer?.cancel();
+    if (_promoPlan != null && mounted) {
+      setState(() => _promoPlan = null);
+    }
+    _promoVisit = null;
+  }
+
+  bool get _promoIdle {
+    if (!mounted ||
+        selectedTab != 0 ||
+        ModalRoute.of(context)?.isCurrent != true ||
+        WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed ||
+        AdaptiveSheetRoute.open.value != 0 ||
+        SecurityScope.maybeOf(context)?.covered == true ||
+        _smsOpen ||
+        _upiOpen ||
+        _checkingUpi ||
+        !_sms.loaded ||
+        _sms.scanning ||
+        _sms.importing ||
+        _sms.busy ||
+        widget.accountStore.loading ||
+        widget.accountStore.saving ||
+        widget.transactionStore.loading ||
+        widget.transactionStore.saving ||
+        _dragTarget != null ||
+        _historySlide.isAnimating ||
+        _slidePending) {
+      return false;
+    }
+    final sync = widget.syncController;
+    return sync == null ||
+        !(sync.connecting ||
+            sync.restoring ||
+            sync.uploading ||
+            sync.manualSyncing ||
+            sync.managingData ||
+            sync.changingEncryption ||
+            sync.uploadsHeld);
+  }
+
+  void _schedulePromo() {
+    if (!widget.allowProPromotion || _promoPlan != null || selectedTab != 0)
+      return;
+    _promoTimer?.cancel();
+    final generation = ++_promoGeneration;
+    _promoTimer = Timer(
+      const Duration(seconds: 3),
+      () => _checkPromo(generation),
+    );
+  }
+
+  Future<void> _checkPromo(int generation) async {
+    if (!_promoIdle || generation != _promoGeneration) return;
+    final pro = ProController.instance;
+    bool safe() =>
+        _promoIdle &&
+        generation == _promoGeneration &&
+        !pro.isPro &&
+        !pro.subscribed &&
+        !pro.ownsLifetime &&
+        !pro.pending &&
+        !pro.purchasing &&
+        !pro.loadingPlans;
+    if (!safe() || !(pro.aiRequiresPro || ProController.enforceLimits)) return;
+    final visit = await ProPromotion.qualify(
+      widget.transactionStore.repository.database,
+    );
+    if (visit == null || !safe()) return;
+    if (!await pro.refresh() || !safe()) return;
+    await pro.loadPlans();
+    if (!safe()) return;
+    final plan = pro.plans
+        .where((p) => p.kind == ProPlanKind.yearly && p.trialInfo != null)
+        .firstOrNull;
+    if (plan == null || !pro.storeAvailable) return;
+    _promoVisit = visit;
+    setState(() => _promoPlan = plan);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _promoGeneration != generation) return;
+      final box = _promoKey.currentContext?.findRenderObject();
+      final top = box is RenderBox && box.attached && box.hasSize
+          ? box.localToGlobal(Offset.zero)
+          : null;
+      // Too far down a scrolled page is not a viewed impression.
+      if (!safe() ||
+          top == null ||
+          box is! RenderBox ||
+          box.size.isEmpty ||
+          top.dy < 0 ||
+          top.dy + box.size.height > MediaQuery.sizeOf(context).height - 100) {
+        _leavePromoVisit();
+        return;
+      }
+      unawaited(visit.shown());
+    });
+  }
+
+  void _dismissPromo(bool openOffer) {
+    unawaited(_promoVisit?.dismissed());
+    _leavePromoVisit();
+    if (openOffer && mounted) {
+      Navigator.of(context).push(FeatureRoute<void>(const ProScreen()));
+    }
   }
 
   StreamSubscription<List<ConnectivityResult>>? _network;
@@ -186,6 +315,9 @@ class _HomeScreenState extends State<HomeScreen>
       _reviewUpi();
       _sms.scan(automatic: true);
       unawaited(_syncCommunity());
+      _schedulePromo();
+    } else {
+      _leavePromoVisit();
     }
   }
 
@@ -286,6 +418,7 @@ class _HomeScreenState extends State<HomeScreen>
     HomeScreen.openRequests.removeListener(_showHome);
     SpendWidgets.channel.setMethodCallHandler(null);
     AppUpdate.instance.removeListener(_onUpdateChanged);
+    _promoTimer?.cancel();
     _network?.cancel();
     _historySlide.dispose();
     _tabMotion.dispose();
@@ -342,11 +475,13 @@ class _HomeScreenState extends State<HomeScreen>
         ? _slidingFromTab!
         : selectedTab;
     final firstVisit = !_visitedTabs.contains(index);
+    _leavePromoVisit();
     setState(() {
       _slidingFromTab = from;
       _slideDirection = index > from ? 1 : -1;
       selectedTab = index;
     });
+    if (index == 0) _schedulePromo();
     if (MediaQuery.disableAnimationsOf(context)) {
       _historySlide.value = 1;
     } else if (firstVisit) {
@@ -425,6 +560,10 @@ class _HomeScreenState extends State<HomeScreen>
       _dragTarget = null;
       _slidingFromTab = null;
     });
+    if (commit) {
+      _leavePromoVisit();
+      if (selectedTab == 0) _schedulePromo();
+    }
   }
 
   Widget _tabBody(List<Widget> pages) => AnimatedBuilder(
@@ -569,7 +708,11 @@ class _HomeScreenState extends State<HomeScreen>
         }
         if (selectedTab != 0) _backToHome();
       },
-      child: _scaffold(),
+      child: Listener(
+        onPointerDown: (_) => _cancelPromoAttempt(),
+        onPointerSignal: (_) => _cancelPromoAttempt(),
+        child: _scaffold(),
+      ),
     );
   }
 
@@ -588,6 +731,14 @@ class _HomeScreenState extends State<HomeScreen>
           child: PageMotionContent(
             child: _tabBody([
               HomeDashboard(
+                proPromotion: _promoPlan == null
+                    ? null
+                    : ProPromotionCard(
+                        key: _promoKey,
+                        plan: _promoPlan!,
+                        onDismiss: () => _dismissPromo(false),
+                        onOffer: () => _dismissPromo(true),
+                      ),
                 smsStore: _sms,
                 onReviewSms: _openSms,
                 loanStore: widget.loanStore,

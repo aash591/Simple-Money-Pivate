@@ -1,6 +1,9 @@
 import 'data/community/community_fixes.dart';
 
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show kIsWeb, kReleaseMode;
+
+import 'data/platform_info.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
@@ -309,6 +312,7 @@ class _SimpleMoneyAppState extends State<SimpleMoneyApp>
       themeMode: _themeMode,
       onChangeThemeMode: _changeThemeMode,
       community: _community,
+      allowProPromotion: _monetized && kReleaseMode && isAndroidPlatform,
     ),
   );
 

@@ -1,5 +1,7 @@
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'pro_promotion.dart';
+
 /// The first-open setup. It is the app's first screen until finished, so
 /// nothing slides in over Home after it has drawn.
 abstract final class Onboarding {
@@ -15,8 +17,16 @@ abstract final class Onboarding {
   static Future<bool> backupSeen() async =>
       (await SharedPreferences.getInstance()).getBool(backupSeenKey) ?? false;
 
-  static Future<void> finish({required bool sawBackup}) async {
+  static Future<void> finish({
+    required bool sawBackup,
+    bool freshForPromotion = false,
+  }) async {
     final prefs = await SharedPreferences.getInstance();
+    if (freshForPromotion &&
+        !(prefs.getBool(doneKey) ?? false) &&
+        !(prefs.getBool(backupSeenKey) ?? false)) {
+      await ProPromotion.recordOnboardingCompleted(prefs);
+    }
     if (sawBackup) await prefs.setBool(backupSeenKey, true);
     await prefs.setBool(doneKey, true);
   }

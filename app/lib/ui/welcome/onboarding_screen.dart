@@ -16,6 +16,7 @@ import '../../domain/currency.dart';
 import '../../state/account_store.dart';
 import '../../state/main_currency_controller.dart';
 import '../../state/onboarding.dart';
+import '../../state/pro_promotion.dart';
 import '../../state/sms_import_store.dart';
 import '../../state/sync_controller.dart';
 import '../../state/transaction_store.dart';
@@ -79,6 +80,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
   /// SMS import was on before: nothing to ask or scan.
   bool _smsWasOn = false;
+  bool _freshForPromotion = false;
   bool _asking = false, _saving = false, _done = false;
 
   /// The scan result has been seen and the person went on to the balances.
@@ -129,6 +131,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       setState(() => _steps = [_Step.sms]);
       return;
     }
+    _freshForPromotion = await ProPromotion.isFreshDatabase(widget.database);
     final sync = widget.sync;
     var backup = false;
     try {
@@ -234,6 +237,10 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     if (!await connectDrive(context, sync) || !mounted) {
       return;
     }
+    if (_freshForPromotion) {
+      _freshForPromotion = await ProPromotion.isFreshDatabase(widget.database);
+    }
+    if (!mounted) return;
     // Backups can be locked with a PIN from the start; skipping is fine.
     if (sync.status?.encryption == null) {
       await showBackupPinFlow(
@@ -332,7 +339,10 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     final steps = _steps ?? const <_Step>[];
     if (!widget.smsOnly) {
       try {
-        await Onboarding.finish(sawBackup: steps.contains(_Step.backup));
+        await Onboarding.finish(
+          sawBackup: steps.contains(_Step.backup),
+          freshForPromotion: _freshForPromotion,
+        );
       } catch (_) {}
     }
     widget.onDone();

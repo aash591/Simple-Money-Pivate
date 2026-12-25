@@ -1,27 +1,26 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-
-import '../../components/app_back_button.dart';
-import '../../components/tab_header.dart';
-
-import 'package:simple_money/state/vibration_settings.dart';
 import 'package:flutter/services.dart' show SystemUiOverlayStyle;
-import 'package:intl/intl.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../data/monetization_config.dart';
 import '../../../data/play_store.dart';
-import '../../../domain/holding.dart';
 import '../../../state/pro_controller.dart';
+import '../../../state/vibration_settings.dart';
+import '../../components/app_back_button.dart';
+import '../../components/tab_header.dart';
 import '../../components/action_buttons.dart';
 import '../../components/app_toast.dart';
+import '../../components/common.dart';
+import '../../components/feature_page.dart';
+import '../help/about/legal_screen.dart';
+import '../help/about/privacy_policy_screen.dart';
 import 'pro_thanks.dart';
 
 class ProScreen extends StatefulWidget {
   const ProScreen({super.key});
-
   @override
   State<ProScreen> createState() => _ProScreenState();
 }
@@ -29,9 +28,6 @@ class ProScreen extends StatefulWidget {
 class _ProScreenState extends State<ProScreen>
     with SingleTickerProviderStateMixin {
   final _pro = ProController.instance;
-
-  /// One burst of confetti: on opening as a supporter, the moment a
-  /// purchase goes through, and whenever the badge is tapped.
   late final _confetti = AnimationController(
     vsync: this,
     duration: ConfettiBurst.burstDuration,
@@ -39,21 +35,15 @@ class _ProScreenState extends State<ProScreen>
   late bool _wasPro = _pro.isPro;
   var _selected = ProPlanKind.yearly;
   bool _restoring = false;
-
-  /// The opening burst for someone who already has Pro; cancelled if they
-  /// leave first.
   Timer? _celebrateSoon;
 
   @override
   void initState() {
     super.initState();
-    if (_pro.plans.isEmpty) _pro.loadPlans();
+    if (_pro.storeAvailable && _pro.plans.isEmpty) unawaited(_pro.loadPlans());
     _pro.addListener(_onProChanged);
-    if (_wasPro) {
-      // After the page has slid in, so the burst isn't lost in the
-      // transition.
+    if (_wasPro)
       _celebrateSoon = Timer(const Duration(milliseconds: 350), _celebrate);
-    }
   }
 
   @override
@@ -73,338 +63,548 @@ class _ProScreenState extends State<ProScreen>
   }
 
   void _celebrate() {
-    if (!mounted) return;
-    _confetti.forward(from: 0);
+    if (mounted) _confetti.forward(from: 0);
   }
 
   Future<void> _review() => openPlayStorePage();
-
   ProPlan? _plan(ProPlanKind kind) =>
-      _pro.plans.where((p) => p.kind == kind).firstOrNull;
-
-  /// How much yearly saves over twelve months of monthly, as a whole percent.
-  int? get _yearlySaving {
-    final yearly = _plan(ProPlanKind.yearly);
-    final monthly = _plan(ProPlanKind.monthly);
-    if (yearly == null ||
-        monthly == null ||
-        yearly.product.currencyCode != monthly.product.currencyCode ||
-        monthly.rawPrice <= 0) {
-      return null;
-    }
-    final saving = (1 - yearly.rawPrice / (monthly.rawPrice * 12)) * 100;
-    return saving >= 5 ? saving.round() : null;
-  }
+      _pro.plans.where((p) => p.kind == kind && p.valid).firstOrNull;
+  List<ProPlan> get _ordered => [
+    for (final kind in ProPlanKind.values) ?_plan(kind),
+  ];
+  List<ThanksPerk> get _perks => [
+    if (_pro.aiRequiresPro)
+      const ThanksPerk(
+        Icons.auto_awesome_rounded,
+        Color(0xff7c4dff),
+        'AI assistant',
+        'Ask Claude or ChatGPT about your money',
+      ),
+    if (ProController.enforceLimits) ...[
+      const ThanksPerk(
+        Icons.pie_chart_rounded,
+        Color(0xff0f9d7a),
+        'Unlimited budgets',
+        'Free includes 7 budgets',
+      ),
+      const ThanksPerk(
+        Icons.palette_rounded,
+        Color(0xffe0457b),
+        'Premium appearance',
+        'All themes, colors and wallpaper options',
+      ),
+      const ThanksPerk(
+        Icons.stacked_line_chart_rounded,
+        Color(0xffe8830c),
+        'Unlimited capped holdings',
+        'Funds, ETFs, crypto, metals and forex',
+      ),
+    ],
+  ];
 
   Future<void> _restore() async {
     setState(() => _restoring = true);
-    final owned = await _pro.restore();
-    if (!mounted) return;
-    setState(() => _restoring = false);
-    showAppToast(
-      context,
-      owned ? 'Pro restored' : 'No Pro purchase found on this Google account',
-    );
+    try {
+      final owned = await _pro.restore();
+      if (mounted)
+        showAppToast(
+          context,
+          owned
+              ? 'Pro restored'
+              : 'No Pro purchase found on this Google account',
+        );
+    } catch (_) {
+      if (mounted)
+        showAppToast(
+          context,
+          'Could not check purchases. Try again when Google Play is available.',
+        );
+    } finally {
+      if (mounted) setState(() => _restoring = false);
+    }
   }
 
   Future<void> _manage() async {
-    final info = await PackageInfo.fromPlatform();
-    await launchUrl(
-      Uri.https('play.google.com', '/store/account/subscriptions', {
-        'sku': MonetizationConfig.subscriptionId,
-        'package': info.packageName,
-      }),
-      mode: LaunchMode.externalApplication,
+    try {
+      final info = await PackageInfo.fromPlatform();
+      final opened = await launchUrl(
+        Uri.https('play.google.com', '/store/account/subscriptions', {
+          'sku': MonetizationConfig.subscriptionId,
+          'package': info.packageName,
+        }),
+        mode: LaunchMode.externalApplication,
+      );
+      if (!opened && mounted)
+        showAppToast(
+          context,
+          'Open Google Play > Payments & subscriptions to manage your plan.',
+        );
+    } catch (_) {
+      if (mounted)
+        showAppToast(
+          context,
+          'Open Google Play > Payments & subscriptions to manage your plan.',
+        );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: _pro,
+    builder: (context, _) =>
+        _pro.isPro ? _ownedPage(context) : _purchasePage(context),
+  );
+
+  Widget _purchasePage(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final scheme = Theme.of(context).colorScheme;
+    final plans = _ordered;
+    final annual = _plan(ProPlanKind.yearly);
+    final monthly = _plan(ProPlanKind.monthly);
+    final selected = _plan(_selected) ?? plans.firstOrNull;
+    final locale = View.of(context).platformDispatcher.locale;
+    final savings = ProOfferCopy.yearlySaving(annual, monthly);
+    final monthlyEquivalent = annual == null
+        ? null
+        : ProOfferCopy.monthlyEquivalent(annual, locale);
+    return FeaturePage(
+      title: 'Simple Money Pro',
+      titleIcon: Icon(Icons.workspace_premium_rounded, color: scheme.primary),
+      child: LayoutBuilder(
+        builder: (context, box) {
+          final content = <Widget>[
+            Text(
+              ProOfferCopy.headline(locale, annual),
+              style: text.headlineSmall?.copyWith(fontWeight: FontWeight.w800),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Core money tracking stays free. No ads in Free or Pro.',
+              style: text.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
+            ),
+            const SizedBox(height: 18),
+            if (_pro.loadingPlans)
+              const Center(
+                child: Padding(
+                  padding: EdgeInsets.all(20),
+                  child: CircularProgressIndicator(),
+                ),
+              )
+            else if (plans.isEmpty)
+              MoneyCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      _pro.storeAvailable
+                          ? 'Pro plans are unavailable right now.'
+                          : 'Google Play isn’t available on this device.',
+                    ),
+                    const SizedBox(height: 8),
+                    TextButton(
+                      onPressed: _pro.loadPlans,
+                      child: const Text('Try again'),
+                    ),
+                  ],
+                ),
+              )
+            else
+              for (final plan in plans)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: _PurchasePlanCard(
+                    key: ValueKey('pro-plan-${plan.kind.name}'),
+                    plan: plan,
+                    selected: plan.kind == selected?.kind,
+                    equivalent: plan.kind == ProPlanKind.yearly
+                        ? monthlyEquivalent
+                        : null,
+                    savings: plan.kind == ProPlanKind.yearly ? savings : null,
+                    onTap: _pro.purchasing || _pro.pending
+                        ? null
+                        : () => setState(() => _selected = plan.kind),
+                  ),
+                ),
+            const SizedBox(height: 8),
+            if (_perks.isNotEmpty) ...[
+              Text(
+                'What Pro unlocks',
+                style: text.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 10),
+              MoneyCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    for (final perk in _perks) ...[
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(perk.icon, size: 22, color: scheme.primary),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  perk.title,
+                                  style: text.titleSmall?.copyWith(
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                const SizedBox(height: 3),
+                                Text(
+                                  perk.subtitle,
+                                  style: text.bodySmall?.copyWith(
+                                    color: scheme.onSurfaceVariant,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (perk != _perks.last) const SizedBox(height: 14),
+                    ],
+                  ],
+                ),
+              ),
+              if (ProController.enforceLimits) ...[
+                const SizedBox(height: 8),
+                Text(
+                  'Free includes 7 mutual funds and 7 ETFs, and 3 each of crypto, metals and forex. Stocks are already unlimited.',
+                  style: text.bodySmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ],
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              children: [
+                TextButton(
+                  onPressed: () =>
+                      Navigator.of(context)
+                          .push(FeatureRoute<void>(const LegalScreen())),
+                  child: const Text('Terms'),
+                ),
+                TextButton(
+                  onPressed: () => Navigator.of(context)
+                      .push(FeatureRoute<void>(const PrivacyPolicyScreen())),
+                  child: const Text('Privacy'),
+                ),
+                TextButton(
+                  onPressed: _manage,
+                  child: const Text('Manage or cancel'),
+                ),
+              ],
+            ),
+          ];
+          final footer = _paymentFooter(
+            context,
+            !_pro.loadingPlans ? selected : null,
+          );
+          // Preserve a reachable CTA in very short windows and for larger text.
+          final scrollFooter =
+              box.maxHeight < 480 ||
+              MediaQuery.textScalerOf(context).scale(16) > 22;
+          if (scrollFooter)
+            return SingleChildScrollView(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [...content, footer],
+              ),
+            );
+          return Column(
+            children: [
+              Expanded(
+                child: ListView(
+                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
+                  children: content,
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                child: footer,
+              ),
+            ],
+          );
+        },
+      ),
     );
   }
 
-  /// The hero's height below the status bar: shorter on a small phone, so
-  /// the plans aren't pushed out of sight.
-  static double _heroHeightFor(double screen) =>
-      (screen * .3).clamp(200.0, 268.0);
+  Widget _paymentFooter(BuildContext context, ProPlan? plan) {
+    final text = Theme.of(context).textTheme;
+    final scheme = Theme.of(context).colorScheme;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (_pro.error case final error?)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: Text(
+              error,
+              style: text.bodySmall?.copyWith(color: scheme.error),
+            ),
+          ),
+        if (_pro.pending)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Text(
+              'Payment processing. Pro turns on once Google Play confirms.',
+              style: text.bodySmall,
+            ),
+          ),
+        if (plan != null) ...[
+          FilledButton(
+            key: const Key('pro-purchase'),
+            onPressed: _pro.purchasing || _pro.pending || _restoring
+                ? null
+                : () => _pro.buy(plan),
+            style: FilledButton.styleFrom(
+              minimumSize: const Size.fromHeight(50),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+              shape: const StadiumBorder(),
+            ),
+            child: _pro.purchasing
+                ? const SizedBox.square(
+                    dimension: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : Text(ProOfferCopy.cta(plan), textAlign: TextAlign.center),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            ProOfferCopy.terms(plan),
+            key: const Key('pro-purchase-terms'),
+            textAlign: TextAlign.center,
+            style: text.bodySmall?.copyWith(height: 1.35),
+          ),
+        ],
+        Center(
+          child: TextButton(
+            onPressed: _restoring || _pro.purchasing || _pro.pending
+                ? null
+                : _restore,
+            child: Text(_restoring ? 'Checking…' : 'Restore purchases'),
+          ),
+        ),
+      ],
+    );
+  }
 
-  @override
-  Widget build(BuildContext context) {
+  Widget _ownedPage(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final insets = MediaQuery.paddingOf(context);
-    final heroHeight = _heroHeightFor(MediaQuery.sizeOf(context).height);
+    final heroHeight = (MediaQuery.sizeOf(context).height * .3)
+        .clamp(200.0, 268.0)
+        .toDouble();
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      // Light status bar icons over the coloured hero.
       value: SystemUiOverlayStyle.light.copyWith(
         statusBarColor: Colors.transparent,
         systemNavigationBarColor: Colors.transparent,
       ),
       child: Scaffold(
         backgroundColor: scheme.surface,
-        body: ListenableBuilder(
-          listenable: _pro,
-          builder: (context, _) {
-            final plans = _ordered;
-            final selected = plans.isEmpty
-                ? null
-                : (_plan(_selected) ?? plans.first);
-            final buying =
-                !_pro.isPro && selected != null && !_pro.loadingPlans;
-            return Stack(
-              children: [
-                Positioned(
-                  top: 0,
-                  left: 0,
-                  right: 0,
-                  height: insets.top + heroHeight + 40,
-                  child: _Hero(
-                    compact: heroHeight < 240,
-                    owned: _pro.isPro,
-                    lifetime: _pro.ownsLifetime,
-                    onBadgeTap: _celebrate,
-                    topInset: insets.top,
-                    onBack: () => Navigator.maybePop(context),
+        body: Stack(
+          children: [
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              height: insets.top + heroHeight + 40,
+              child: _Hero(
+                compact: heroHeight < 240,
+                owned: true,
+                lifetime: _pro.ownsLifetime,
+                onBadgeTap: _celebrate,
+                topInset: insets.top,
+                onBack: () => Navigator.maybePop(context),
+              ),
+            ),
+            Positioned.fill(
+              top: insets.top + heroHeight,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: scheme.surface,
+                  borderRadius: const BorderRadius.vertical(
+                    top: Radius.circular(32),
                   ),
                 ),
-                Positioned.fill(
-                  top: insets.top + heroHeight,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: scheme.surface,
-                      borderRadius: const BorderRadius.vertical(
-                        top: Radius.circular(32),
-                      ),
-                    ),
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 620),
                     child: Column(
                       children: [
                         Expanded(
                           child: ListView(
                             padding: const EdgeInsets.fromLTRB(22, 26, 22, 16),
-                            children: _pro.isPro
-                                ? _owned(context)
-                                : _offer(context, plans, selected),
+                            children: [
+                              ProThanksBody(
+                                lifetime: _pro.ownsLifetime,
+                                perks: _perks,
+                                onReview: _review,
+                              ),
+                            ],
                           ),
                         ),
-                        _bottomBar(
-                          context,
-                          buying ? selected : null,
-                          insets.bottom,
-                        ),
+                        if (!_pro.ownsLifetime)
+                          Padding(
+                            padding: EdgeInsets.fromLTRB(
+                              22,
+                              8,
+                              22,
+                              insets.bottom + 8,
+                            ),
+                            child: PillButton(
+                              label: 'Manage subscription',
+                              onPressed: _manage,
+                              primary: false,
+                            ),
+                          ),
                       ],
                     ),
                   ),
                 ),
-                Positioned.fill(
-                  child: ConfettiBurst(
-                    controller: _confetti,
-                    originY: insets.top + heroHeight,
-                  ),
-                ),
-              ],
-            );
-          },
+              ),
+            ),
+            Positioned.fill(
+              child: ConfettiBurst(
+                controller: _confetti,
+                originY: insets.top + heroHeight,
+              ),
+            ),
+          ],
         ),
       ),
     );
   }
+}
 
-  /// What Pro gives: a short name and one plain line each, in its own
-  /// colour.
-  static const _perks = [
-    ThanksPerk(
-      Icons.auto_awesome_rounded,
-      Color(0xff7c4dff),
-      'AI assistant',
-      'Ask Claude or ChatGPT about your money',
-    ),
-    ThanksPerk(
-      Icons.pie_chart_rounded,
-      Color(0xff0f9d7a),
-      'Unlimited budgets',
-      'Add as many as you like',
-    ),
-    ThanksPerk(
-      Icons.palette_rounded,
-      Color(0xffe0457b),
-      'Every look',
-      'All styles and colors, your own shade and picture',
-    ),
-    ThanksPerk(
-      Icons.stacked_line_chart_rounded,
-      Color(0xffe8830c),
-      'Unlimited holdings',
-      'More funds, ETFs, crypto, metals and currencies',
-    ),
-  ];
-
-  List<Widget> _owned(BuildContext context) => [
-    ProThanksBody(
-      lifetime: _pro.ownsLifetime,
-      perks: _perks,
-      onReview: _review,
-    ),
-  ];
-
-  /// The plans in the order they're offered: monthly, yearly, lifetime.
-  List<ProPlan> get _ordered => [
-    for (final kind in [
-      ProPlanKind.monthly,
-      ProPlanKind.yearly,
-      ProPlanKind.lifetime,
-    ])
-      ?_plan(kind),
-  ];
-
-  /// What twelve months of monthly would cost, in the plan's currency: the
-  /// price yearly is struck against.
-  String? _fullYear() {
-    final monthly = _plan(ProPlanKind.monthly);
-    if (_yearlySaving == null || monthly == null) return null;
-    return NumberFormat.currency(
-      symbol: monthly.product.currencySymbol,
-      decimalDigits: 2,
-    ).format(monthly.rawPrice * 12);
-  }
-
-  /// One plain line under the button: what is charged, and when.
-  String _terms(ProPlan plan) {
-    if (plan.kind == ProPlanKind.lifetime) {
-      return 'One payment of ${plan.price} · Yours for good';
-    }
-    final period = plan.kind == ProPlanKind.yearly ? 'year' : 'month';
-    final trial = plan.trialLabel;
-    return trial == null
-        ? '${plan.price} per $period · Cancel anytime'
-        : '${trial[0].toUpperCase()}${trial.substring(1)}, then '
-              '${plan.price} per $period · Cancel anytime';
-  }
-
-  List<Widget> _offer(
-    BuildContext context,
-    List<ProPlan> plans,
-    ProPlan? selected,
-  ) {
-    final text = Theme.of(context).textTheme;
-    final scheme = Theme.of(context).colorScheme;
-    final saving = _yearlySaving;
-    return [
-      Text(
-        'Free is complete. Pro is nicer.',
-        style: text.titleLarge?.copyWith(fontWeight: FontWeight.w800),
-      ),
-      const SizedBox(height: 6),
-      Text(
-        'Tracking your money is free, forever, with no ads. Pro unlocks more ways to manage your money and helps keep SimpleMoney going.',
-        style: text.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
-      ),
-      const SizedBox(height: 18),
-      _Compare(aiFree: !_pro.aiRequiresPro),
-      const SizedBox(height: 26),
-      if (_pro.loadingPlans)
-        const Padding(
-          padding: EdgeInsets.all(24),
-          child: Center(child: CircularProgressIndicator()),
-        )
-      else if (plans.isEmpty)
-        Row(
-          children: [
-            Icon(Icons.info_outline_rounded, color: scheme.onSurfaceVariant),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                _pro.storeAvailable
-                    ? 'Pro isn’t available right now.'
-                    : 'Google Play isn’t available on this device.',
-                style: text.bodyMedium,
+class _PurchasePlanCard extends StatelessWidget {
+  const _PurchasePlanCard({
+    super.key,
+    required this.plan,
+    required this.selected,
+    required this.onTap,
+    this.equivalent,
+    this.savings,
+  });
+  final ProPlan plan;
+  final bool selected;
+  final VoidCallback? onTap;
+  final String? equivalent;
+  final int? savings;
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final text = theme.textTheme;
+    final name = switch (plan.kind) {
+      ProPlanKind.yearly => 'Annual',
+      ProPlanKind.monthly => 'Monthly',
+      ProPlanKind.lifetime => 'Lifetime',
+    };
+    final trial = plan.trialInfo;
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(20),
+          onTap: onTap,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            decoration: BoxDecoration(
+              color: selected
+                  ? scheme.primary.withValues(alpha: .10)
+                  : scheme.surface.withValues(alpha: .38),
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(
+                color: selected ? scheme.primary : scheme.outlineVariant,
+                width: selected ? 2 : 1,
               ),
             ),
-            if (_pro.storeAvailable)
-              TextButton(
-                onPressed: _pro.loadPlans,
-                child: const Text('Try again'),
-              ),
-          ],
-        )
-      else ...[
-        for (final plan in plans)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 10),
-            child: _PlanRow(
-              plan: plan,
-              selected: plan.kind == selected!.kind,
-              struck: plan.kind == ProPlanKind.yearly ? _fullYear() : null,
-              badge: plan.kind == ProPlanKind.yearly && saving != null
-                  ? 'Save $saving%'
-                  : null,
-              onTap: () => setState(() => _selected = plan.kind),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(top: 3),
+                  child: Icon(
+                    selected
+                        ? Icons.check_circle_rounded
+                        : Icons.radio_button_unchecked_rounded,
+                    color: selected ? scheme.primary : scheme.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            name,
+                            style: text.titleMedium?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          if (savings != null)
+                            Text(
+                              'Approx. $savings% less',
+                              style: text.labelMedium?.copyWith(
+                                color: scheme.primary,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 5),
+                      Text(
+                        trial != null
+                            ? 'Then ${ProOfferCopy.charge(plan)}'
+                            : ProOfferCopy.charge(plan),
+                        style: text.titleLarge?.copyWith(
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      if (trial != null)
+                        Text(
+                          '${trial.durationLabel} free first',
+                          style: text.bodySmall?.copyWith(
+                            color: scheme.primary,
+                          ),
+                        ),
+                      if (equivalent != null)
+                        Text(
+                          'About $equivalent/month, billed yearly',
+                          style: text.bodySmall?.copyWith(
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ),
+                      if (plan.kind == ProPlanKind.lifetime)
+                        Text(
+                          'One payment, no renewal',
+                          style: text.bodySmall?.copyWith(
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
             ),
           ),
-      ],
-      const SizedBox(height: 6),
-      Text(
-        'Subscriptions renew automatically. Cancel anytime in Google Play.',
-        textAlign: TextAlign.center,
-        style: text.bodySmall,
-      ),
-    ];
-  }
-
-  /// Pinned at the bottom: the button for [plan], or Manage for a
-  /// subscriber, and Restore.
-  Widget _bottomBar(BuildContext context, ProPlan? plan, double inset) {
-    final text = Theme.of(context).textTheme;
-    final scheme = Theme.of(context).colorScheme;
-    return Padding(
-      padding: EdgeInsets.fromLTRB(22, 10, 22, inset + 8),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (_pro.error case final error? when !_pro.isPro)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Text(
-                error,
-                textAlign: TextAlign.center,
-                style: text.bodySmall?.copyWith(color: scheme.error),
-              ),
-            ),
-          if (_pro.pending && !_pro.isPro)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Text(
-                'Payment processing. Pro turns on once Google Play confirms.',
-                textAlign: TextAlign.center,
-                style: text.bodySmall,
-              ),
-            ),
-          if (plan != null) ...[
-            _GradientButton(
-              label: plan.trialLabel != null
-                  ? 'Start free trial'
-                  : plan.kind == ProPlanKind.lifetime
-                  ? 'Get lifetime'
-                  : 'Continue',
-              loading: _pro.purchasing,
-              onPressed: _pro.purchasing || _pro.pending
-                  ? null
-                  : () => _pro.buy(plan),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              _terms(plan),
-              textAlign: TextAlign.center,
-              style: text.bodySmall?.copyWith(fontWeight: FontWeight.w600),
-            ),
-          ] else if (_pro.isPro && !_pro.ownsLifetime)
-            PillButton(
-              label: 'Manage subscription',
-              primary: false,
-              onPressed: _manage,
-            ),
-          if (!_pro.isPro)
-            Center(
-              child: TextButton(
-                onPressed: _restoring || !_pro.storeAvailable ? null : _restore,
-                child: Text(_restoring ? 'Checking…' : 'Restore purchases'),
-              ),
-            ),
-        ],
+        ),
       ),
     );
   }
@@ -557,365 +757,6 @@ class _Hero extends StatelessWidget {
             ),
           ),
         ],
-      ),
-    );
-  }
-}
-
-/// Free and Pro side by side. Every row is ticked or filled in for Free,
-/// so it reads as complete on its own; the Pro column is lit in the accent,
-/// so it reads as the nicer one.
-class _Compare extends StatelessWidget {
-  const _Compare({required this.aiFree});
-  final bool aiFree;
-
-  static const _column = 84.0;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    final text = theme.textTheme;
-    final dark = theme.brightness == Brightness.dark;
-    final rows = <(String, Object, Object)>[
-      ('Track spending, accounts, loans and debts', true, true),
-      ('Backups to Google Drive', true, true),
-      ('Budgets', 'Up to ${ProController.freeBudgets}', 'Unlimited'),
-      // Each asset type on its own row, with its own free number.
-      for (final kind in [
-        HoldingKind.fund,
-        HoldingKind.etf,
-        HoldingKind.crypto,
-        HoldingKind.metal,
-        HoldingKind.forex,
-      ])
-        (
-          switch (kind) {
-            HoldingKind.fund => 'Mutual funds',
-            HoldingKind.etf => 'ETFs',
-            HoldingKind.crypto => 'Crypto',
-            HoldingKind.metal => 'Metal',
-            _ => 'Forex',
-          },
-          'Up to ${ProController.freeHoldingsOf(kind)}',
-          'Unlimited',
-        ),
-      ('Looks', 'Simple, 4 colors', 'Every look'),
-      ('AI assistant', aiFree ? 'Free for now' : false, true),
-      ('Ads', 'None', 'None'),
-    ];
-    Widget cell(Object value, {required bool pro}) {
-      final color = pro ? scheme.primary : scheme.onSurfaceVariant;
-      return Center(
-        child: switch (value) {
-          true => Icon(Icons.check_rounded, size: 20, color: color),
-          false => Icon(
-            Icons.remove_rounded,
-            size: 18,
-            color: scheme.onSurfaceVariant.withValues(alpha: .5),
-          ),
-          _ => Text(
-            '$value',
-            textAlign: TextAlign.center,
-            style: text.bodySmall?.copyWith(
-              color: pro ? scheme.primary : scheme.onSurfaceVariant,
-              fontWeight: pro ? FontWeight.w700 : FontWeight.w500,
-            ),
-          ),
-        },
-      );
-    }
-
-    Widget proBand({
-      required Widget child,
-      bool top = false,
-      bool end = false,
-    }) => Container(
-      width: _column,
-      decoration: BoxDecoration(
-        color: scheme.primary.withValues(alpha: dark ? .14 : .08),
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(top ? 16 : 0),
-          bottom: Radius.circular(end ? 16 : 0),
-        ),
-      ),
-      child: child,
-    );
-
-    return Column(
-      children: [
-        IntrinsicHeight(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const Spacer(),
-              SizedBox(
-                width: _column,
-                child: Center(
-                  child: Text(
-                    'Free',
-                    style: text.labelLarge?.copyWith(
-                      color: scheme.onSurfaceVariant,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-              ),
-              proBand(
-                top: true,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 10),
-                  child: Center(
-                    child: Text(
-                      'Pro',
-                      style: text.labelLarge?.copyWith(
-                        color: scheme.primary,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-        for (var i = 0; i < rows.length; i++)
-          IntrinsicHeight(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    decoration: BoxDecoration(
-                      border: i == 0
-                          ? null
-                          : Border(
-                              top: BorderSide(
-                                color: scheme.outlineVariant.withValues(
-                                  alpha: .5,
-                                ),
-                              ),
-                            ),
-                    ),
-                    alignment: Alignment.centerLeft,
-                    child: Text(rows[i].$1, style: text.bodyMedium),
-                  ),
-                ),
-                SizedBox(width: _column, child: cell(rows[i].$2, pro: false)),
-                proBand(
-                  end: i == rows.length - 1,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 4),
-                    child: cell(rows[i].$3, pro: true),
-                  ),
-                ),
-              ],
-            ),
-          ),
-      ],
-    );
-  }
-}
-
-/// One plan: its name and price, the chosen one outlined and tinted.
-class _PlanRow extends StatelessWidget {
-  const _PlanRow({
-    required this.plan,
-    required this.selected,
-    required this.onTap,
-    this.struck,
-    this.badge,
-  });
-  final ProPlan plan;
-  final bool selected;
-  final VoidCallback onTap;
-
-  /// The price this one is struck against, when it saves money.
-  final String? struck;
-  final String? badge;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final text = Theme.of(context).textTheme;
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    final name = switch (plan.kind) {
-      ProPlanKind.yearly => 'Yearly',
-      ProPlanKind.monthly => 'Monthly',
-      ProPlanKind.lifetime => 'Lifetime',
-    };
-    final note = switch (plan.kind) {
-      ProPlanKind.lifetime => 'Pay once, keep it for good',
-      _ => plan.trialLabel,
-    };
-    return Semantics(
-      button: true,
-      selected: selected,
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(20),
-          onTap: onTap,
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 180),
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-            decoration: BoxDecoration(
-              color: selected
-                  ? scheme.primary.withValues(alpha: dark ? .16 : .07)
-                  : Colors.transparent,
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(
-                color: selected ? scheme.primary : scheme.outlineVariant,
-                width: selected ? 2 : 1,
-              ),
-            ),
-            child: Row(
-              children: [
-                Icon(
-                  selected
-                      ? Icons.check_circle_rounded
-                      : Icons.radio_button_unchecked_rounded,
-                  color: selected ? scheme.primary : scheme.onSurfaceVariant,
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 4,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          Text(
-                            name,
-                            style: text.titleMedium?.copyWith(
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          if (badge case final badge?)
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 2,
-                              ),
-                              decoration: BoxDecoration(
-                                color: Colors.green.withValues(alpha: .16),
-                                borderRadius: BorderRadius.circular(20),
-                              ),
-                              child: Text(
-                                badge,
-                                style: text.labelSmall?.copyWith(
-                                  color: dark
-                                      ? Colors.greenAccent
-                                      : Colors.green.shade800,
-                                  fontWeight: FontWeight.w800,
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-                      if (note != null) ...[
-                        const SizedBox(height: 2),
-                        Text(note, style: text.bodySmall),
-                      ],
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    if (struck != null)
-                      Text(
-                        struck!,
-                        style: text.bodySmall?.copyWith(
-                          decoration: TextDecoration.lineThrough,
-                        ),
-                      ),
-                    Text(
-                      plan.price,
-                      style: text.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// The buy button: the hero's gradient, so the page ends where it began.
-class _GradientButton extends StatelessWidget {
-  const _GradientButton({
-    required this.label,
-    required this.onPressed,
-    this.loading = false,
-  });
-  final String label;
-  final VoidCallback? onPressed;
-  final bool loading;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final violet = Color.lerp(scheme.primary, const Color(0xff8b5cf6), .7)!;
-    final enabled = onPressed != null && !loading;
-    return Semantics(
-      button: true,
-      enabled: enabled,
-      label: label,
-      child: Opacity(
-        opacity: onPressed == null && !loading ? .5 : 1,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(28),
-            gradient: LinearGradient(colors: [scheme.primary, violet]),
-            boxShadow: [
-              BoxShadow(
-                color: scheme.primary.withValues(alpha: .35),
-                blurRadius: 18,
-                offset: const Offset(0, 8),
-              ),
-            ],
-          ),
-          child: Material(
-            type: MaterialType.transparency,
-            child: InkWell(
-              borderRadius: BorderRadius.circular(28),
-              onTap: enabled ? onPressed : null,
-              child: SizedBox(
-                height: 56,
-                child: Center(
-                  child: loading
-                      ? const SizedBox.square(
-                          dimension: 22,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2.5,
-                            color: Colors.white,
-                          ),
-                        )
-                      : ExcludeSemantics(
-                          child: Text(
-                            label,
-                            style: Theme.of(context).textTheme.titleMedium
-                                ?.copyWith(
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.w800,
-                                ),
-                          ),
-                        ),
-                ),
-              ),
-            ),
-          ),
-        ),
       ),
     );
   }

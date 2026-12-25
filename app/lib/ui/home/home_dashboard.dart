@@ -58,7 +58,9 @@ class HomeDashboard extends StatefulWidget {
     this.debtStore,
     this.smsStore,
     this.onReviewSms,
+    this.proPromotion,
   });
+  final Widget? proPromotion;
   final LoanStore? loanStore;
   final RecurringPaymentStore? recurringPaymentStore;
   final DebtStore? debtStore;
@@ -529,6 +531,11 @@ class _HomeDashboardState extends State<HomeDashboard> {
                         ..._missingCurrencies(),
                       },
                     ),
+                    if (widget.proPromotion != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: homeCardGap),
+                        child: widget.proPromotion,
+                      ),
                     // Keep the existing lazy one-column list on phones. Wide
                     // cards are natural height and self-hidden tiles take no slot.
                     if (columns == 1)
