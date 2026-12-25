@@ -18,6 +18,7 @@ import '../../components/action_buttons.dart';
 import '../../components/app_toast.dart';
 import '../../components/common.dart';
 import '../../components/feature_page.dart';
+import '../../components/feature_content.dart';
 import '../../components/free_forever_features.dart';
 import '../help/about/legal_screen.dart';
 import '../help/about/privacy_policy_screen.dart';
@@ -719,103 +720,105 @@ class _Hero extends StatelessWidget {
           if (owned) const Positioned.fill(child: SparkleField()),
           Padding(
             padding: EdgeInsets.only(top: topInset),
-            child: Column(
-              children: [
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(
-                      TabHeader.sideMargin - GlassCircleButton.edgeInset,
-                      4,
-                      0,
-                      4,
+            child: FeatureContent(
+              child: Column(
+                children: [
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(
+                        TabHeader.sideMargin - GlassCircleButton.edgeInset,
+                        4,
+                        0,
+                        4,
+                      ),
+                      child: AppBackButton(onPressed: onBack),
                     ),
-                    child: AppBackButton(onPressed: onBack),
                   ),
-                ),
-                if (owned)
-                  // The halo adds height; pull it up so the title stays put.
-                  Transform.translate(
-                    offset: const Offset(0, -6),
-                    child: SupporterBadge(
-                      size: compact ? 50 : 64,
-                      lifetime: lifetime,
-                      onTap: onBadgeTap,
-                    ),
-                  )
-                else
-                  Container(
-                    width: compact ? 56 : 76,
-                    height: compact ? 56 : 76,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: Colors.white.withValues(alpha: .18),
-                      border: Border.all(
-                        color: Colors.white.withValues(alpha: .45),
-                        width: 1.5,
+                  if (owned)
+                    // The halo adds height; pull it up so the title stays put.
+                    Transform.translate(
+                      offset: const Offset(0, -6),
+                      child: SupporterBadge(
+                        size: compact ? 50 : 64,
+                        lifetime: lifetime,
+                        onTap: onBadgeTap,
+                      ),
+                    )
+                  else
+                    Container(
+                      width: compact ? 56 : 76,
+                      height: compact ? 56 : 76,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: Colors.white.withValues(alpha: .18),
+                        border: Border.all(
+                          color: Colors.white.withValues(alpha: .45),
+                          width: 1.5,
+                        ),
+                      ),
+                      child: Icon(
+                        Icons.workspace_premium_rounded,
+                        size: compact ? 30 : 40,
+                        color: Colors.white,
                       ),
                     ),
-                    child: Icon(
-                      Icons.workspace_premium_rounded,
-                      size: compact ? 30 : 40,
-                      color: Colors.white,
-                    ),
-                  ),
-                SizedBox(height: compact ? 10 : 16),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 24),
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          'SimpleMoney',
-                          style: text.headlineMedium?.copyWith(
-                            color: Colors.white,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: -.5,
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 4,
-                          ),
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(20),
-                          ),
-                          child: Text(
-                            'PRO',
-                            style: text.titleMedium?.copyWith(
-                              color: scheme.primary,
-                              fontWeight: FontWeight.w900,
-                              letterSpacing: 1,
+                  SizedBox(height: compact ? 10 : 16),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 24),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            'SimpleMoney',
+                            style: text.headlineMedium?.copyWith(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: -.5,
                             ),
                           ),
-                        ),
-                      ],
+                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            child: Text(
+                              'PRO',
+                              style: text.titleMedium?.copyWith(
+                                color: scheme.primary,
+                                fontWeight: FontWeight.w900,
+                                letterSpacing: 1,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
-                ),
-                const SizedBox(height: 8),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 32),
-                  child: Text(
-                    owned
-                        ? 'Thank you for keeping SimpleMoney growing'
-                        : 'Get more from SimpleMoney',
-                    textAlign: TextAlign.center,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: text.bodyLarge?.copyWith(
-                      color: Colors.white.withValues(alpha: .9),
+                  const SizedBox(height: 8),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 32),
+                    child: Text(
+                      owned
+                          ? 'Thank you for keeping SimpleMoney growing'
+                          : 'Get more from SimpleMoney',
+                      textAlign: TextAlign.center,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: text.bodyLarge?.copyWith(
+                        color: Colors.white.withValues(alpha: .9),
+                      ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ],

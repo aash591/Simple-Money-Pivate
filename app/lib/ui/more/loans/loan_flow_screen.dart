@@ -25,6 +25,7 @@ import '../../components/choice_list_sheet.dart';
 import '../../components/confirmation_alert.dart';
 import '../../components/date_picker_sheet.dart';
 import '../../components/feature_page.dart';
+import '../../components/feature_content.dart';
 import '../../components/number_keypad.dart';
 import '../../components/page_slider.dart';
 import '../../components/secondary_header.dart';
@@ -736,44 +737,38 @@ class _LoanFlowScreenState extends State<LoanFlowScreen> {
     child: GlassPage(
       child: Scaffold(
         body: SafeArea(
-          child: Column(
-            children: [
-              SecondaryHeader(
-                title: _returnToReview
-                    ? 'Edit ${_stepNames[_step]!.toLowerCase()}'
-                    : _editing
-                    ? 'Edit loan'
-                    : 'Add a loan',
-                leading: AppBackButton(onPressed: _saving ? null : _back),
-              ),
-              if (!_returnToReview && !_editing) _progress(),
-              Expanded(
-                child: Align(
-                  alignment: Alignment.topCenter,
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 620),
-                    child: AbsorbPointer(
-                      absorbing: _saving || _loadingReceivedAccount,
-                      child: PageSlider(
-                        // Review editors live after review in the navigation
-                        // stack: push forward to edit, pop backward to review.
-                        index: _returnToReview
-                            ? _Step.values.length + _step.index
-                            : _step.index,
-                        pages: [
-                          for (final step in _Step.values)
-                            Builder(builder: (_) => _page(step)),
-                          for (final step in _Step.values)
-                            Builder(builder: (_) => _page(step)),
-                        ],
-                      ),
+          child: FeatureContent(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SecondaryHeader(
+                  title: _returnToReview
+                      ? 'Edit ${_stepNames[_step]!.toLowerCase()}'
+                      : _editing
+                      ? 'Edit loan'
+                      : 'Add a loan',
+                  leading: AppBackButton(onPressed: _saving ? null : _back),
+                ),
+                if (!_returnToReview && !_editing) _progress(),
+                Expanded(
+                  child: AbsorbPointer(
+                    absorbing: _saving || _loadingReceivedAccount,
+                    child: PageSlider(
+                      // Review editors live after review in the navigation
+                      // stack: push forward to edit, pop backward to review.
+                      index: _returnToReview
+                          ? _Step.values.length + _step.index
+                          : _step.index,
+                      pages: [
+                        for (final step in _Step.values)
+                          Builder(builder: (_) => _page(step)),
+                        for (final step in _Step.values)
+                          Builder(builder: (_) => _page(step)),
+                      ],
                     ),
                   ),
                 ),
-              ),
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 620),
-                child: ActionButtonBar(
+                ActionButtonBar(
                   secondaryLabel: 'Cancel',
                   onSecondary: _saving ? null : _cancel,
                   primaryLabel: _loadingReceivedAccount
@@ -796,8 +791,8 @@ class _LoanFlowScreenState extends State<LoanFlowScreen> {
                       ? _save
                       : _advance,
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

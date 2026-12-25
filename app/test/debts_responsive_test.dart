@@ -17,7 +17,7 @@ import 'package:simple_money/ui/components/search_field.dart';
 import 'package:simple_money/ui/more/debts/debts_screen.dart';
 
 void main() {
-  for (final width in [390.0, 1440.0]) {
+  for (final width in [390.0, 680.0, 1440.0]) {
     testWidgets(
       'Debts header, search and FAB share the $width-wide viewport column',
       (tester) async {

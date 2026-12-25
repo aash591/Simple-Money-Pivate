@@ -13,7 +13,7 @@ import 'package:simple_money/ui/more/categories/categories_screen.dart';
 import 'package:simple_money/ui/more/categories/edit_category_screen.dart';
 
 void main() {
-  for (final width in [390.0, 1440.0]) {
+  for (final width in [390.0, 680.0, 1440.0]) {
     testWidgets('Categories header, tabs, list and FAB align at width $width', (
       tester,
     ) async {

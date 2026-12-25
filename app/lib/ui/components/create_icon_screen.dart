@@ -11,6 +11,7 @@ import 'app_icon.dart';
 import 'app_toast.dart';
 import 'common.dart';
 import 'glass_surface.dart';
+import 'feature_content.dart';
 import 'secondary_header.dart';
 
 /// The AI prompt for one new icon, in the same look as the built-in 3D set.
@@ -110,93 +111,90 @@ class _CreateIconScreenState extends State<CreateIconScreen> {
     return GlassPage(
       child: Scaffold(
         body: SafeArea(
-          child: Column(
-            children: [
-              SecondaryHeader(
-                title: 'Add your own icon',
-                leading: const AppBackButton(),
-              ),
-              Expanded(
-                child: Align(
-                  alignment: Alignment.topCenter,
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 620),
-                    child: ListView(
-                      padding: const EdgeInsets.fromLTRB(18, 8, 18, 24),
-                      children: [
-                        Text(
-                          '1. Name your icon',
-                          style: theme.textTheme.titleSmall,
+          child: FeatureContent(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SecondaryHeader(
+                  title: 'Add your own icon',
+                  leading: const AppBackButton(),
+                ),
+                Expanded(
+                  child: ListView(
+                    padding: const EdgeInsets.fromLTRB(18, 8, 18, 24),
+                    children: [
+                      Text(
+                        '1. Name your icon',
+                        style: theme.textTheme.titleSmall,
+                      ),
+                      const SizedBox(height: 8),
+                      TextField(
+                        key: const Key('icon-name'),
+                        controller: _name,
+                        textCapitalization: TextCapitalization.sentences,
+                        maxLength: 30,
+                        decoration: const InputDecoration(
+                          hintText: 'e.g. Gym, Pet food, Haircut',
+                          counterText: '',
                         ),
+                        onChanged: (_) => setState(() {}),
+                      ),
+                      const SizedBox(height: 20),
+                      Text(
+                        '2. Copy this into ChatGPT or any image AI',
+                        style: theme.textTheme.titleSmall,
+                      ),
+                      const SizedBox(height: 8),
+                      MoneyCard(
+                        child: SelectableText(
+                          iconPromptFor(_name.text),
+                          key: const Key('icon-prompt'),
+                          style: theme.textTheme.bodySmall,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      PillButton(label: 'Copy prompt', onPressed: _copy),
+                      const SizedBox(height: 20),
+                      Text(
+                        '3. Upload the picture it makes',
+                        style: theme.textTheme.titleSmall,
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        'We make it the right size, remove a plain '
+                        'background, and save it with your name.',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: muted,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      PillButton(
+                        label: _busy ? 'Saving…' : 'Upload icon',
+                        primary: false,
+                        loading: _busy,
+                        onPressed: _busy ? null : _upload,
+                      ),
+                      if (CustomIcons.keys.value.isNotEmpty) ...[
+                        const SizedBox(height: 24),
+                        Text('Your icons', style: theme.textTheme.titleSmall),
                         const SizedBox(height: 8),
-                        TextField(
-                          key: const Key('icon-name'),
-                          controller: _name,
-                          textCapitalization: TextCapitalization.sentences,
-                          maxLength: 30,
-                          decoration: const InputDecoration(
-                            hintText: 'e.g. Gym, Pet food, Haircut',
-                            counterText: '',
-                          ),
-                          onChanged: (_) => setState(() {}),
+                        Wrap(
+                          spacing: 12,
+                          runSpacing: 12,
+                          children: [
+                            for (final key in CustomIcons.keys.value)
+                              Tooltip(
+                                message: CustomIcons.label(key),
+                                child: AppIcon(key, size: 48),
+                              ),
+                          ],
                         ),
-                        const SizedBox(height: 20),
-                        Text(
-                          '2. Copy this into ChatGPT or any image AI',
-                          style: theme.textTheme.titleSmall,
-                        ),
-                        const SizedBox(height: 8),
-                        MoneyCard(
-                          child: SelectableText(
-                            iconPromptFor(_name.text),
-                            key: const Key('icon-prompt'),
-                            style: theme.textTheme.bodySmall,
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        PillButton(label: 'Copy prompt', onPressed: _copy),
-                        const SizedBox(height: 20),
-                        Text(
-                          '3. Upload the picture it makes',
-                          style: theme.textTheme.titleSmall,
-                        ),
-                        const SizedBox(height: 8),
-                        Text(
-                          'We make it the right size, remove a plain '
-                          'background, and save it with your name.',
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: muted,
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        PillButton(
-                          label: _busy ? 'Saving…' : 'Upload icon',
-                          primary: false,
-                          loading: _busy,
-                          onPressed: _busy ? null : _upload,
-                        ),
-                        if (CustomIcons.keys.value.isNotEmpty) ...[
-                          const SizedBox(height: 24),
-                          Text('Your icons', style: theme.textTheme.titleSmall),
-                          const SizedBox(height: 8),
-                          Wrap(
-                            spacing: 12,
-                            runSpacing: 12,
-                            children: [
-                              for (final key in CustomIcons.keys.value)
-                                Tooltip(
-                                  message: CustomIcons.label(key),
-                                  child: AppIcon(key, size: 48),
-                                ),
-                            ],
-                          ),
-                        ],
                       ],
-                    ),
+                    ],
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

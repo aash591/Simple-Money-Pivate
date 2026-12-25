@@ -11,8 +11,10 @@ import '../../domain/brand_icons.dart';
 import 'app_icon.dart';
 import 'app_toast.dart';
 import 'common.dart';
+import 'content_end_float_location.dart';
 import 'create_icon_screen.dart';
 import 'feature_page.dart';
+import 'feature_content.dart';
 import 'empty_state.dart';
 import 'search_field.dart';
 import 'secondary_header.dart';
@@ -159,98 +161,97 @@ class _SelectIconScreenState extends State<SelectIconScreen>
                       )
                     : const SizedBox.shrink(),
               ),
+        floatingActionButtonLocation: const ContentEndFloatLocation(
+          maxContentWidth: FeatureContent.maxWidth,
+        ),
         body: SafeArea(
-          child: Column(
-            children: [
-              SearchableHeader(
-                searching: _searching,
-                controller: _search,
-                focusNode: _searchFocus,
-                fieldKey: const Key('icon-search'),
-                hintText: 'Search icons',
-                onChanged: (_) => setState(() {}),
-                onCancel: _cancelSearch,
-                header: Column(
-                  children: [
-                    SecondaryHeader(
-                      title: 'Choose an icon',
-                      leading: Navigator.of(context).canPop()
-                          ? const AppBackButton()
-                          : null,
-                      actions: [
-                        AppSearchButton(
-                          tooltip: 'Search icons',
-                          onPressed: _openSearch,
-                        ),
-                      ],
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-                      child: SegmentedPillTabBar(
-                        controller: _tabs,
-                        labels: const ['3D', 'Services', 'Banks'],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Expanded(
-                child: Align(
-                  alignment: Alignment.topCenter,
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 620),
-                    child: TabBarView(
-                      controller: _tabs,
-                      children: [
-                        ValueListenableBuilder<List<String>>(
-                          valueListenable: CustomIcons.keys,
-                          builder: (context, custom, _) => _IconTab(
-                            storageKey: '3d',
-                            sections: [
-                              if (custom.isNotEmpty)
-                                (title: 'Your icons', keys: custom),
-                              (
-                                title: custom.isNotEmpty ? 'Built in' : null,
-                                keys: appIconKeys,
-                              ),
-                            ],
-                            selectedKey: widget.selectedKey,
-                            query: _search.text.trim().toLowerCase(),
+          child: FeatureContent(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SearchableHeader(
+                  searching: _searching,
+                  controller: _search,
+                  focusNode: _searchFocus,
+                  fieldKey: const Key('icon-search'),
+                  hintText: 'Search icons',
+                  onChanged: (_) => setState(() {}),
+                  onCancel: _cancelSearch,
+                  header: Column(
+                    children: [
+                      SecondaryHeader(
+                        title: 'Choose an icon',
+                        leading: Navigator.of(context).canPop()
+                            ? const AppBackButton()
+                            : null,
+                        actions: [
+                          AppSearchButton(
+                            tooltip: 'Search icons',
+                            onPressed: _openSearch,
                           ),
+                        ],
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                        child: SegmentedPillTabBar(
+                          controller: _tabs,
+                          labels: const ['3D', 'Services', 'Banks'],
                         ),
-                        _IconTab(
-                          storageKey: 'brands',
+                      ),
+                    ],
+                  ),
+                ),
+                Expanded(
+                  child: TabBarView(
+                    controller: _tabs,
+                    children: [
+                      ValueListenableBuilder<List<String>>(
+                        valueListenable: CustomIcons.keys,
+                        builder: (context, custom, _) => _IconTab(
+                          storageKey: '3d',
                           sections: [
+                            if (custom.isNotEmpty)
+                              (title: 'Your icons', keys: custom),
                             (
-                              title: 'Services & subscriptions',
-                              keys: _serviceKeys,
+                              title: custom.isNotEmpty ? 'Built in' : null,
+                              keys: appIconKeys,
                             ),
-                            (
-                              title: 'Payments, cards & shopping',
-                              keys: _paymentKeys,
-                            ),
-                            (title: 'Brokers', keys: _brokerKeys),
                           ],
                           selectedKey: widget.selectedKey,
                           query: _search.text.trim().toLowerCase(),
                         ),
-                        _IconTab(
-                          storageKey: 'banks',
-                          sections: _bankSections
-                              .map(
-                                (s) =>
-                                    (title: s.title as String?, keys: s.keys),
-                              )
-                              .toList(),
-                          selectedKey: widget.selectedKey,
-                          query: _search.text.trim().toLowerCase(),
-                        ),
-                      ],
-                    ),
+                      ),
+                      _IconTab(
+                        storageKey: 'brands',
+                        sections: [
+                          (
+                            title: 'Services & subscriptions',
+                            keys: _serviceKeys,
+                          ),
+                          (
+                            title: 'Payments, cards & shopping',
+                            keys: _paymentKeys,
+                          ),
+                          (title: 'Brokers', keys: _brokerKeys),
+                        ],
+                        selectedKey: widget.selectedKey,
+                        query: _search.text.trim().toLowerCase(),
+                      ),
+                      _IconTab(
+                        storageKey: 'banks',
+                        sections: _bankSections
+                            .map(
+                              (s) => (title: s.title as String?, keys: s.keys),
+                            )
+                            .toList(),
+                        selectedKey: widget.selectedKey,
+                        query: _search.text.trim().toLowerCase(),
+                      ),
+                    ],
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
