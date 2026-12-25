@@ -116,6 +116,14 @@ void main() {
       expect(find.text('Free forever').hitTestable(), findsOneWidget);
       expect(find.text('Transactions'), findsOneWidget);
       expect(find.text('Loans & EMIs'), findsOneWidget);
+      expect(find.text('Unlimited stocks'), findsOneWidget);
+      expect(find.text('7 mutual funds'), findsOneWidget);
+      expect(find.text('7 ETFs'), findsOneWidget);
+      expect(find.text('3 crypto holdings'), findsOneWidget);
+      expect(find.text('3 metal holdings'), findsOneWidget);
+      expect(find.text('3 forex holdings'), findsOneWidget);
+      expect(find.text('7 category budgets'), findsOneWidget);
+      expect(find.text('Total monthly budget'), findsOneWidget);
       expect(find.byKey(const Key('pro-purchase')).hitTestable(), findsNothing);
       expect(
         find.byKey(const ValueKey('pro-plan-yearly')).hitTestable(),

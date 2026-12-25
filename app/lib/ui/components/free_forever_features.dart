@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../domain/holding.dart';
 import '../../state/pro_controller.dart';
 import 'common.dart';
 
@@ -19,6 +20,12 @@ class FreeForeverFeatures extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final limited = ProController.enforceLimits;
+    String holdingLabel(HoldingKind kind, String label) {
+      if (!limited) return label;
+      final count = ProController.freeHoldingsOf(kind);
+      return count == null ? 'Unlimited $label' : '$count $label';
+    }
+
     final features = <String>[
       'Transactions',
       'Accounts',
@@ -28,11 +35,19 @@ class FreeForeverFeatures extends StatelessWidget {
       if (smsSupported) 'Auto SMS tracking',
       'Home dashboard',
       'Spending charts',
-      limited ? '${ProController.freeBudgets} budgets' : 'Budgets',
+      limited
+          ? '${ProController.freeBudgets} category budgets'
+          : 'Category budgets',
+      'Total monthly budget',
       'Recurring bills',
       'Debts & paybacks',
       'Loans & EMIs',
-      'Portfolio tracking',
+      holdingLabel(HoldingKind.stock, 'stocks'),
+      holdingLabel(HoldingKind.fund, 'mutual funds'),
+      holdingLabel(HoldingKind.etf, 'ETFs'),
+      holdingLabel(HoldingKind.crypto, 'crypto holdings'),
+      holdingLabel(HoldingKind.metal, 'metal holdings'),
+      holdingLabel(HoldingKind.forex, 'forex holdings'),
       'Everyday tools',
       'Import statements',
       'Export data',
@@ -100,13 +115,6 @@ class FreeForeverFeatures extends StatelessWidget {
                       )
                   else
                     for (final label in features) feature(label),
-                  if (limited) ...[
-                    const Divider(height: 18),
-                    Text(
-                      'Portfolio: unlimited stocks, 7 mutual funds and 7 ETFs, 3 each of crypto, metals and foreign currencies.',
-                      style: theme.textTheme.bodySmall?.copyWith(height: 1.4),
-                    ),
-                  ],
                   if (driveSupported) ...[
                     const Divider(height: 18),
                     Text(

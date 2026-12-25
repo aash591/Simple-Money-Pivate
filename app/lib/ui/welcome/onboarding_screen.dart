@@ -18,6 +18,7 @@ import '../../state/appearance_controller.dart';
 import '../../state/main_currency_controller.dart';
 import '../../state/onboarding.dart';
 import '../../state/pro_promotion.dart';
+import '../../state/pro_controller.dart';
 import '../../state/sms_import_store.dart';
 import '../../state/sync_controller.dart';
 import '../../state/transaction_store.dart';
@@ -34,11 +35,12 @@ import '../more/settings/sync/sync_flow.dart';
 import 'backup_welcome_screen.dart';
 import 'onboarding_design.dart';
 import 'onboarding_appearance.dart';
+import 'onboarding_pro_benefits.dart';
 import '../components/common.dart';
 import '../components/free_forever_features.dart';
 import 'setup_art.dart';
 
-enum _Step { welcome, currency, appearance, backup, sms, accounts, save }
+enum _Step { welcome, pro, currency, appearance, backup, sms, accounts, save }
 
 /// The first-open setup, one step at a time with its buttons at the bottom:
 /// a welcome that lists what comes next, the main currency (guessed from the
@@ -168,6 +170,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       } catch (_) {}
     }
     final setup = [
+      if (_freshForPromotion &&
+          (ProController.enforceLimits || ProController.instance.aiRequiresPro))
+        _Step.pro,
       if (currency) _Step.currency,
       if (_freshForPromotion &&
           mounted &&
@@ -364,7 +369,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         _index > 0 &&
         !_saving &&
         !_asking &&
-        !(_step == _Step.backup &&
+        !((_step == _Step.backup || _step == _Step.pro) &&
             (widget.sync?.connecting == true ||
                 widget.sync?.restoring == true))) {
       setState(() => _index--);
@@ -437,27 +442,15 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               _Step.welcome => _WelcomeContent(
                 smsSupported: _sms.supported,
                 driveSupported: widget.sync?.supported ?? false,
-                currency: _currency,
               ),
+              _Step.pro => _proContent(context),
               _Step.currency => _currencyContent(context),
-              _Step.appearance => Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  OnboardingAppearance(
-                    includeProIntroduction: !_steps!.contains(_Step.backup),
-                  ),
-                  if (widget.sync case final sync?
-                      when sync.supported &&
-                          !_steps!.contains(_Step.backup)) ...[
-                    const SizedBox(height: 16),
-                    ProPreviewCard(sync: sync),
-                  ],
-                ],
+              _Step.appearance => const OnboardingAppearance(
+                includeProIntroduction: false,
               ),
-              _Step.backup => BackupWelcomeContent(
-                proPreview: ProPreviewCard(sync: widget.sync!),
-              ),
+              _Step.backup => const BackupWelcomeContent(),
               _Step.sms => _SmsContent(
+                currency: _currency,
                 denied: _smsDenied,
                 alreadyOn: _smsWasOn,
               ),
@@ -469,6 +462,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       ),
       switch (step) {
         _Step.welcome => _welcomeBar(),
+        _Step.pro => _proBar(),
         _Step.currency => _currencyBar(),
         _Step.appearance => Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
@@ -582,6 +576,46 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       child: PillButton(label: 'Get started', onPressed: _next),
     ),
   );
+
+  Widget _proContent(BuildContext context) {
+    final sync = widget.sync;
+    return OnboardingStage(
+      art: Icon(
+        Icons.workspace_premium_rounded,
+        size: 94,
+        color: Theme.of(context).colorScheme.primary,
+      ),
+      title: 'Try all Pro features',
+      description: 'Extra tools to help you plan ahead. You can always continue with Free. No subscription starts here.',
+      children: [
+        const SizedBox(height: 16),
+        const OnboardingProBenefits(),
+        if (sync != null && sync.supported) ...[
+          const SizedBox(height: 12),
+          ProPreviewCard(sync: sync),
+        ],
+      ],
+    );
+  }
+
+  Widget _proBar() {
+    final sync = widget.sync;
+    Widget button(bool busy) => Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+      child: SizedBox(
+        width: double.infinity,
+        child: PillButton(label: 'Continue', onPressed: busy ? null : _next),
+      ),
+    );
+    return sync == null
+        ? button(false)
+        : ListenableBuilder(
+            listenable: sync,
+            builder: (context, _) => button(
+              sync.connecting || sync.restoring || sync.activatingPreview,
+            ),
+          );
+  }
 
   Widget _currencyBar() => Padding(
     padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
@@ -896,15 +930,13 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 }
 
 /// The first page shows what this app does, before asking for permissions
-/// or an account. SMS examples are only shown on supported platforms.
+/// or an account. SMS examples belong on the separate SMS page.
 class _WelcomeContent extends StatelessWidget {
   const _WelcomeContent({
     required this.smsSupported,
     required this.driveSupported,
-    this.currency,
   });
   final bool smsSupported, driveSupported;
-  final Currency? currency;
 
   @override
   Widget build(BuildContext context) => OnboardingStage(
@@ -919,10 +951,6 @@ class _WelcomeContent extends StatelessWidget {
         smsSupported: smsSupported,
         driveSupported: driveSupported,
       ),
-      if (smsSupported) ...[
-        const SizedBox(height: 14),
-        OnboardingSmsExample(currency: currency),
-      ],
       const SizedBox(height: 12),
       const OnboardingTrust(),
     ],
@@ -932,7 +960,12 @@ class _WelcomeContent extends StatelessWidget {
 /// Describe access before any Android prompt; an already-enabled setting
 /// stays enabled without a redundant permission question.
 class _SmsContent extends StatelessWidget {
-  const _SmsContent({this.denied = false, this.alreadyOn = false});
+  const _SmsContent({
+    this.denied = false,
+    this.alreadyOn = false,
+    this.currency,
+  });
+  final Currency? currency;
   final bool denied, alreadyOn;
 
   @override
@@ -961,6 +994,8 @@ class _SmsContent extends StatelessWidget {
         ),
       ],
       if (!alreadyOn) ...[
+        const SizedBox(height: 14),
+        OnboardingSmsExample(currency: currency),
         const SizedBox(height: 12),
         Text(
           'Android will ask to allow SMS and notifications. Skip to enter transactions yourself.',

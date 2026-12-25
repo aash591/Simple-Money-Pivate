@@ -186,6 +186,12 @@ void main() {
     );
   }
 
+  Future<void> leavePro(WidgetTester tester) async {
+    await waitFor(tester, () => shows('Try all Pro features'));
+    expect(find.text('Free forever'), findsNothing);
+    await tester.tap(find.text('Continue'));
+  }
+
   Future<SharedPreferences> prefs() => SharedPreferences.getInstance();
 
   testWidgets(
@@ -207,6 +213,10 @@ void main() {
       expect(sync.activations, 1);
       expect(find.text('Free backup only'), findsNothing);
       await tester.tap(find.text('Continue'));
+      await waitFor(tester, () => shows('Sync and back up'));
+      expect(find.text('Free backup only'), findsNothing);
+      expect(find.byKey(const Key('activate-pro-preview')), findsNothing);
+      await tester.tap(find.text('Continue'));
       await waitFor(tester, () => shows('Not now'));
       await tester.tap(find.text('Not now'));
       await waitFor(tester, () => shows('Track spending automatically'));
@@ -221,17 +231,21 @@ void main() {
     addTearDown(sync.dispose);
     await open(tester, sync: sync);
     await waitFor(tester, () => shows('Welcome to Simple Money'));
-    expect(find.bySemanticsLabel('Step 1 of 5'), findsOneWidget);
+    expect(find.bySemanticsLabel('Step 1 of 6'), findsOneWidget);
     expect(find.text('Free forever'), findsOneWidget);
     expect(find.text('Auto SMS tracking'), findsOneWidget);
     expect(find.text('Drive backup'), findsOneWidget);
-    expect(find.text('7 budgets'), findsOneWidget);
-    expect(shows('7 mutual funds and 7 ETFs'), isTrue);
+    expect(find.text('7 category budgets'), findsOneWidget);
+    expect(find.text('Total monthly budget'), findsOneWidget);
+    expect(find.text('Unlimited stocks'), findsOneWidget);
+    expect(find.text('7 mutual funds'), findsOneWidget);
+    expect(find.text('7 ETFs'), findsOneWidget);
+    expect(find.text('3 crypto holdings'), findsOneWidget);
+    expect(find.text('3 metal holdings'), findsOneWidget);
+    expect(find.text('3 forex holdings'), findsOneWidget);
+    expect(shows('Portfolio: unlimited stocks'), isFalse);
     expect(find.byKey(const Key('activate-pro-preview')), findsNothing);
-    expect(
-      tester.getTopLeft(find.text('Free forever')).dy,
-      lessThan(tester.getTopLeft(find.byType(OnboardingSmsExample)).dy),
-    );
+    expect(find.byType(OnboardingSmsExample), findsNothing);
 
     expect(shows('same Google account'), isTrue);
     expect(shows('No Simple Money account needed'), isTrue);
@@ -239,7 +253,8 @@ void main() {
     final heroSize = tester.getSize(find.byType(HeroSlot).last);
     await tester.tap(find.text('Get started'));
     await waitFor(tester, () => shows('Try all Pro features'));
-    expect(find.text('Free backup only'), findsOneWidget);
+    expect(find.text('Free backup only'), findsNothing);
+    expect(find.text('Free forever'), findsNothing);
     expect(find.byKey(const Key('activate-pro-preview')), findsOneWidget);
     expect(
       tester.getTopLeft(find.text('What Pro adds')).dy,
@@ -248,12 +263,18 @@ void main() {
       ),
     );
 
+    expect(shows('No subscription starts here'), isTrue);
+    await tester.tap(find.text('Continue'));
+    await waitFor(tester, () => shows('Sync and back up'));
+    expect(find.text('Free backup only'), findsOneWidget);
+    expect(find.byKey(const Key('activate-pro-preview')), findsNothing);
+    expect(shows('What Pro adds'), isFalse);
     expect(shows('Free keeps Android devices separate'), isTrue);
     expect(shows('No Simple Money account needed'), isTrue);
     // Says where the backup lives, before asking to sign in.
     expect(shows('private, hidden app data folder'), isTrue);
     expect(shows('Only Simple Money can access its app data'), isTrue);
-    expect(find.bySemanticsLabel('Step 2 of 5'), findsOneWidget);
+    expect(find.bySemanticsLabel('Step 3 of 6'), findsOneWidget);
     // The picture is the same size and in the same place on every page.
     expect(tester.getRect(find.byType(HeroSlot).last).top, heroTop);
     expect(tester.getSize(find.byType(HeroSlot).last), heroSize);
@@ -267,7 +288,7 @@ void main() {
     // Back returns to the backup step, including the visible affordance
     // needed on desktop.
     await tester.tap(find.byKey(const Key('onboarding-back')));
-    await waitFor(tester, () => shows('Try all Pro features'));
+    await waitFor(tester, () => shows('Sync and back up'));
     await tester.tap(find.text('Skip'));
     await waitFor(tester, () => shows('Track spending automatically'));
 
@@ -306,6 +327,7 @@ void main() {
     );
     await waitFor(tester, () => shows('Welcome to Simple Money'));
     await tester.tap(find.text('Get started'));
+    await leavePro(tester);
     await waitFor(tester, () => shows('Each account can still keep'));
     expect(find.text('USD'), findsOneWidget);
     await tester.tap(find.text('Continue'));
@@ -321,6 +343,7 @@ void main() {
     await open(tester);
     await waitFor(tester, () => shows('Welcome to Simple Money'));
     await tester.tap(find.text('Get started'));
+    await leavePro(tester);
     await waitFor(tester, () => shows('Track spending automatically'));
     await tester.tap(find.text('Skip'));
     await waitFor(tester, () => done);
@@ -332,6 +355,7 @@ void main() {
     await open(tester);
     await waitFor(tester, () => shows('Welcome to Simple Money'));
     await tester.tap(find.text('Get started'));
+    await leavePro(tester);
     await waitFor(tester, () => shows('Track spending automatically'));
     expect(shows('Recognize supported bank messages'), isTrue);
     expect(
@@ -354,6 +378,7 @@ void main() {
     await open(tester);
     await waitFor(tester, () => shows('Welcome to Simple Money'));
     await tester.tap(find.text('Get started'));
+    await leavePro(tester);
     await waitFor(tester, () => shows('Track spending automatically'));
     await tester.tap(find.text('Allow SMS'));
     await waitFor(tester, () => shows('Permission was not given'));
@@ -392,6 +417,7 @@ void main() {
     await open(tester);
     await waitFor(tester, () => shows('Welcome to Simple Money'));
     await tester.tap(find.text('Get started'));
+    await leavePro(tester);
     await waitFor(tester, () => shows('Track spending automatically'));
     await tester.tap(find.text('Allow SMS'));
     await waitFor(tester, () => inbox.requests == 1);
@@ -401,7 +427,7 @@ void main() {
     expect(shows('Check your balances'), isFalse);
     expect(inbox.requests, 1);
     expect(store.enabled, isTrue);
-    expect(find.bySemanticsLabel('Step 3 of 4'), findsOneWidget);
+    expect(find.bySemanticsLabel('Step 4 of 5'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await tester.tap(find.text('Check accounts'));
     await waitFor(tester, () => shows('Check your balances'));
@@ -441,8 +467,8 @@ void main() {
         ),
       );
       await waitFor(tester, () => shows('Welcome to Simple Money'));
-      expect(find.byType(OnboardingSmsExample), findsOneWidget);
-      expect(shows('Suggested category'), isTrue);
+      expect(find.byType(OnboardingSmsExample), findsNothing);
+      expect(shows('Suggested category'), isFalse);
       expect(shows('No ads'), isTrue);
       expect(shows('Pro'), isFalse);
       final getStarted = find.text('Get started');
@@ -453,13 +479,18 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.getCenter(getStarted).dx, closeTo(700, 1));
       expect(tester.getRect(getStarted).bottom, lessThan(920));
-      expect(find.byType(OnboardingSmsExample), findsOneWidget);
+      expect(find.byType(OnboardingSmsExample), findsNothing);
       await tester.tap(getStarted);
+      await leavePro(tester);
       await waitFor(tester, () => shows('Track spending automatically'));
+      expect(find.byType(OnboardingSmsExample), findsOneWidget);
       expect(inbox.requests, 0);
+      await tester.binding.handlePopRoute();
+      await waitFor(tester, () => shows('Try all Pro features'));
       await tester.binding.handlePopRoute();
       await waitFor(tester, () => shows('Welcome to Simple Money'));
       await tester.tap(getStarted);
+      await leavePro(tester);
       await waitFor(tester, () => shows('Track spending automatically'));
       await tester.tap(find.text('Skip'));
       await waitFor(tester, () => done);
@@ -482,7 +513,8 @@ void main() {
       expect(shows('Auto SMS tracking'), isFalse);
       expect(shows('No ads'), isTrue);
       await tester.tap(find.text('Get started'));
-      await waitFor(tester, () => shows('Try all Pro features'));
+      await leavePro(tester);
+      await waitFor(tester, () => shows('Sync and back up'));
       await tester.tap(find.text('Skip'));
       await waitFor(tester, () => done);
       expect(inbox.requests, 0);
@@ -548,14 +580,13 @@ void main() {
       );
       await waitFor(tester, () => shows('Welcome to Simple Money'));
       await tester.tap(find.text('Get started'));
+      await leavePro(tester);
       await waitFor(tester, () => shows('Choose your currency'));
       expect(find.text('INR'), findsOneWidget);
       await tester.tap(find.text('Continue'));
       await waitFor(tester, () => shows('Make it yours'));
       expect(shows('Simple is free'), isTrue);
-      expect(shows('cash-flow forecasts'), isTrue);
-      expect(shows('all-device sync'), isTrue);
-      expect(shows('No subscription starts here'), isTrue);
+      expect(shows('What Pro adds'), isFalse);
       final aurora = find.byKey(const ValueKey('onboarding-look-aurora'));
       await tester.tap(aurora);
       await waitFor(
@@ -594,7 +625,7 @@ void main() {
       await waitFor(tester, () => appearance.style == AppStyle.aurora);
       expect((await prefs()).getString('ui_style'), 'aurora');
       expect(appearance.previewEnd(PreviewLook.style), isNull);
-      expect(shows('Already included with your Pro plan'), isTrue);
+      expect(shows('What Pro adds'), isFalse);
       await tester.tap(find.text('Skip'));
       await waitFor(tester, () => shows('Track spending automatically'));
       await tester.tap(find.text('Skip'));
@@ -743,6 +774,11 @@ void main() {
       );
       await shot('01b-free-details');
       await tester.tap(find.text('Get started'));
+      await waitFor(tester, () => shows('Try all Pro features'));
+      await shot('01c-pro');
+      await tester.ensureVisible(find.byKey(const Key('activate-pro-preview')));
+      await shot('01d-preview-action');
+      await tester.tap(find.text('Continue'));
       await waitFor(tester, () => shows('Choose your currency'));
       await shot('02-currency');
       await tester.tap(find.text('Continue'));
@@ -761,10 +797,8 @@ void main() {
       tester.view.physicalSize = const Size(390, 844);
       await tester.pumpAndSettle();
       await tester.tap(find.text('Continue'));
-      await waitFor(tester, () => shows('Try all Pro features'));
+      await waitFor(tester, () => shows('Sync and back up'));
       await shot('03-backup');
-      await tester.ensureVisible(find.byKey(const Key('activate-pro-preview')));
-      await shot('03b-preview-action');
       await tester.tap(find.text('Skip'));
       await waitFor(tester, () => shows('Track spending automatically'));
       await shot('04-sms');
@@ -789,9 +823,10 @@ void main() {
     await open(tester);
     await waitFor(tester, () => shows('Welcome to Simple Money'));
     await tester.tap(find.text('Get started'));
+    await leavePro(tester);
     await waitFor(tester, () => shows('SMS tracking is already on'));
     expect(find.text('Skip'), findsNothing);
-    expect(find.bySemanticsLabel('Step 2 of 2'), findsOneWidget);
+    expect(find.bySemanticsLabel('Step 3 of 3'), findsOneWidget);
     await tester.tap(find.text('Finish'));
     await waitFor(tester, () => done);
     expect(inbox.requests, 1);
