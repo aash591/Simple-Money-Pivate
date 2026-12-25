@@ -22,6 +22,7 @@ import '../../components/feature_page.dart';
 import '../debts/debt_widgets.dart';
 import 'loan_action_sheet.dart';
 import 'loan_repayment_revision_sheet.dart';
+import 'loan_repayment_planner_screen.dart';
 import 'loan_flow_screen.dart';
 import 'loan_payoff_chart.dart';
 import 'loan_payment_details.dart';
@@ -244,6 +245,22 @@ class _LoanDetailScreenState extends State<LoanDetailScreen>
                     'Choose a repayment account when recording your payment.',
                   ),
               ],
+            ),
+          ),
+          const SizedBox(height: 22),
+        ],
+        if (!loan.closed) ...[
+          MoneyCard(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+            child: TextButton.icon(
+              onPressed: () => Navigator.push(
+                context,
+                FeatureRoute<void>(
+                  LoanRepaymentPlannerScreen(store: widget.store, id: loan.id),
+                ),
+              ),
+              icon: const Icon(Icons.calculate_outlined),
+              label: const Text('Plan extra repayments'),
             ),
           ),
           const SizedBox(height: 22),

@@ -842,7 +842,15 @@ class Loan {
     DateTime asOf, {
     int maxPayments = 600,
     DateTime? through,
+    int extraPerPayment = 0,
+    int extraPrincipal = 0,
+    DateTime? extraDate,
   }) {
+    if (extraPerPayment < 0 ||
+        extraPrincipal < 0 ||
+        (extraPrincipal > 0 && extraDate == null)) {
+      throw ArgumentError('Enter nonnegative extra principal and a date.');
+    }
     if (!terms.mode.amortises || !canEstimateCurrent || emi <= 0) return [];
     final today = DateTime(asOf.year, asOf.month, asOf.day);
     if (unpaidInterestAt(today) == null) return [];
@@ -851,9 +859,36 @@ class Loan {
     var balance = outstanding;
     var due = nextDue.isBefore(today) ? today : nextDue;
     var index = 0;
+    var prepaymentPending = extraPrincipal > 0;
     for (var i = 0; i < maxPayments; i++) {
       // A bounded cash-flow forecast needs no simulation beyond its final day.
       if (through != null && due.isAfter(through)) return rows;
+      // Hypothetical principal-only payment, before the regular EMI on
+      // the same day. Preserve already accrued interest; never waive it.
+      if (prepaymentPending && !extraDate!.isAfter(due)) {
+        prepaymentPending = false;
+        final extra = math.min(balance, extraPrincipal);
+        if (extra > 0) {
+          balance -= extra;
+          simulated.add(
+            LoanEvent(
+              id: -maxPayments - 1,
+              kind: LoanEventKind.partPayment,
+              date: extraDate,
+              principal: extra,
+            ),
+          );
+          rows.add(LoanInstallment(0, extraDate, extra, 0, balance));
+          final atExtra = Loan(
+            id: id,
+            terms: terms,
+            accountId: accountId,
+            events: simulated,
+          ).unpaidInterestAt(extraDate);
+          if (atExtra == null) return [];
+          if (balance == 0 && atExtra == 0) return rows;
+        }
+      }
       final forecast = Loan(
         id: id,
         terms: terms,
@@ -864,7 +899,7 @@ class Loan {
       if (accrued == null) return [];
       if (balance == 0 && accrued == 0) return rows;
       final interest = math.min(emi, accrued);
-      var principal = math.min(balance, emi - interest);
+      var principal = math.min(balance, emi - interest + extraPerPayment);
       // Rounding the EMI leaves a few rupees over, which lenders add to the
       // last instalment rather than billing a month more for them.
       if (paid + i + 1 == plannedPaymentCount &&

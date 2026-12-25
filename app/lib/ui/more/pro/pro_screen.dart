@@ -82,6 +82,12 @@ class _ProScreenState extends State<ProScreen>
       ),
     if (ProController.enforceLimits) ...[
       const ThanksPerk(
+        Icons.calculate_outlined,
+        Color(0xff0f9d7a),
+        'Loan repayment planner',
+        'Compare extra payments on supported monthly EMI loans',
+      ),
+      const ThanksPerk(
         Icons.savings_rounded,
         Color(0xff0f9d7a),
         'Savings goals',
