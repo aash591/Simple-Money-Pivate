@@ -88,19 +88,52 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('50%'), findsOneWidget);
+      expect(find.text('50% repaid'), findsOneWidget);
       expect(find.text('₹600'), findsNWidgets(2));
       expect(
         tester
-            .widget<CircularProgressIndicator>(
-              find.byType(CircularProgressIndicator),
+            .widget<LinearProgressIndicator>(
+              find.byType(LinearProgressIndicator),
             )
             .value,
         0.5,
       );
+      final repaidLabel = tester.getTopLeft(find.text('Repaid'));
+      final remainingLabel = tester.getTopLeft(find.text('Remaining'));
+      expect(repaidLabel.dy, closeTo(remainingLabel.dy, 0.01));
+      expect(remainingLabel.dx, greaterThan(repaidLabel.dx));
       expect(tester.takeException(), isNull);
     },
   );
+  testWidgets('Loan progress is compact and never rounds up to paid off', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: appTheme(Brightness.dark),
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: LoanProgressCard(
+              loans: [Loan(id: 1, terms: terms(balance: 1), accountId: 1)],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('99% repaid'), findsOneWidget);
+    expect(find.text('100% repaid'), findsNothing);
+    expect(tester.getSize(find.byType(LoanProgressCard)).height, lessThan(220));
+    expect(
+      find.text('Principal only · excludes interest & fees'),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+  });
   late AppDatabase db;
   late int cash;
   late LoanRepository repository;
