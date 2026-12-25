@@ -1139,7 +1139,10 @@ extension _AgentToolDefinitions on AgentTools {
       description:
           'Sets up a loan from a statement or sanction letter, for the user '
           'to approve. Copy what it says; the app checks the sums and finds '
-          'each payment in the ledger, so nothing is recorded twice. It also '
+          'each payment in the ledger, so nothing is recorded twice. If a '
+          'statement lists only total interest, provide its principal outstanding '
+          'and every payment amount, omit per-payment interest, and let the app '
+          'reconcile and mark the splits as estimates. It also '
           'returns related_sms: bank SMS (saved, waiting for review or '
           'unparsed) that look like this loan\'s repayments but aren\'t in '
           'it. Ask the user which are, then call again adding those as '
@@ -1233,8 +1236,9 @@ extension _AgentToolDefinitions on AgentTools {
           'charges': {
             'type': 'string',
             'description':
-                'Fees at the start that are not inside a payment. Fees taken '
-                'with an instalment go in that payment\'s fee instead.',
+                'Documented fees at the start that are not inside a payment. '
+                'Do not guess fees from the financed/disbursed difference. Fees '
+                'taken with an instalment go in that payment\'s fee instead.',
           },
           'charges_deducted': {
             'type': 'boolean',

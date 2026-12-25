@@ -217,6 +217,13 @@ class AgentLoans {
       outstanding,
       money,
     );
+    for (var i = 0; i < paid.length; i++) {
+      if (interests[i] < 0 || interests[i] > paid[i] - fees[i]) {
+        throw ArgumentError(
+          'Interest cannot exceed the amount of its payment.',
+        );
+      }
+    }
     final repaid = [
       for (var i = 0; i < paid.length; i++) paid[i] - fees[i] - interests[i],
     ];
@@ -368,16 +375,55 @@ class AgentLoans {
         'every payment from the start, or send only outstanding.',
       );
     }
-    final weights = scheduled.length * (scheduled.length + 1) ~/ 2;
+    // The aggregate interest is fixed by the lender's stated balance. A
+    // declining sequence 19..1 is not a reducing-balance estimate: the last
+    // payment could still be on a large remaining principal. Weight each
+    // unsplit EMI by an approximate balance before it, using the actual
+    // payment amounts and principal reduction. Preserve exact minor units.
+    final capacity = [for (var i = 0; i < paid.length; i++) paid[i] - fees[i]];
+    final scheduledCapacity = scheduled.fold<int>(0, (n, i) => n + capacity[i]);
+    final partPrincipal = payments.indexed.fold<int>(
+      0,
+      (n, entry) => n + (entry.$2.partPayment ? capacity[entry.$1] : 0),
+    );
+    final scheduledPrincipal = principal - outstanding - partPrincipal;
+    if (total > scheduledCapacity || scheduledPrincipal < 0) {
+      throw ArgumentError(
+        'Payments and part-payments do not reconcile with outstanding.',
+      );
+    }
     final result = List.filled(payments.length, 0);
-    var shared = 0;
-    for (final (n, i) in scheduled.indexed) {
-      final last = n == scheduled.length - 1;
-      final share = last
-          ? total - shared
-          : (total * (scheduled.length - n) / weights).round();
+    if (total == 0) return result;
+    if (scheduledCapacity == 0) {
+      throw ArgumentError(
+        'Give the interest-bearing payments from the statement.',
+      );
+    }
+    final weights = List.filled(payments.length, 0.0);
+    var balance = principal.toDouble();
+    for (final (i, payment) in payments.indexed) {
+      if (payment.partPayment) {
+        balance -= capacity[i];
+      } else {
+        weights[i] = balance > 0 ? balance : 1.0;
+        balance -= scheduledPrincipal * capacity[i] / scheduledCapacity;
+      }
+    }
+    var remaining = total;
+    var remainingWeight = scheduled.fold<double>(0, (n, i) => n + weights[i]);
+    var remainingCapacity = scheduledCapacity;
+    for (final i in scheduled) {
+      remainingCapacity -= capacity[i];
+      final proportional = remainingWeight > 0
+          ? (remaining * weights[i] / remainingWeight).round()
+          : remaining;
+      // Leave enough interest for later EMIs without exceeding any payment.
+      final low = (remaining - remainingCapacity).clamp(0, capacity[i]);
+      final high = remaining.clamp(0, capacity[i]);
+      final share = proportional.clamp(low, high);
       result[i] = share;
-      shared += share;
+      remaining -= share;
+      remainingWeight -= weights[i];
     }
     return result;
   }
@@ -567,6 +613,16 @@ class AgentLoans {
       });
     }
     final repaid = p.principal - p.left;
+    final interestPaid = p.interests.fold<int>(
+      0,
+      (n, interest) => n + interest,
+    );
+    final interestSplitEstimated =
+        interestPaid > 0 &&
+        p.payments.isNotEmpty &&
+        p.payments.every((payment) => payment.interest == null) &&
+        input.rate != 0;
+
     final found = p.matched.whereType<LedgerCandidate>().length;
     final emiCount = p.payments.where((x) => !x.partPayment).length;
     final next = fixed && p.left > 0
@@ -611,6 +667,8 @@ class AgentLoans {
       'adoptDisbursal': p.disbursal?.id,
       'adoptCharges': p.chargesPaid?.id,
       'unpaidInterest': p.unpaidInterest,
+      if (input.asOf != null) 'statementAsOf': _iso(input.asOf!),
+      if (interestSplitEstimated) 'interestSplitEstimated': true,
       'payments': [
         for (final (i, payment) in p.payments.indexed)
           {
@@ -658,6 +716,10 @@ class AgentLoans {
         'paid_from': account.name,
         'repaid': _plain(repaid, account.digits),
         'left': _plain(p.left, account.digits),
+        if (p.payments.isNotEmpty)
+          'interest_paid': _plain(interestPaid, account.digits),
+        if (input.asOf != null) 'statement_as_of': _iso(input.asOf!),
+        if (interestSplitEstimated) 'interest_split_estimated': true,
         if (next != null) 'next_due': _iso(next),
         if (p.payments.isNotEmpty) ...{
           'payments_found_in_ledger': found,

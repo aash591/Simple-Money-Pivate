@@ -394,6 +394,83 @@ void main() {
       );
     });
 
+    test(
+      'statement totals constrain an estimated reducing-balance split',
+      () async {
+        final reply = await call('suggest_loan', {
+          'lender': 'Demo Finance',
+          'amount': '100000',
+          'rate': 12,
+          'months': 48,
+          'emi': '2500',
+          'start_date': '2025-01-05',
+          'first_due': '2025-02-05',
+          'outstanding': '70000',
+          'as_of': '2026-07-31',
+          'paid_from_account_id': hdfc,
+          'payments': [
+            for (var i = 0; i < 18; i++)
+              {
+                'date': DateTime(
+                  2025,
+                  2 + i,
+                  5,
+                ).toIso8601String().substring(0, 10),
+                'amount': '2500',
+              },
+          ],
+        });
+        expect(reply['error'], isNull);
+        expect(reply['left'], '70000.00');
+        expect(reply['interest_paid'], '15000.00');
+        expect(reply['statement_as_of'], '2026-07-31');
+        expect(reply['interest_split_estimated'], isTrue);
+        final suggestion = (await tools.suggestions.load()).single;
+        expect(suggestion.payload['interestSplitEstimated'], isTrue);
+        final rows = (suggestion.payload['payments'] as List).cast<Map>();
+        final shares = rows.map((p) => p['interest'] as int).toList();
+        expect(shares.fold(0, (a, b) => a + b), 1500000);
+        expect(shares.first, greaterThan(shares.last));
+        // With 70% of principal still owed, the final recorded month's interest
+        // can't plausibly be only 1/18 of the first (the old triangular split).
+        expect(shares.last / shares.first, greaterThan(.65));
+        expect(shares.every((n) => n >= 0 && n <= 250000), isTrue);
+        final before = await balance(hdfc);
+        expect(await tools.suggestions.apply(suggestion.id), isNull);
+        final loan = (await LoanRepository(db).load()).single;
+        expect(loan.outstanding, 7000000);
+        expect(loan.interestPaid, 1500000);
+        expect(await balance(hdfc), before);
+      },
+    );
+
+    test('estimated splits never exceed payment capacity', () async {
+      final reply = await call('suggest_loan', {
+        'lender': 'Demo Finance',
+        'amount': '100000',
+        'rate': 12,
+        'months': 48,
+        'emi': '2500',
+        'start_date': '2026-01-05',
+        'first_due': '2026-02-05',
+        'outstanding': '99000',
+        'paid_from_account_id': hdfc,
+        'payments': [
+          {'date': '2026-02-05', 'amount': '200'},
+          {'date': '2026-03-05', 'amount': '2500'},
+        ],
+      });
+      expect(reply['error'], isNull);
+      final rows =
+          ((await tools.suggestions.load()).single.payload['payments'] as List)
+              .cast<Map>();
+      expect(rows[0]['interest'], lessThanOrEqualTo(20000));
+      expect(
+        rows.fold<int>(0, (sum, p) => sum + (p['interest'] as int)),
+        170000,
+      );
+    });
+
     test('adopts the money received and charges paid', () async {
       final landed = await saved(
         4900000,
@@ -947,7 +1024,10 @@ void main() {
       await show(tester);
       expect(find.text('Phone · Bajaj Finance'), findsOneWidget);
       expect(find.text('New loan · Monthly EMI'), findsOneWidget);
-      expect(find.text('Left to repay'), findsOneWidget);
+      expect(find.text('Principal left'), findsOneWidget);
+      expect(find.text('Principal repaid'), findsOneWidget);
+      expect(find.text('Statement date'), findsOneWidget);
+      expect(find.text('Interest paid'), findsOneWidget);
       expect(find.text('No interest'), findsOneWidget);
       expect(find.text('2 Dec 2026'), findsOneWidget);
       expect(find.text('5 of 6 found'), findsOneWidget);
@@ -980,6 +1060,66 @@ void main() {
       await settle(tester);
       expect(find.byType(TransactionSheet), findsOneWidget);
     });
+
+    testWidgets(
+      'confirmed unread SMS is shown as a real balance change before approval',
+      (tester) async {
+        tester.view.physicalSize = const Size(390, 2000);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        late int before;
+        await tester.runAsync(() async {
+          tools = AgentTools(
+            db,
+            missedSms: (_) async => [
+              ReportableSms(
+                'demo-unread',
+                BankSms(
+                  sender: 'VM-SBIINB',
+                  body: 'Rs 2,150.00 debited from a/c **2199 towards BAJAJ FINANCE EMI',
+                  receivedAt: DateTime(2026, 11, 2, 10),
+                ),
+                ReportableKind.missed,
+                'noRule',
+                null,
+              ),
+            ],
+          );
+          for (final month in [6, 7, 8, 9, 10]) {
+            await saved(month == 6 ? 271900 : 215000, DateTime(2026, month, 2));
+          }
+          final first = await call('suggest_loan', bajaj());
+          final ref = (first['related_sms'] as List).cast<Map>().firstWhere(
+            (r) => r['kind'] == 'unparsed',
+          )['sms_id'];
+          final args = bajaj();
+          final payments = (args['payments'] as List).cast<Map>();
+          payments.last['sms_id'] = ref;
+          final confirmed = await call('suggest_loan', args);
+          expect(confirmed['payments_in_unread_sms'], 1);
+          before = await balance(sbi);
+        });
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: appTheme(Brightness.light),
+            home: AiSuggestionsScreen(database: db),
+          ),
+        );
+        await settle(tester);
+        expect(find.text('Unread bank message'), findsOneWidget);
+        expect(find.text('Saves to SBI'), findsOneWidget);
+        expect(find.text('6 of 6 found'), findsOneWidget);
+        expect(find.text('Stays the same'), findsNothing);
+        expect(find.byType(AppToggle), findsNothing);
+        await tester.tap(find.text('Approve'));
+        await settle(tester);
+        await tester.runAsync(
+          () async => expect(await balance(sbi), before - 215000),
+        );
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
 
     testWidgets('says what happens to the balance, and lets you choose', (
       tester,

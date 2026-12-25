@@ -51,7 +51,9 @@ class _LoanSuggestionPreviewState extends State<LoanSuggestionPreview> {
   List<Map> get _payments => (widget.payload['payments'] as List).cast<Map>();
 
   /// The loan as approving it would leave it.
-  late final Loan _loan = Loan(
+  late Loan _loan = _makeLoan();
+
+  Loan _makeLoan() => Loan(
     id: 0,
     accountId: widget.payload['accountId'] as int?,
     terms: LoanTerms.fromJson(
@@ -71,6 +73,12 @@ class _LoanSuggestionPreviewState extends State<LoanSuggestionPreview> {
         ),
     ],
   );
+
+  @override
+  void didUpdateWidget(covariant LoanSuggestionPreview oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.payload != widget.payload) _loan = _makeLoan();
+  }
 
   String _money(int minor) => loanMoney(_loan.terms, minor);
 
@@ -92,7 +100,7 @@ class _LoanSuggestionPreviewState extends State<LoanSuggestionPreview> {
         // A bank message waiting for review is saved into its own account.
         if (p['smsAccount'] case final int account) {
           move(account, -total);
-        } else if (p['offLedger'] != true) {
+        } else if (p['unparsed'] != null || p['offLedger'] != true) {
           move(paying, -total);
         }
       }
@@ -133,14 +141,17 @@ class _LoanSuggestionPreviewState extends State<LoanSuggestionPreview> {
               stamp: transactionStamp(date, showDate: true),
             );
       }
-      if (p['smsAccount'] case final int account) {
+      final smsAccount =
+          p['smsAccount'] as int? ??
+          (p['unparsed'] != null ? _loan.accountId : null);
+      if (smsAccount case final int account) {
         return TransactionRow(
           icon: Icon(
             Icons.sms_outlined,
             color: scheme.onSurfaceVariant,
             size: 28,
           ),
-          title: 'Bank message',
+          title: p['unparsed'] != null ? 'Unread bank message' : 'Bank message',
           subtitle:
               'Saves to ${widget.accountOf(account)?.name ?? 'your account'}',
           amount: '- ${_money(total)}',
@@ -222,7 +233,10 @@ class _LoanSuggestionPreviewState extends State<LoanSuggestionPreview> {
     final rows = _rows(context);
     final payments = _payments;
     final unmatched = payments.where(
-      (p) => p['transactionId'] == null && p['smsId'] == null,
+      (p) =>
+          p['transactionId'] == null &&
+          p['smsId'] == null &&
+          p['unparsed'] == null,
     );
     final found = payments.length - unmatched.length;
     final missing = unmatched.length;
@@ -272,6 +286,9 @@ class _LoanSuggestionPreviewState extends State<LoanSuggestionPreview> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               LoanValue('Loan amount', _money(terms.principal)),
+              if (DateTime.tryParse('${widget.payload['statementAsOf']}')
+                  case final DateTime asOf)
+                LoanValue('Statement date', loanDate(asOf)),
               LoanValue(
                 'Interest',
                 !terms.rateKnown
@@ -287,6 +304,16 @@ class _LoanSuggestionPreviewState extends State<LoanSuggestionPreview> {
                     _money(loan.emi),
                     if (terms.months > 0) '${terms.months} months',
                   ].join(' · '),
+                ),
+              if (payments.isNotEmpty)
+                LoanValue('Interest paid', _money(loan.interestPaid)),
+              if (widget.payload['interestSplitEstimated'] == true)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 4),
+                  child: Text(
+                    'EMI splits estimated from statement totals.',
+                    style: muted,
+                  ),
                 ),
               if (loan.charges > 0) LoanValue('Charges', _money(loan.charges)),
               if (loan.emi > 0 && !loan.closed)
@@ -387,8 +414,9 @@ class _Progress extends StatelessWidget {
           runSpacing: 8,
           spacing: 16,
           children: [
-            amount('Left to repay', left, CrossAxisAlignment.start),
-            if (repaid > 0) amount('Repaid', repaid, CrossAxisAlignment.end),
+            amount('Principal left', left, CrossAxisAlignment.start),
+            if (repaid > 0)
+              amount('Principal repaid', repaid, CrossAxisAlignment.end),
           ],
         ),
         if (repaid > 0) ...[
