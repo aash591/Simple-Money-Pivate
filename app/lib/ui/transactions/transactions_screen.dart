@@ -126,6 +126,7 @@ class TransactionsScreen extends StatefulWidget {
     this.initialAccountId,
     this.initialPeriod,
     this.initialCategoryId,
+    this.initialLoan,
     this.initialCurrency,
     this.initialType,
     this.parentHandlesBack = false,
@@ -163,6 +164,9 @@ class TransactionsScreen extends StatefulWidget {
 
   /// Category or its children; zero is uncategorized. Null means all.
   final int? initialCategoryId;
+
+  /// Open directly on the expense entries belonging to this loan.
+  final Loan? initialLoan;
   final TransactionType? initialType;
 
   /// The currency the totals open on, with [initialCategoryId].
@@ -457,7 +461,21 @@ class TransactionsScreenState extends State<TransactionsScreen>
       }
     } else if (widget.initialMonth != null) {
       _period.select(PeriodKind.month, anchor: widget.initialMonth);
-      if (widget.initialCategoryId case final id?) _showCategoryIn(id);
+      if (widget.initialLoan case final loan?) {
+        _filter = _TransactionFilter.expense;
+        _chosenCurrency = widget.initialCurrency;
+        _linked = (
+          label: loan.title,
+          kind: 'loan',
+          icon: AppIcon(loan.icon, size: 28),
+          ids: {
+            ...loan.events.map((e) => e.transactionId).nonNulls,
+            ?loan.chargesId,
+          },
+        );
+      } else if (widget.initialCategoryId case final id?) {
+        _showCategoryIn(id);
+      }
     } else {
       _restoreSavedRange();
     }

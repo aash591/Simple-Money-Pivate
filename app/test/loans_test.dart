@@ -20,6 +20,10 @@ import 'package:simple_money/data/repositories/home_repository.dart';
 import 'package:simple_money/data/repositories/loan_repository.dart';
 import 'package:simple_money/data/repositories/transaction_repository.dart';
 import 'package:simple_money/domain/loan.dart';
+import 'package:simple_money/domain/currency_scope.dart';
+import 'package:simple_money/ui/home/top_categories_screen.dart';
+import 'package:simple_money/ui/transactions/transactions_screen.dart';
+import 'package:simple_money/ui/components/app_back_button.dart';
 import 'package:simple_money/domain/transaction.dart';
 import 'package:simple_money/state/account_store.dart';
 import 'package:simple_money/state/category_store.dart';
@@ -190,6 +194,11 @@ void main() {
         0,
       );
       expect((await budgets.loadMonth(date, 'INR', 2)).total!.spent, 0);
+      expect(
+        await HomeRepository(db)
+            .loanPayments(date, const SingleCurrency('INR', 2)),
+        isEmpty,
+      );
       final next = after.schedule.first;
       await repository.record(
         after,
@@ -218,6 +227,11 @@ void main() {
         (await budgets.loadMonth(date, 'INR', 2)).total!.spent,
         next.amount,
       );
+      final ranked = await HomeRepository(db)
+          .loanPayments(date, const SingleCurrency('INR', 2));
+      expect(ranked.single.id, both.id);
+      expect(ranked.single.amount, next.amount);
+      expect(ranked.single.count, 1);
       await repository.undo(both);
       expect(await balance(), balanceBefore);
       await repository.undo(await current());
@@ -1163,6 +1177,58 @@ void main() {
         ),
         findsNothing,
       );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Top expenses shows loan breakdown and opens only its personal payments',
+    (tester) async {
+      await repository.add(terms(), cash);
+      final date = DateTime.now();
+      await repository.record(
+        await current(),
+        kind: LoanEventKind.emi,
+        date: date,
+        offLedger: true,
+      );
+      await repository.record(
+        await current(),
+        kind: LoanEventKind.emi,
+        date: date,
+        accountId: cash,
+      );
+      final loans = await store();
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: appTheme(Brightness.dark),
+          home: TopCategoriesScreen(
+            accountStore: loans.accountStore,
+            categoryStore: loans.categoryStore,
+            transactionStore: loans.transactionStore,
+            initialMonth: date,
+            initialScope: const SingleCurrency('INR', 2),
+            loanStore: loans,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Loans & EMIs'), findsOneWidget);
+      expect(find.text('Already included in total spent'), findsOneWidget);
+      final row = find.text(loans.loans.single.title);
+      await tester.ensureVisible(row);
+      await tester.pumpAndSettle();
+      await tester.tap(row);
+      await tester.pumpAndSettle();
+      expect(find.byType(TransactionsScreen), findsOneWidget);
+      expect(find.text('Viewing loan'), findsOneWidget);
+      await tester.tap(find.byType(AppBackButton).last);
+      await tester.pumpAndSettle();
+      expect(find.byType(TopCategoriesScreen), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );

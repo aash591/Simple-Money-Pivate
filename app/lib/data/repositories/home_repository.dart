@@ -1,4 +1,8 @@
+import 'dart:convert';
+
 import 'package:drift/drift.dart';
+
+import '../../domain/loan.dart';
 
 import '../../domain/category.dart';
 import '../../state/balance_adjustment_settings.dart';
@@ -173,6 +177,61 @@ class HomeRepository {
         )
         .get();
     return _byCategory(rows, CurrencyTotals(scope));
+  }
+
+  /// Breaks down the *already counted* spending by the loan that owns each
+  /// EMI, part-payment, settlement or separate fee. Loan-only payments have
+  /// no ledger transaction, so they never appear in this breakdown.
+  Future<List<CategorySpend>> loanPayments(
+    DateTime month,
+    CurrencyScope scope,
+  ) async {
+    final rows = await database.customSelect(
+      '''
+      WITH owned AS (
+        SELECT loan_id, transaction_id FROM loan_events WHERE transaction_id IS NOT NULL
+        UNION
+        SELECT id AS loan_id, charges_id AS transaction_id FROM loans WHERE charges_id IS NOT NULL
+      )
+      SELECT l.id, l.payload, a.currency, a.digits, SUM(t.amount_minor) AS amount,
+        COUNT(*) AS count
+      $ledgerSource JOIN owned o ON o.transaction_id = t.id
+      JOIN loans l ON l.id = o.loan_id
+      WHERE ${ledgerFilter(scope)} AND t.type = 'expense'
+      GROUP BY l.id, a.currency, a.digits''',
+      variables: ledgerArgs(
+        scope,
+        DateTime(month.year, month.month),
+        DateTime(month.year, month.month + 1),
+      ),
+    ).get();
+    final conversion = CurrencyTotals(scope);
+    final grouped = <int, CategorySpend>{};
+    for (final row in rows) {
+      final value = conversion.convert(
+        row.read<int>('amount'),
+        row.read<String>('currency'),
+        row.read<int>('digits'),
+      );
+      if (value == null) continue;
+      final id = row.read<int>('id');
+      final loan = Loan(
+        id: id,
+        terms: LoanTerms.fromJson(jsonDecode(row.read<String>('payload'))),
+        accountId: null,
+      );
+      grouped[id] = (
+        id: id,
+        name: loan.title,
+        icon: loan.icon,
+        amount: (grouped[id]?.amount ?? 0) + value,
+        count: (grouped[id]?.count ?? 0) + row.read<int>('count'),
+      );
+    }
+    return grouped.values.toList()..sort((a, b) {
+      final order = b.amount.compareTo(a.amount);
+      return order == 0 ? a.name.compareTo(b.name) : order;
+    });
   }
 
   /// [rows] of per-currency totals as one converted total per category,

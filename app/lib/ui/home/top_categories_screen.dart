@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../../data/repositories/home_repository.dart';
+import '../../data/repositories/loan_repository.dart';
+import '../../domain/loan.dart';
 import '../../domain/account.dart';
 import '../../domain/category.dart';
 import '../../domain/transaction.dart';
@@ -63,7 +65,7 @@ class _TopCategoriesScreenState extends State<TopCategoriesScreen> {
   late DateTime month = widget.initialMonth;
   late CurrencyScope scope = widget.initialScope;
   HomeSummary? summary;
-  List<CategorySpend> debts = const [];
+  List<CategorySpend> debts = const [], loans = const [];
   String? error;
   int generation = 0;
   final _monthAnchor = GlobalKey();
@@ -111,13 +113,17 @@ class _TopCategoriesScreenState extends State<TopCategoriesScreen> {
       );
       final shown = scope;
       final result = await repository.loadScope(month, shown);
-      final paid = widget.incoming
-          ? <CategorySpend>[]
-          : await repository.debtPayments(month, shown);
+      final sections = widget.incoming
+          ? <List<CategorySpend>>[[], []]
+          : await Future.wait([
+              repository.debtPayments(month, shown),
+              repository.loanPayments(month, shown),
+            ]);
       if (!mounted || request != generation) return;
       setState(() {
         summary = result;
-        debts = paid;
+        debts = sections[0];
+        loans = sections[1];
         error = null;
       });
     } catch (_) {
@@ -179,7 +185,19 @@ class _TopCategoriesScreenState extends State<TopCategoriesScreen> {
 
   /// Slides to this category's expenses for the month on screen. Back
   /// returns here, as the page is pushed on top of this one.
-  void _openCategory(CategorySpend category) {
+  void _openCategory(CategorySpend category) =>
+      _openTransactions(categoryId: category.id);
+
+  Future<void> _openLoan(CategorySpend row) async {
+    final loan =
+        widget.loanStore?.byId(row.id) ??
+        (await LoanRepository(
+          widget.transactionStore.repository.database,
+        ).load()).where((l) => l.id == row.id).firstOrNull;
+    if (mounted && loan != null) _openTransactions(loan: loan);
+  }
+
+  void _openTransactions({int? categoryId, Loan? loan}) {
     final shown = scope;
     Navigator.of(context).push(
       FeatureRoute<void>(
@@ -189,7 +207,8 @@ class _TopCategoriesScreenState extends State<TopCategoriesScreen> {
           child: Scaffold(
             body: TransactionsScreen(
               initialMonth: month,
-              initialCategoryId: category.id,
+              initialCategoryId: categoryId,
+              initialLoan: loan,
               initialType: widget.incoming
                   ? TransactionType.income
                   : TransactionType.expense,
@@ -224,7 +243,8 @@ class _TopCategoriesScreenState extends State<TopCategoriesScreen> {
         current != null &&
         (widget.incoming ? current.incomeCategories : current.categories)
             .isEmpty &&
-        debts.isEmpty;
+        debts.isEmpty &&
+        loans.isEmpty;
     return FeaturePage(
       title: widget.incoming ? 'Top income' : 'Top expenses',
       // Stays put while the page scrolls under it.
@@ -334,6 +354,7 @@ class _TopCategoriesScreenState extends State<TopCategoriesScreen> {
                       const SizedBox(height: appCardGap),
                       _categoriesCard(current),
                     ],
+                    if (loans.isNotEmpty) ..._loansSection(context),
                     if (debts.isNotEmpty) ..._debtsSection(context),
                   ],
                 ],
@@ -375,6 +396,31 @@ class _TopCategoriesScreenState extends State<TopCategoriesScreen> {
       onTap: _openCategory,
     ),
   );
+
+  List<Widget> _loansSection(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    return [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(4, 22, 4, 10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Loans & EMIs', style: text.titleMedium),
+            const SizedBox(height: 2),
+            Text('Already included in total spent', style: text.bodySmall),
+          ],
+        ),
+      ),
+      MoneyCard(
+        padding: EdgeInsets.zero,
+        child: CategoryRankingList(
+          categories: loans,
+          format: amount,
+          onTap: _openLoan,
+        ),
+      ),
+    ];
+  }
 
   /// Money lent and debts paid back: it left an account, but isn't spending.
   List<Widget> _debtsSection(BuildContext context) {
