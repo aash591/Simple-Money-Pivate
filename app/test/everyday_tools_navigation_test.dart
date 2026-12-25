@@ -12,6 +12,8 @@ import 'package:simple_money/ui/more/more_screen.dart';
 import 'package:simple_money/ui/more/tools/split_bill_screen.dart';
 import 'package:simple_money/ui/more/tools/shopping_calculator_screen.dart';
 import 'package:simple_money/ui/more/tools/loan_calculator_screen.dart';
+import 'package:simple_money/ui/more/tools/currency_converter_screen.dart';
+import 'package:simple_money/ui/more/tools/trip_calculator_screen.dart';
 import 'package:simple_money/ui/theme/app_theme.dart';
 
 void main() {
@@ -51,6 +53,8 @@ void main() {
       ('Split bill', SplitBillScreen),
       ('Shopping calculator', ShoppingCalculatorScreen),
       ('Loan calculator', LoanCalculatorScreen),
+      ('Currency converter', CurrencyConverterScreen),
+      ('Trip calculator', TripCalculatorScreen),
     ]) {
       final row = find.text(label);
       await tester.ensureVisible(row);

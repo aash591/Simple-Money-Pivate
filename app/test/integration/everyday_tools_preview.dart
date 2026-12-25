@@ -6,6 +6,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:simple_money/data/rates/exchange_rates.dart';
+import 'package:simple_money/state/main_currency_controller.dart';
 import 'package:simple_money/data/db/app_database.dart';
 import 'package:simple_money/data/repositories/account_repository.dart';
 import 'package:simple_money/data/repositories/category_repository.dart';
@@ -19,6 +22,8 @@ import 'package:simple_money/ui/more/more_screen.dart';
 import 'package:simple_money/ui/more/tools/split_bill_screen.dart';
 import 'package:simple_money/ui/more/tools/shopping_calculator_screen.dart';
 import 'package:simple_money/ui/more/tools/loan_calculator_screen.dart';
+import 'package:simple_money/ui/more/tools/currency_converter_screen.dart';
+import 'package:simple_money/ui/more/tools/trip_calculator_screen.dart';
 import 'package:simple_money/ui/theme/app_theme.dart';
 
 void main() {
@@ -37,6 +42,19 @@ void main() {
       categoryStore: categories,
       transactionStore: transactions,
     );
+    final rateClient = http.Client();
+    final rates = ExchangeRates(db, rateClient);
+    final currency =
+        MainCurrencyController(accounts, rates, isOnline: () async => false)
+          ..code = 'INR'
+          ..digits = 2
+          ..loading = false
+          ..table = ExchangeRateTable(
+            base: 'INR',
+            date: DateTime.utc(2026, 12, 24),
+            fetchedOn: DateTime.utc(2026, 12, 25),
+            rates: {'INR': 1, 'USD': 0.012},
+          );
     await accounts.load();
     await categories.load();
     await transactions.load();
@@ -49,6 +67,8 @@ void main() {
         child: MaterialApp(
           debugShowCheckedModeBanner: false,
           theme: appTheme(Brightness.dark, style: AppStyle.aurora),
+          builder: (context, child) =>
+              MainCurrencyScope(controller: currency, child: child!),
           home: Scaffold(
             body: MoreScreen(
               store: accounts,
@@ -79,6 +99,8 @@ void main() {
       ('Split bill', SplitBillScreen, 'split_bill'),
       ('Shopping calculator', ShoppingCalculatorScreen, 'shopping_calculator'),
       ('Loan calculator', LoanCalculatorScreen, 'loan_calculator'),
+      ('Currency converter', CurrencyConverterScreen, 'currency_converter'),
+      ('Trip calculator', TripCalculatorScreen, 'trip_calculator'),
     ]) {
       final row = find.text(label);
       await tester.ensureVisible(row);
@@ -109,6 +131,12 @@ void main() {
         await enter('Discount', '15');
       } else if (type == LoanCalculatorScreen) {
         await enter('Loan amount', '150000');
+      } else if (type == CurrencyConverterScreen) {
+        await enter('Amount', '5000');
+      } else if (type == TripCalculatorScreen) {
+        await enter('Distance', '120');
+        await enter('Vehicle mileage', '20');
+        await enter('Fuel price', '105');
       }
       FocusManager.instance.primaryFocus?.unfocus();
       await tester.pumpAndSettle();
@@ -122,6 +150,8 @@ void main() {
     report['verified'] = true;
     binding.reportData = report;
     await tester.pumpWidget(const SizedBox.shrink());
+    currency.dispose();
+    rateClient.close();
     debts.dispose();
     transactions.dispose();
     categories.dispose();

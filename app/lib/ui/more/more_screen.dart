@@ -40,6 +40,8 @@ import 'statements/statement_start_screen.dart';
 import 'tools/split_bill_screen.dart';
 import 'tools/shopping_calculator_screen.dart';
 import 'tools/loan_calculator_screen.dart';
+import 'tools/currency_converter_screen.dart';
+import 'tools/trip_calculator_screen.dart';
 
 class MoreScreen extends StatelessWidget {
   const MoreScreen({
@@ -309,6 +311,20 @@ class MoreScreen extends StatelessWidget {
                       onTap: () => Navigator.of(
                         context,
                       ).push(FeatureRoute<void>(const LoanCalculatorScreen())),
+                    ),
+                    MenuRow(
+                      icon: Icons.currency_exchange_rounded,
+                      title: 'Currency converter',
+                      onTap: () => Navigator.of(context).push(
+                        FeatureRoute<void>(const CurrencyConverterScreen()),
+                      ),
+                    ),
+                    MenuRow(
+                      icon: Icons.local_gas_station_rounded,
+                      title: 'Trip calculator',
+                      onTap: () => Navigator.of(
+                        context,
+                      ).push(FeatureRoute<void>(const TripCalculatorScreen())),
                     ),
                   ],
                 ),

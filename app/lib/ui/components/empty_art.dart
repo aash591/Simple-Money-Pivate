@@ -75,6 +75,7 @@ enum EmptyArt {
   eyeOff,
   fingerprint,
   chart,
+  fuel,
 }
 
 /// The artwork drawn for the Material icon an empty state was given, so
@@ -125,6 +126,7 @@ final _byIcon = <int, EmptyArt>{
   Icons.notifications_active_rounded.codePoint: EmptyArt.bell,
   Icons.phone_android_rounded.codePoint: EmptyArt.phone,
   Icons.table_chart_rounded.codePoint: EmptyArt.table,
+  Icons.local_gas_station_rounded.codePoint: EmptyArt.fuel,
   Icons.star_rounded.codePoint: EmptyArt.star,
   Icons.rate_review_outlined.codePoint: EmptyArt.star,
   Icons.task_alt_rounded.codePoint: EmptyArt.check,
@@ -803,6 +805,29 @@ _Drawing _draw(EmptyArt art) {
         detail: _line([16, 40, 84, 40])
           ..addPath(_line([16, 62, 84, 62]), Offset.zero)
           ..addPath(_line([42, 40, 42, 78]), Offset.zero),
+        detailStroke: 4.5,
+      );
+    case EmptyArt.fuel:
+      final hose = Path()
+        ..moveTo(62, 48)
+        ..cubicTo(81, 48, 69, 83, 83, 82)
+        ..quadraticBezierTo(93, 82, 93, 70)
+        ..lineTo(93, 37)
+        ..lineTo(85, 27)
+        ..lineTo(78, 32)
+        ..lineTo(85, 41)
+        ..lineTo(85, 69)
+        ..quadraticBezierTo(85, 75, 81, 74)
+        ..cubicTo(76, 72, 84, 42, 63, 40)
+        ..close();
+      return _Drawing(
+        [
+          _blob(64, 18, 10),
+          _Part(hose),
+          _Part(_union([_rr(9, 82, 70, 92, 5), _rr(15, 12, 64, 87, 11)])),
+        ],
+        detail: _rr(24, 24, 55, 49, 5)
+          ..addPath(_line([29, 65, 50, 65]), Offset.zero),
         detailStroke: 4.5,
       );
     case EmptyArt.star:
@@ -1591,6 +1616,10 @@ const _priorityMenuArt = [
   EmptyArt.handshake,
   EmptyArt.bank,
   EmptyArt.chart,
+  EmptyArt.people,
+  EmptyArt.receipt,
+  EmptyArt.table,
+  EmptyArt.fuel,
   EmptyArt.chat,
   EmptyArt.download,
   EmptyArt.sparkles,
