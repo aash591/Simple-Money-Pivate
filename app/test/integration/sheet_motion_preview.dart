@@ -147,6 +147,8 @@ void main() {
       await tester.pump(const Duration(milliseconds: 12));
     }
     await shot('opening');
+    await tester.pump(const Duration(milliseconds: 140));
+    await shot('opening_mid');
     await finishOpen();
     expect(find.byType(NumberKeypad), findsOneWidget);
     await shot('amount');

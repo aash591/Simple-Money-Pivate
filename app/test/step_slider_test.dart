@@ -4,10 +4,11 @@ import 'package:simple_money/ui/components/adaptive_sheet.dart';
 import 'package:simple_money/ui/components/choice_list_sheet.dart';
 import 'package:simple_money/ui/components/sheet_scroll_indicator.dart';
 import 'package:simple_money/ui/components/page_motion.dart';
+import 'package:simple_money/ui/components/modal_transition.dart';
 import 'package:simple_money/ui/transactions/transaction_widgets.dart';
 
 void main() {
-  testWidgets('steps reuse the short page glide and reverse fade', (
+  testWidgets('steps use a longer shared soft glide and reverse fade', (
     tester,
   ) async {
     var index = 0;
@@ -44,7 +45,7 @@ void main() {
     await tester.pump();
     expect(
       tester.getTopLeft(second).dx - x,
-      closeTo(300 * PageMotion.contentShift, .01),
+      closeTo(300 * SheetMotion.stepShift, .01),
     );
     double opacityOf(Finder finder) => tester
         .widget<Opacity>(
@@ -54,14 +55,20 @@ void main() {
     expect(opacityOf(second), 0);
     await tester.pump(PageMotion.duration ~/ 2);
     expect(opacityOf(second), inExclusiveRange(0, 1));
-    expect(tester.getTopLeft(second).dx, inExclusiveRange(x, x + 12));
+    expect(
+      tester.getTopLeft(second).dx,
+      inExclusiveRange(x, x + 300 * SheetMotion.stepShift),
+    );
     await tester.pumpAndSettle();
     expect(tester.getTopLeft(second).dx, x);
     expect(first, findsNothing);
     change(() => index = 0);
     await tester.pump();
     await tester.pump(PageMotion.reverseDuration ~/ 2);
-    expect(tester.getTopLeft(second).dx, inExclusiveRange(x, x + 12));
+    expect(
+      tester.getTopLeft(second).dx,
+      inExclusiveRange(x, x + 300 * SheetMotion.stepShift),
+    );
     expect(opacityOf(first), inExclusiveRange(0, 1));
     await tester.pumpAndSettle();
     expect(second, findsNothing);

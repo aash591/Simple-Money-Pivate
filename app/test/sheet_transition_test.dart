@@ -6,6 +6,22 @@ import 'package:simple_money/ui/components/popup_zoom.dart';
 import 'package:simple_money/ui/theme/app_theme.dart';
 
 void main() {
+  test('shared sheet glide starts and ends at rest', () {
+    final glide = SheetMotion.glide;
+    expect(glide.transform(0), 0);
+    expect(glide.transform(1), 1);
+    // Over the first/last 5% of the duration the movement is much
+    // smaller than in the middle; both ends ease without overshoot.
+    expect(glide.transform(.05), lessThan(.02));
+    expect(1 - glide.transform(.95), lessThan(.02));
+    for (var i = 1; i <= 100; i++) {
+      expect(
+        glide.transform(i / 100),
+        greaterThanOrEqualTo(glide.transform((i - 1) / 100)),
+      );
+    }
+    expect(SheetMotion.reveal.transform(.05), lessThan(.02));
+  });
   for (final style in AppStyle.values) {
     testWidgets('$style sheets fade and rise only a short distance', (
       tester,
@@ -35,6 +51,8 @@ void main() {
       await tester.pump(const Duration(milliseconds: 60));
       final mid = tester.getTopLeft(content).dy;
       expect(mid, lessThan(start));
+      expect(start - mid, lessThan(5));
+      expect(reveal.opacity.value, lessThan(.15));
       expect(reveal.opacity.value, inExclusiveRange(0, 1));
       await tester.pumpAndSettle();
       final settled = tester.getTopLeft(content).dy;

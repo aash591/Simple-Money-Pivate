@@ -62,7 +62,7 @@ String formatExchangeRate(
   return '1 ${from?.currency ?? 'INR'} = $trimmed ${to?.currency ?? 'INR'}';
 }
 
-/// Steps use the same short sideways glide and staggered fade as page
+/// Steps use a longer, softly eased sideways glide with the staggered fade of page
 /// navigation, while the surrounding sheet stays anchored and eases to the
 /// new height. Modal field editors in other flows may still fade and rise.
 class StepSlider extends StatefulWidget {
@@ -86,7 +86,7 @@ class StepSlider extends StatefulWidget {
 
 class _StepSliderState extends State<StepSlider>
     with SingleTickerProviderStateMixin {
-  static const _modalDuration = Duration(milliseconds: 350);
+  static const _modalDuration = SheetMotion.duration;
 
   late final _controller =
       AnimationController(vsync: this, duration: PageMotion.duration, value: 1)
@@ -168,21 +168,21 @@ class _StepSliderState extends State<StepSlider>
               child: RepaintBoundary(child: widget.child),
             );
             final raw = _controller.value;
-            final t = Curves.fastOutSlowIn.transform(raw);
+            final t = SheetMotion.glide.transform(raw);
             final side = Directionality.of(context) == TextDirection.rtl
                 ? -1.0
                 : 1.0;
-            // Use the page-route curves in the same direction as the
+            // Use the shared sheet glide in the same direction as the
             // route animations, including the reverse/uncover timing.
             final incomingShift = _forward
-                ? PageMotion.contentShift *
-                      (1 - PageMotion.glide.transform(raw))
-                : -PageMotion.coveredShift *
-                      PageMotion.glideBack.transform(1 - raw);
+                ? SheetMotion.stepShift * (1 - SheetMotion.glide.transform(raw))
+                : -SheetMotion.stepCoveredShift *
+                      SheetMotion.glide.transform(1 - raw);
             final outgoingShift = _forward
-                ? -PageMotion.coveredShift * PageMotion.glide.transform(raw)
-                : PageMotion.contentShift *
-                      (1 - PageMotion.glideBack.transform(1 - raw));
+                ? -SheetMotion.stepCoveredShift *
+                      SheetMotion.glide.transform(raw)
+                : SheetMotion.stepShift *
+                      (1 - SheetMotion.glide.transform(1 - raw));
             // Route-level opacity also hides the covered page. The sheet has
             // one stationary background, so combine that opacity with the
             // content fades instead of drawing a second full-screen surface.
@@ -198,9 +198,9 @@ class _StepSliderState extends State<StepSlider>
                 : PageMotion.contentOutBack.transform(1 - raw) * pageReveal;
             final incoming = _modal
                 ? Opacity(
-                    opacity: t,
+                    opacity: SheetMotion.reveal.transform(raw),
                     child: Transform.translate(
-                      offset: Offset(0, ModalTransition.riseDistance * (1 - t)),
+                      offset: Offset(0, SheetMotion.riseDistance * (1 - t)),
                       child: current,
                     ),
                   )

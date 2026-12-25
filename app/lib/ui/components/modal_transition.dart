@@ -3,6 +3,19 @@ import 'package:flutter/material.dart';
 import '../theme/app_motion.dart';
 import 'popup_zoom.dart' show PopupReveal;
 
+/// Shared sheet motion tuning. Keep the speed at zero at both ends, so the
+/// very first and last frames never look like a jump. Sheet steps use the
+/// same glide but travel farther sideways than full-screen navigation.
+abstract final class SheetMotion {
+  static const duration = Duration(milliseconds: 460);
+  static const reverseDuration = Duration(milliseconds: 300);
+  static const riseDistance = 32.0;
+  static const glide = Cubic(.42, 0, .35, 1);
+  static const reveal = Interval(0, .9, curve: glide);
+  static const stepShift = .16;
+  static const stepCoveredShift = .06;
+}
+
 /// Shared opening and closing motion for sheets and alerts: the surface
 /// fades in while rising and gently easing to a stop, and drops away faster than it
 /// arrived.
@@ -16,12 +29,14 @@ class ModalTransition extends StatefulWidget {
     super.key,
     required this.animation,
     required this.child,
+    this.sheet = false,
   });
 
   static const duration = Duration(milliseconds: 560);
   static const reverseDuration = Duration(milliseconds: 220);
-  static const riseDistance = 32.0;
+  static const riseDistance = SheetMotion.riseDistance;
 
+  final bool sheet;
   final Animation<double> animation;
   final Widget child;
 
@@ -41,7 +56,8 @@ class _ModalTransitionState extends State<ModalTransition> {
   @override
   void didUpdateWidget(ModalTransition oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.animation != widget.animation) {
+    if (oldWidget.animation != widget.animation ||
+        oldWidget.sheet != widget.sheet) {
       _unbind();
       _bind();
     }
@@ -50,15 +66,17 @@ class _ModalTransitionState extends State<ModalTransition> {
   void _bind() {
     _rise = CurvedAnimation(
       parent: widget.animation,
-      curve: AppMotion.enter,
-      reverseCurve: AppMotion.exit,
+      curve: widget.sheet ? SheetMotion.glide : AppMotion.enter,
+      reverseCurve: widget.sheet ? SheetMotion.glide : AppMotion.exit,
     );
-    // Fully visible well before the rise settles, so the glide into place is
+    // Fully visible before the rise settles, so the glide into place is
     // seen rather than faded through.
     _fade = CurvedAnimation(
       parent: widget.animation,
-      curve: const Interval(0, .4, curve: Curves.easeOut),
-      reverseCurve: AppMotion.exit,
+      curve: widget.sheet
+          ? SheetMotion.reveal
+          : const Interval(0, .4, curve: Curves.easeOut),
+      reverseCurve: widget.sheet ? SheetMotion.glide : AppMotion.exit,
     );
   }
 
@@ -100,13 +118,13 @@ class SheetTransition extends StatelessWidget {
     required this.child,
   });
 
-  static const duration = Duration(milliseconds: 420);
-  static const reverseDuration = Duration(milliseconds: 280);
+  static const duration = SheetMotion.duration;
+  static const reverseDuration = SheetMotion.reverseDuration;
 
   final Animation<double> animation;
   final Widget child;
 
   @override
   Widget build(BuildContext context) =>
-      ModalTransition(animation: animation, child: child);
+      ModalTransition(animation: animation, sheet: true, child: child);
 }
