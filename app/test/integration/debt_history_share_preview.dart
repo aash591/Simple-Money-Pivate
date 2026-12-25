@@ -67,6 +67,13 @@ void main() {
       asOf: DateTime(2026, 12, 25),
     );
     report['statement_short'] = base64Encode(short.png);
+    report['statement_pdf'] = base64Encode(
+      await renderDebtHistoryPdf(
+        person,
+        entries: person.entries,
+        asOf: DateTime(2026, 12, 25),
+      ),
+    );
     final entries = [
       for (var i = 20; i >= 1; i--)
         DebtEntry(
@@ -114,10 +121,22 @@ void main() {
     image.dispose();
     expect(share, findsOneWidget);
     await tester.tap(share);
+    await tester.pumpAndSettle();
+    expect(find.text('PNG image'), findsOneWidget);
+    expect(find.text('PDF document'), findsOneWidget);
+    await tester.tap(find.text('PDF document'));
     await tester.pump(const Duration(milliseconds: 100));
     await Future<void>.delayed(const Duration(seconds: 2));
-    print('DEBT_SHARE_CHOOSER_READY');
+    print('DEBT_SHARE_PDF_CHOOSER_READY');
     // Host checks the Android chooser and dismisses with Back, never selects a recipient.
+    await Future<void>.delayed(const Duration(seconds: 18));
+    await tester.pumpAndSettle();
+    await tester.tap(share);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('PNG image'));
+    await tester.pump(const Duration(milliseconds: 100));
+    await Future<void>.delayed(const Duration(seconds: 2));
+    print('DEBT_SHARE_PNG_CHOOSER_READY');
     await Future<void>.delayed(const Duration(seconds: 18));
     await tester.pumpAndSettle();
     expect(store.personById(id)!.entries.length, 2);

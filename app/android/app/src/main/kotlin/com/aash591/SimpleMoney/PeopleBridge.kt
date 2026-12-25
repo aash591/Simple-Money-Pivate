@@ -49,13 +49,20 @@ class PeopleBridge(private val activity: FlutterFragmentActivity) {
         }
     }
 
-    /** Share a private cached PNG through a read-only content URI using
-     * application/octet-stream. Both Intent and provider use document MIME,
-     * so the target receives the original file, not the media share flow.
-     */
-    private fun shareDebtStatement(png: ByteArray?, result: MethodChannel.Result) {
-        if (png == null || png.size < 8 || png.size > 100_000_000 ||
-            png.take(8) != listOf(137,80,78,71,13,10,26,10).map{ it.toByte() }) {
+    /** Share a private cached file using its real MIME type and read-only URI. */
+    private fun shareDebtStatement(bytes: ByteArray?, mime: String?, result: MethodChannel.Result) {
+        val extension = when (mime) {
+            "image/png" -> "png"
+            "application/pdf" -> "pdf"
+            else -> null
+        }
+        val header = when (extension) {
+            "png" -> listOf(137,80,78,71,13,10,26,10).map { it.toByte() }
+            "pdf" -> "%PDF-".encodeToByteArray().toList()
+            else -> emptyList()
+        }
+        if (extension == null || bytes == null || bytes.size < header.size ||
+            bytes.size > 100_000_000 || bytes.take(header.size) != header) {
             result.error("invalid", "Could not prepare the debt statement.", null)
             return
         }
@@ -67,12 +74,12 @@ class PeopleBridge(private val activity: FlutterFragmentActivity) {
                 val cutoff = System.currentTimeMillis() - 24 * 60 * 60 * 1000L
                 dir.listFiles()?.filter {
                     it.isFile && it.name.startsWith("SimpleMoney-Debt-") &&
-                        it.extension == "png" && it.lastModified() < cutoff
+                        it.extension in setOf("png", "pdf") && it.lastModified() < cutoff
                 }?.forEach { it.delete() }
                 val stamp = SimpleDateFormat("yyyy-MM-dd-HHmmss", Locale.US).format(Date())
-                val created = File(dir, "SimpleMoney-Debt-${stamp}-${UUID.randomUUID().toString().take(4)}.png")
+                val created = File(dir, "SimpleMoney-Debt-${stamp}-${UUID.randomUUID().toString().take(4)}.$extension")
                 file = created
-                created.writeBytes(png)
+                created.writeBytes(bytes)
                 val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.debt_statements", created)
                 activity.runOnUiThread {
                     try {
@@ -82,7 +89,7 @@ class PeopleBridge(private val activity: FlutterFragmentActivity) {
                             return@runOnUiThread
                         }
                         val send = Intent(Intent.ACTION_SEND).apply {
-                            type = "application/octet-stream"
+                            type = mime
                             putExtra(Intent.EXTRA_STREAM, uri)
                             clipData = ClipData.newUri(activity.contentResolver, "Debt statement", uri)
                             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -130,7 +137,7 @@ class PeopleBridge(private val activity: FlutterFragmentActivity) {
                         activity.startActivity(Intent.createChooser(send, null))
                         result.success(null)
                     }
-                    "shareDebtStatement" -> shareDebtStatement(call.argument<ByteArray>("png"), result)
+                    "shareDebtStatement" -> shareDebtStatement(call.argument<ByteArray>("bytes"), call.argument<String>("mime"), result)
                     else -> result.notImplemented()
                 }
             }

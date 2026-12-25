@@ -27,6 +27,8 @@ enum _PersonAction { lend, borrow, sort, edit, delete }
 /// (its id), newest first either way.
 enum _HistorySort { date, added }
 
+enum _ShareFormat { document, image }
+
 /// One person: what's owed and when, a way to record a payment or send a
 /// reminder, and everything that happened with them.
 class PersonDebtsScreen extends StatefulWidget {
@@ -109,18 +111,42 @@ class _PersonDebtsScreenState extends State<PersonDebtsScreen> {
 
   Future<void> _shareHistory(PersonDebts debts, List<DebtEntry> entries) async {
     if (_sharing || entries.isEmpty) return;
-    setState(() => _sharing = true);
     try {
       final snapshot = PersonDebts(
         debts.person,
         List<DebtEntry>.of(debts.entries),
       );
-      final statement = await renderDebtHistoryImage(
-        snapshot,
-        entries: List<DebtEntry>.of(entries),
+      final ordered = List<DebtEntry>.of(entries);
+      final format = await showChoiceListSheet<_ShareFormat>(
+        context,
+        title: 'Share debt history',
+        selected: null,
+        items: const [
+          ChoiceItem(
+            value: _ShareFormat.document,
+            icon: Icon(Icons.picture_as_pdf_outlined),
+            label: 'PDF document',
+            subtitle: 'Original quality, best for WhatsApp',
+          ),
+          ChoiceItem(
+            value: _ShareFormat.image,
+            icon: Icon(Icons.image_outlined),
+            label: 'PNG image',
+            subtitle: 'Long image, may be compressed by chat apps',
+          ),
+        ],
       );
+      if (!mounted || format == null) return;
+      setState(() => _sharing = true);
+      final document = format == _ShareFormat.document;
+      final bytes = document
+          ? await renderDebtHistoryPdf(snapshot, entries: ordered)
+          : (await renderDebtHistoryImage(snapshot, entries: ordered)).png;
       if (!mounted) return;
-      await const PeoplePlatform().shareDebtStatement(statement.png);
+      await const PeoplePlatform().shareDebtStatement(
+        bytes,
+        document: document,
+      );
     } catch (_) {
       if (mounted)
         showAppToast(

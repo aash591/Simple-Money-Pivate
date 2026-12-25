@@ -67,6 +67,56 @@ void validatePng(DebtHistoryImage image) {
   }
 }
 
+/// Decode Flate/Up image streams independently and verify every rendered
+/// pixel in page order against the full-height PNG's original pixels.
+void validatePdf(Uint8List pdf, DebtHistoryImage image) {
+  final text = latin1.decode(pdf);
+  expect(text.startsWith('%PDF-1.4'), isTrue);
+  final png = image.png;
+  final data = ByteData.sublistView(png);
+  final compressed = BytesBuilder();
+  for (var offset = 8; offset < png.length;) {
+    final len = data.getUint32(offset);
+    if (ascii.decode(png.sublist(offset + 4, offset + 8)) == 'IDAT') {
+      compressed.add(png.sublist(offset + 8, offset + 8 + len));
+    }
+    offset += len + 12;
+  }
+  final pngRows = const ZLibDecoder().decodeBytes(compressed.takeBytes());
+  final pattern = RegExp(
+    r'/Subtype /Image /Width (\d+) /Height (\d+) [^>]+>> /Length (\d+) >>\nstream\n',
+  );
+  final streams = pattern.allMatches(text).toList();
+  expect(streams, isNotEmpty);
+  final prev = Uint8List(image.width * 3);
+  var row = 0;
+  final stride = image.width * 3 + 1;
+  for (final stream in streams) {
+    final width = int.parse(stream.group(1)!);
+    final height = int.parse(stream.group(2)!);
+    final length = int.parse(stream.group(3)!);
+    expect(width, image.width);
+    expect(height, lessThanOrEqualTo(1400));
+    final page = const ZLibDecoder().decodeBytes(
+      pdf.sublist(stream.end, stream.end + length),
+    );
+    expect(page.length, height * stride);
+    final pagePrev = Uint8List(width * 3);
+    for (var y = 0; y < height; y++, row++) {
+      expect(page[y * stride], 2);
+      for (var x = 0; x < width * 3; x++) {
+        prev[x] = (prev[x] + pngRows[row * stride + x + 1]) & 255;
+        pagePrev[x] = (pagePrev[x] + page[y * stride + x + 1]) & 255;
+      }
+      if (!listEquals(prev, pagePrev)) fail('Different pixels at row $row');
+    }
+  }
+  expect(row, image.height);
+  expect(streams.length, image.height > 1400 ? greaterThan(1) : 1);
+  final xref = RegExp(r'startxref\n(\d+)\n%%EOF').firstMatch(text)!;
+  expect(text.substring(int.parse(xref.group(1)!)).startsWith('xref'), isTrue);
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   test(
@@ -87,6 +137,13 @@ void main() {
       codec.dispose();
       final dir = Directory('build/debt-share-qa')..createSync(recursive: true);
       File('${dir.path}/small.png').writeAsBytesSync(picture.png);
+      final pdf = await renderDebtHistoryPdf(
+        person(data),
+        entries: data,
+        asOf: DateTime(2026, 12, 25),
+      );
+      validatePdf(pdf, picture);
+      File('${dir.path}/small.pdf').writeAsBytesSync(pdf);
     },
   );
   test('long history exports every row across raster strips beyond GPU texture limit', () async {
@@ -108,9 +165,17 @@ void main() {
     validatePng(picture);
     final dir = Directory('build/debt-share-qa')..createSync(recursive: true);
     File('${dir.path}/long.png').writeAsBytesSync(picture.png);
+    final pdf = await renderDebtHistoryPdf(
+      person(data),
+      entries: data,
+      asOf: DateTime(2026, 12, 25),
+      includeBrandIcon: false,
+    );
+    validatePdf(pdf, picture);
+    File('${dir.path}/long.pdf').writeAsBytesSync(pdf);
   });
   testWidgets(
-    'History share button hands original PNG to the document platform',
+    'History sharing offers PNG and lossless PDF with exact MIME types',
     (tester) async {
       debugDefaultTargetPlatformOverride = TargetPlatform.android;
       addTearDown(() => debugDefaultTargetPlatformOverride = null);
@@ -175,6 +240,10 @@ void main() {
         scrollable: find.byType(Scrollable).first,
       );
       await tester.tap(share);
+      await tester.pumpAndSettle();
+      expect(find.text('PDF document'), findsOneWidget);
+      await tester.tap(find.text('PNG image'));
+      await tester.pump(const Duration(milliseconds: 300));
       for (var i = 0; i < 40 && calls.isEmpty; i++) {
         await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 80)),
@@ -184,8 +253,27 @@ void main() {
       expect(calls, hasLength(1));
       await tester.pumpAndSettle();
       expect(calls.single.method, 'shareDebtStatement');
-      final png = (calls.single.arguments as Map)['png'] as Uint8List;
+      final args = calls.single.arguments as Map;
+      expect(args['mime'], 'image/png');
+      final png = args['bytes'] as Uint8List;
       expect(png.take(8), [137, 80, 78, 71, 13, 10, 26, 10]);
+      await tester.tap(share);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('PDF document'));
+      await tester.pump(const Duration(milliseconds: 300));
+      for (var i = 0; i < 60 && calls.length < 2; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 80)),
+        );
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      expect(calls, hasLength(2));
+      final pdfArgs = calls.last.arguments as Map;
+      expect(pdfArgs['mime'], 'application/pdf');
+      expect(
+        ascii.decode((pdfArgs['bytes'] as Uint8List).sublist(0, 5)),
+        '%PDF-',
+      );
       expect(
         (await tester.runAsync(() => DebtRepository(db).load()))!
             .single

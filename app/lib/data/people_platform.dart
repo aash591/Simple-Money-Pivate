@@ -40,16 +40,23 @@ class PeoplePlatform {
   Future<void> shareText(String text) =>
       channel.invokeMethod<void>('shareText', {'text': text});
 
-  /// Android offers the image as an original PNG document rather than media.
-  /// Other platforms can download/save the same unmodified file.
-  Future<void> shareDebtStatement(Uint8List png) async {
+  /// Android shares a real PNG or PDF MIME type. The PDF is the
+  /// uncompressed-quality document route for messaging apps.
+  Future<void> shareDebtStatement(
+    Uint8List bytes, {
+    bool document = false,
+  }) async {
+    final mime = document ? 'application/pdf' : 'image/png';
     if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
-      await channel.invokeMethod<void>('shareDebtStatement', {'png': png});
+      await channel.invokeMethod<void>('shareDebtStatement', {
+        'bytes': bytes,
+        'mime': mime,
+      });
     } else {
       await FilePicker.saveFile(
-        fileName: 'SimpleMoney-Debt-Statement.png',
-        bytes: png,
-        mimeType: 'image/png',
+        fileName: 'SimpleMoney-Debt-Statement.${document ? 'pdf' : 'png'}',
+        bytes: bytes,
+        mimeType: mime,
       );
     }
   }

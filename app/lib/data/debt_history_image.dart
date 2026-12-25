@@ -102,6 +102,44 @@ Future<DebtHistoryImage> renderDebtHistoryImage(
   DateTime? asOf,
   bool includeNotes = true,
   bool includeBrandIcon = true,
+}) => _renderDebtHistory(
+  debts,
+  entries: entries,
+  asOf: asOf,
+  includeNotes: includeNotes,
+  includeBrandIcon: includeBrandIcon,
+  encode: (blocks, height) async => DebtHistoryImage(
+    png: await _encodeBlocks(blocks, height),
+    width: _width,
+    height: height,
+  ),
+);
+
+/// Same statement artwork, embedded at original resolution in a proper PDF.
+/// Long histories are paginated at entry boundaries, not squeezed or
+/// resized into a giant bitmap. The PDF image streams use lossless Flate.
+Future<Uint8List> renderDebtHistoryPdf(
+  PersonDebts debts, {
+  required List<DebtEntry> entries,
+  DateTime? asOf,
+  bool includeNotes = true,
+  bool includeBrandIcon = true,
+}) => _renderDebtHistory(
+  debts,
+  entries: entries,
+  asOf: asOf,
+  includeNotes: includeNotes,
+  includeBrandIcon: includeBrandIcon,
+  encode: (blocks, _) => _encodePdf(blocks),
+);
+
+Future<T> _renderDebtHistory<T>(
+  PersonDebts debts, {
+  required List<DebtEntry> entries,
+  required DateTime? asOf,
+  required bool includeNotes,
+  required bool includeBrandIcon,
+  required Future<T> Function(List<_Block>, int) encode,
 }) async {
   final now = asOf ?? DateTime.now();
   final date = DateFormat('d MMM yyyy');
@@ -426,8 +464,7 @@ Future<DebtHistoryImage> renderDebtHistoryImage(
         'This history is too long to export in a browser. Use Android to share the entire history.',
       );
     }
-    final png = await _encodeBlocks(blocks, height);
-    return DebtHistoryImage(png: png, width: _width, height: height);
+    return await encode(blocks, height);
   } finally {
     for (final block in blocks) {
       block.picture.dispose();
@@ -468,62 +505,179 @@ Future<Uint8List> _encodeBlocks(List<_Block> blocks, int height) async {
     ..add([8, 2, 0, 0, 0]);
   chunk('IHDR', header.takeBytes());
   final sink = debtPngCompressor(_OutputSink((bytes) => chunk('IDAT', bytes)));
-  const stripMax = 1400;
   final previous = Uint8List(_width * 3);
-  var first = 0, firstY = 0;
   try {
-    for (var y = 0; y < height; y += stripMax) {
-      final h = math.min(stripMax, height - y);
-      while (first < blocks.length && firstY + blocks[first].height <= y) {
-        firstY += blocks[first].height;
-        first++;
-      }
-      final recorder = ui.PictureRecorder();
-      final canvas = Canvas(recorder);
-      canvas.drawColor(_paper, BlendMode.src);
-      var by = firstY;
-      for (var i = first; i < blocks.length && by < y + h; i++) {
-        canvas.save();
-        canvas.translate(0, (by - y).toDouble());
-        canvas.drawPicture(blocks[i].picture);
-        canvas.restore();
-        by += blocks[i].height;
-      }
-      final picture = recorder.endRecording();
-      ui.Image? image;
-      try {
-        image = await picture.toImage(_width, h);
-        final pixels = await image.toByteData(
-          format: ui.ImageByteFormat.rawRgba,
-        );
-        if (pixels == null) throw StateError('Could not render statement.');
-        final raw = pixels.buffer.asUint8List(
-          pixels.offsetInBytes,
-          pixels.lengthInBytes,
-        );
-        final filtered = Uint8List(h * (_width * 3 + 1));
-        var p = 0, out = 0;
-        for (var row = 0; row < h; row++) {
-          filtered[out++] = 2; // PNG Up filter, shared across strip boundaries.
-          for (var col = 0; col < _width; col++) {
-            for (var c = 0; c < 3; c++) {
-              final v = raw[p + c], index = col * 3 + c;
-              filtered[out++] = (v - previous[index]) & 255;
-              previous[index] = v;
-            }
-            p += 4;
-          }
-        }
-        sink.add(filtered);
-      } finally {
-        image?.dispose();
-        picture.dispose();
-      }
-      await Future<void>.delayed(Duration.zero);
-    }
+    await _rasterStrips(blocks, height, (raw, h) {
+      sink.add(_filterRows(raw, 0, h, previous));
+    });
   } finally {
     sink.close();
   }
   chunk('IEND', const []);
+  return output.takeBytes();
+}
+
+// Use the same raster boundaries for both formats. Each consumer receives
+// at most one bounded RGBA strip; it may split the resulting rows further.
+Future<void> _rasterStrips(
+  List<_Block> blocks,
+  int height,
+  void Function(Uint8List, int) consume,
+) async {
+  const stripMax = 1400;
+  var first = 0, firstY = 0;
+  for (var y = 0; y < height; y += stripMax) {
+    final h = math.min(stripMax, height - y);
+    while (first < blocks.length && firstY + blocks[first].height <= y) {
+      firstY += blocks[first].height;
+      first++;
+    }
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder)..drawColor(_paper, BlendMode.src);
+    var by = firstY;
+    for (var i = first; i < blocks.length && by < y + h; i++) {
+      canvas.save();
+      canvas.translate(0, (by - y).toDouble());
+      canvas.drawPicture(blocks[i].picture);
+      canvas.restore();
+      by += blocks[i].height;
+    }
+    final picture = recorder.endRecording();
+    ui.Image? image;
+    try {
+      image = await picture.toImage(_width, h);
+      final pixels = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+      if (pixels == null) throw StateError('Could not render statement.');
+      consume(
+        pixels.buffer.asUint8List(pixels.offsetInBytes, pixels.lengthInBytes),
+        h,
+      );
+    } finally {
+      image?.dispose();
+      picture.dispose();
+    }
+    await Future<void>.delayed(Duration.zero);
+  }
+}
+
+Uint8List _filterRows(Uint8List raw, int start, int count, Uint8List previous) {
+  final filtered = Uint8List(count * (_width * 3 + 1));
+  var p = start * _width * 4, out = 0;
+  for (var row = 0; row < count; row++) {
+    filtered[out++] = 2;
+    for (var col = 0; col < _width; col++) {
+      for (var c = 0; c < 3; c++) {
+        final v = raw[p + c], index = col * 3 + c;
+        filtered[out++] = (v - previous[index]) & 255;
+        previous[index] = v;
+      }
+      p += 4;
+    }
+  }
+  return filtered;
+}
+
+// A small, deliberately limited PDF writer for RGB statement pages. A page
+// contains one lossless image only. No fonts, user strings or external URLs
+// are interpolated into PDF syntax.
+Future<Uint8List> _encodePdf(List<_Block> blocks) async {
+  const limit = 1400;
+  // Prefer boundaries between blocks (entries); only an unusually tall
+  // individual block can span pages. Every original pixel is represented.
+  final starts = <int>[0];
+  var total = 0;
+  for (final block in blocks) {
+    if (total > starts.last && total + block.height - starts.last > limit) {
+      starts.add(total);
+    }
+    total += block.height;
+    while (total - starts.last > limit) {
+      starts.add(starts.last + limit);
+    }
+  }
+  final ends = [...starts.skip(1), total];
+  final output = BytesBuilder(copy: false);
+  final offsets = <int>[0];
+  void write(String text) => output.add(ascii.encode(text));
+  void object(int id, String body, [Uint8List? stream]) {
+    assert(id == offsets.length);
+    offsets.add(output.length);
+    write('$id 0 obj\n$body');
+    if (stream != null) {
+      write('\nstream\n');
+      output.add(stream);
+      write('\nendstream');
+    }
+    write('\nendobj\n');
+  }
+
+  write('%PDF-1.4\n');
+  output.add([37, 226, 227, 207, 211, 10]);
+  object(1, '<< /Type /Catalog /Pages 2 0 R >>');
+  final refs = List.generate(
+    starts.length,
+    (i) => '${3 + i * 3} 0 R',
+  ).join(' ');
+  object(2, '<< /Type /Pages /Count ${starts.length} /Kids [$refs] >>');
+  var page = 0;
+  var writtenRows = 0;
+  var previous = Uint8List(_width * 3);
+  var compressed = BytesBuilder(copy: false);
+  var sink = debtPngCompressor(_OutputSink(compressed.add));
+  void finishPage(int h) {
+    sink.close();
+    final stream = compressed.takeBytes();
+    final id = 3 + page * 3;
+    // 720px at 96dpi = 540pt; the stored RGB pixels remain untouched.
+    const widthPt = 540;
+    final heightPt = h * .75;
+    object(
+      id,
+      '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 $widthPt $heightPt] '
+      '/Resources << /XObject << /Im0 ${id + 1} 0 R >> >> /Contents ${id + 2} 0 R >>',
+    );
+    object(
+      id + 1,
+      '<< /Type /XObject /Subtype /Image /Width $_width /Height $h '
+      '/ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode '
+      '/DecodeParms << /Predictor 15 /Colors 3 /BitsPerComponent 8 /Columns $_width >> '
+      '/Length ${stream.length} >>',
+      stream,
+    );
+    final commands = Uint8List.fromList(
+      ascii.encode('q\n$widthPt 0 0 $heightPt 0 0 cm\n/Im0 Do\nQ\n'),
+    );
+    object(id + 2, '<< /Length ${commands.length} >>', commands);
+  }
+
+  await _rasterStrips(blocks, total, (raw, rows) {
+    var offset = 0;
+    while (offset < rows) {
+      final h = ends[page] - starts[page];
+      final count = math.min(rows - offset, h - writtenRows);
+      sink.add(_filterRows(raw, offset, count, previous));
+      offset += count;
+      writtenRows += count;
+      if (writtenRows == h) {
+        finishPage(h);
+        page++;
+        writtenRows = 0;
+        if (page < starts.length) {
+          previous = Uint8List(_width * 3);
+          compressed = BytesBuilder(copy: false);
+          sink = debtPngCompressor(_OutputSink(compressed.add));
+        }
+      }
+    }
+  });
+  assert(page == starts.length);
+  final xref = output.length;
+  write('xref\n0 ${offsets.length}\n0000000000 65535 f \n');
+  for (final offset in offsets.skip(1)) {
+    write('${offset.toString().padLeft(10, '0')} 00000 n \n');
+  }
+  write(
+    'trailer\n<< /Size ${offsets.length} /Root 1 0 R >>\nstartxref\n$xref\n%%EOF\n',
+  );
   return output.takeBytes();
 }
