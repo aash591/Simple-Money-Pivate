@@ -42,6 +42,9 @@ import 'tools/shopping_calculator_screen.dart';
 import 'tools/loan_calculator_screen.dart';
 import 'tools/currency_converter_screen.dart';
 import 'tools/trip_calculator_screen.dart';
+import 'tools/cash_counter_screen.dart';
+import 'tools/savings_planner_screen.dart';
+import 'tools/salary_calculator_screen.dart';
 
 class MoreScreen extends StatelessWidget {
   const MoreScreen({
@@ -325,6 +328,26 @@ class MoreScreen extends StatelessWidget {
                       onTap: () => Navigator.of(
                         context,
                       ).push(FeatureRoute<void>(const TripCalculatorScreen())),
+                    ),
+                    MenuRow(
+                      icon: Icons.savings_outlined,
+                      title: 'Cash counter',
+                      onTap: () => Navigator.of(context)
+                          .push(FeatureRoute<void>(const CashCounterScreen())),
+                    ),
+                    MenuRow(
+                      icon: Icons.flag_rounded,
+                      title: 'Savings planner',
+                      onTap: () => Navigator.of(
+                        context,
+                      ).push(FeatureRoute<void>(const SavingsPlannerScreen())),
+                    ),
+                    MenuRow(
+                      icon: Icons.payments_rounded,
+                      title: 'Salary calculator',
+                      onTap: () => Navigator.of(context).push(
+                        FeatureRoute<void>(const SalaryCalculatorScreen()),
+                      ),
                     ),
                   ],
                 ),

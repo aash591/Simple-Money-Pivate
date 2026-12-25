@@ -24,6 +24,9 @@ import 'package:simple_money/ui/more/tools/shopping_calculator_screen.dart';
 import 'package:simple_money/ui/more/tools/loan_calculator_screen.dart';
 import 'package:simple_money/ui/more/tools/currency_converter_screen.dart';
 import 'package:simple_money/ui/more/tools/trip_calculator_screen.dart';
+import 'package:simple_money/ui/more/tools/cash_counter_screen.dart';
+import 'package:simple_money/ui/more/tools/savings_planner_screen.dart';
+import 'package:simple_money/ui/more/tools/salary_calculator_screen.dart';
 import 'package:simple_money/ui/theme/app_theme.dart';
 
 void main() {
@@ -101,6 +104,9 @@ void main() {
       ('Loan calculator', LoanCalculatorScreen, 'loan_calculator'),
       ('Currency converter', CurrencyConverterScreen, 'currency_converter'),
       ('Trip calculator', TripCalculatorScreen, 'trip_calculator'),
+      ('Cash counter', CashCounterScreen, 'cash_counter'),
+      ('Savings planner', SavingsPlannerScreen, 'savings_planner'),
+      ('Salary calculator', SalaryCalculatorScreen, 'salary_calculator'),
     ]) {
       final row = find.text(label);
       await tester.ensureVisible(row);
@@ -137,6 +143,52 @@ void main() {
         await enter('Distance', '120');
         await enter('Vehicle mileage', '20');
         await enter('Fuel price', '105');
+      } else if (type == CashCounterScreen) {
+        final cash = find.byKey(const Key('cash-count-50000'));
+        await tester.ensureVisible(cash);
+        await tester.enterText(cash, '5');
+        await tester.pumpAndSettle();
+        FocusManager.instance.primaryFocus?.unfocus();
+        await tester.pumpAndSettle();
+        final total = find.byKey(const Key('cash-total'));
+        await tester.scrollUntilVisible(
+          total,
+          -260,
+          scrollable: find
+              .descendant(
+                of: find.byType(ListView),
+                matching: find.byType(Scrollable),
+              )
+              .first,
+        );
+        await tester.ensureVisible(total);
+        await tester.pumpAndSettle();
+        expect(total, findsOneWidget);
+      } else if (type == SavingsPlannerScreen) {
+        await enter('Savings goal', '25000');
+        await enter('Saved already (optional)', '5000');
+        await shot(key);
+        final work = find.text('Work time');
+        await tester.ensureVisible(work);
+        await tester.pumpAndSettle();
+        await tester.tap(work);
+        await tester.pumpAndSettle();
+        await enter('Take-home hourly pay', '250');
+        await shot('affordability');
+        final saveRate = find.text('Save rate');
+        await tester.ensureVisible(saveRate);
+        await tester.pumpAndSettle();
+        await tester.tap(saveRate);
+        await tester.pumpAndSettle();
+        await enter('Planned contribution', '2000');
+        await shot('savings_rate');
+        final deadline = find.text('Deadline');
+        await tester.ensureVisible(deadline);
+        await tester.pumpAndSettle();
+        await tester.tap(deadline);
+        await tester.pumpAndSettle();
+      } else if (type == SalaryCalculatorScreen) {
+        await enter('Gross pay', '50000');
       }
       FocusManager.instance.primaryFocus?.unfocus();
       await tester.pumpAndSettle();

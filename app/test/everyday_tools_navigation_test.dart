@@ -14,6 +14,9 @@ import 'package:simple_money/ui/more/tools/shopping_calculator_screen.dart';
 import 'package:simple_money/ui/more/tools/loan_calculator_screen.dart';
 import 'package:simple_money/ui/more/tools/currency_converter_screen.dart';
 import 'package:simple_money/ui/more/tools/trip_calculator_screen.dart';
+import 'package:simple_money/ui/more/tools/cash_counter_screen.dart';
+import 'package:simple_money/ui/more/tools/savings_planner_screen.dart';
+import 'package:simple_money/ui/more/tools/salary_calculator_screen.dart';
 import 'package:simple_money/ui/theme/app_theme.dart';
 
 void main() {
@@ -55,6 +58,9 @@ void main() {
       ('Loan calculator', LoanCalculatorScreen),
       ('Currency converter', CurrencyConverterScreen),
       ('Trip calculator', TripCalculatorScreen),
+      ('Cash counter', CashCounterScreen),
+      ('Savings planner', SavingsPlannerScreen),
+      ('Salary calculator', SalaryCalculatorScreen),
     ]) {
       final row = find.text(label);
       await tester.ensureVisible(row);

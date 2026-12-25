@@ -76,6 +76,8 @@ enum EmptyArt {
   fingerprint,
   chart,
   fuel,
+  goal,
+  pay,
 }
 
 /// The artwork drawn for the Material icon an empty state was given, so
@@ -127,6 +129,8 @@ final _byIcon = <int, EmptyArt>{
   Icons.phone_android_rounded.codePoint: EmptyArt.phone,
   Icons.table_chart_rounded.codePoint: EmptyArt.table,
   Icons.local_gas_station_rounded.codePoint: EmptyArt.fuel,
+  Icons.flag_rounded.codePoint: EmptyArt.goal,
+  Icons.payments_rounded.codePoint: EmptyArt.pay,
   Icons.star_rounded.codePoint: EmptyArt.star,
   Icons.rate_review_outlined.codePoint: EmptyArt.star,
   Icons.task_alt_rounded.codePoint: EmptyArt.check,
@@ -828,6 +832,36 @@ _Drawing _draw(EmptyArt art) {
         ],
         detail: _rr(24, 24, 55, 49, 5)
           ..addPath(_line([29, 65, 50, 65]), Offset.zero),
+        detailStroke: 4.5,
+      );
+    case EmptyArt.goal:
+      return _Drawing(
+        [
+          _blob(82, 22, 11),
+          _Part(_rr(12, 12, 22, 91, 5)),
+          _Part(
+            _roundedPoly(const [
+              Offset(22, 18),
+              Offset(86, 18),
+              Offset(71, 45),
+              Offset(86, 68),
+              Offset(22, 68),
+            ], 8),
+          ),
+        ],
+        detail: _line([37, 44, 48, 55, 66, 33]),
+        detailStroke: 5.5,
+      );
+    case EmptyArt.pay:
+      return _Drawing(
+        [
+          _blob(80, 19, 10),
+          _Part(_rr(13, 14, 86, 68, 10), soft: true),
+          _Part(_rr(7, 29, 93, 86, 12)),
+        ],
+        detail: _circle(50, 58, 13)
+          ..addPath(_line([18, 45, 29, 45]), Offset.zero)
+          ..addPath(_line([71, 71, 82, 71]), Offset.zero),
         detailStroke: 4.5,
       );
     case EmptyArt.star:
@@ -1620,6 +1654,9 @@ const _priorityMenuArt = [
   EmptyArt.receipt,
   EmptyArt.table,
   EmptyArt.fuel,
+  EmptyArt.coins,
+  EmptyArt.goal,
+  EmptyArt.pay,
   EmptyArt.chat,
   EmptyArt.download,
   EmptyArt.sparkles,
