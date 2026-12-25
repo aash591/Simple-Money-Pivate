@@ -4,16 +4,16 @@ import 'package:intl/intl.dart';
 import '../../../domain/account.dart';
 import '../../../domain/category.dart';
 import '../../../domain/recurring_payment.dart';
-import '../../components/reminder_card.dart';
+import '../../components/app_icon.dart';
+import '../../components/money_amount_text.dart';
+import 'loan_suggestion_card.dart';
 import '../../components/transactions/transaction_list_row.dart';
 import '../../components/transactions/transaction_row.dart';
 import '../../theme/sheet_colors.dart';
 import '../loans/loan_widgets.dart';
 
-/// A suggested recurring payment as it will look once approved: the same
-/// card Home and the Recurring payments screen show, what it's paid from and
-/// filed under, and the past payments it takes as its history, each as the
-/// ledger shows it.
+/// Recurring payment or receipt setup: clear schedule, destination and
+/// actual account impact, with past payments available for review.
 class RecurringSuggestionPreview extends StatefulWidget {
   const RecurringSuggestionPreview({
     super.key,
@@ -52,10 +52,6 @@ class RecurringSuggestionPreview extends StatefulWidget {
 
 class _RecurringSuggestionPreviewState
     extends State<RecurringSuggestionPreview> {
-  /// Rows shown before "Show all", as in the loan suggestion.
-  static const _collapsed = 3;
-  bool _expanded = false;
-
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -64,19 +60,26 @@ class _RecurringSuggestionPreviewState
     final incoming = p['incoming'] == true;
     final cycle = BillingCycleLabels.fromStorage(p['cycle'] as String);
     final minor = p['amount'] as int;
-    String money(int value) => account == null
-        ? '$value'
+    // The stored amount is in minor units; don't invent currency or digits
+    // when the named account no longer exists.
+    String money(int value, Account? source) => source == null
+        ? 'Amount unavailable'
         : formatAccountMoney(
             value,
-            digits: account.digits,
-            currency: account.currency,
+            digits: source.digits,
+            currency: source.currency,
           );
+    String signedMoney(int value, Account? source) => source == null
+        ? money(value, source)
+        : '${incoming ? '+' : '-'} ${money(value, source)}';
     final colors = SheetColors.of(context);
     // Bank messages it saves on approval, as the loan suggestion shows them:
     // waiting in SMS review, or unread by any rule. Once approved they are
     // ordinary transactions, listed with the rest.
     Widget message(Map sms) {
-      final into = widget.accountOf?.call(sms['accountId'] as int?) ?? account;
+      final id = sms['accountId'] as int?;
+      final into =
+          widget.accountOf?.call(id) ?? (account?.id == id ? account : null);
       final unread = sms['kind'] == 'unparsed';
       return TransactionRow(
         icon: Icon(
@@ -87,8 +90,8 @@ class _RecurringSuggestionPreviewState
         title: unread ? 'Unread bank message' : 'Bank message in review',
         subtitle:
             '${widget.pending ? 'Saves to' : 'Saved to'} '
-            '${into?.name ?? 'your account'}',
-        amount: '${incoming ? '+' : '-'} ${money(sms['amount'] as int)}',
+            '${into?.name ?? 'account unavailable'}',
+        amount: signedMoney(sms['amount'] as int, into),
         amountColor: incoming ? colors.income : colors.expense,
         stamp: transactionStamp(
           DateTime.parse(sms['date'] as String),
@@ -97,54 +100,85 @@ class _RecurringSuggestionPreviewState
       );
     }
 
-    final messages = (p['smsHistory'] as List? ?? const []).cast<Map>();
-    final rows = [
-      if (widget.pending)
-        for (final sms in messages.reversed) message(sms),
-      for (final id in [
-        ...(p['history'] as List? ?? const []).cast<int>(),
-        ...widget.savedFromSms,
-      ])
-        ?widget.rowFor(id),
+    final messages = (p['smsHistory'] as List? ?? const [])
+        .cast<Map>()
+        .reversed
+        .toList();
+    final history = [
+      ...(p['history'] as List? ?? const []).cast<int>(),
+      ...widget.savedFromSms,
     ];
-    final fromSms = widget.pending ? messages.length : 0;
-    final hidden = rows.length - _collapsed > 1 && !_expanded;
+    final visibleMessages = widget.pending ? messages : const <Map>[];
+    final fromSms = visibleMessages.length;
+    final rowCount = history.length + fromSms;
     final categoryName =
         widget.category?.name ?? p['categoryName'] as String? ?? 'Automatic';
+    final muted = theme.textTheme.bodySmall?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
     const inset = EdgeInsets.symmetric(horizontal: 16);
+
+    // Only bank messages add new account transactions. Already saved history
+    // is linked, not counted again; recurring setup itself moves no money.
+    final moves = <int, int>{};
+    for (final sms in visibleMessages) {
+      final id = sms['accountId'] as int;
+      moves.update(
+        id,
+        (value) => value + (sms['amount'] as int),
+        ifAbsent: () => sms['amount'] as int,
+      );
+    }
+    final label = incoming ? 'Recurring income' : 'Recurring payment';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
           padding: inset,
-          // As the Recurring payments list will show it.
-          child: ReminderCard(
-            icon: p['icon'] as String?,
-            title: p['name'] as String,
-            subtitle: cycle.label,
-            amount: '${incoming ? '+' : ''}${money(minor)}',
-            due: DateTime.parse(p['nextDue'] as String),
-            onTap: () {},
-            onMarkPaid: null,
-            status: (label: 'Suggested', done: false),
-            gap: 4,
-          ),
-        ),
-        Padding(
-          padding: inset,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              LoanValue(
-                incoming ? 'Paid into' : 'Paid from',
-                account?.name ?? 'Your account',
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  AppIcon(p['icon'] as String?, size: 42),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          p['name'] as String,
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text('$label · ${cycle.label}', style: muted),
+                      ],
+                    ),
+                  ),
+                ],
               ),
-              LoanValue('Category', categoryName),
+              const SizedBox(height: 12),
+              MoneyAmountText(
+                signedMoney(minor, account),
+                style: theme.textTheme.headlineSmall?.copyWith(
+                  fontWeight: FontWeight.w700,
+                  color: incoming ? colors.income : colors.text,
+                ),
+              ),
+              const SizedBox(height: 4),
               LoanValue(
                 'Next due',
                 DateFormat('d MMM yyyy')
                     .format(DateTime.parse(p['nextDue'] as String)),
               ),
+              LoanValue(
+                incoming ? 'Paid into' : 'Paid from',
+                account?.name ?? 'Account unavailable',
+              ),
+              LoanValue('Category', categoryName),
               LoanValue(
                 'Reminders',
                 p['remind'] == false ? 'Off' : 'Two days before and on the day',
@@ -152,49 +186,70 @@ class _RecurringSuggestionPreviewState
             ],
           ),
         ),
-        if (rows.isNotEmpty) ...[
-          const Divider(height: 24),
+        if (widget.pending) ...[
+          const Divider(height: 24, indent: 16, endIndent: 16),
           Padding(
             padding: inset,
-            child: Row(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Expanded(
-                  child: Text(
-                    incoming ? 'Past receipts' : 'Past payments',
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
                 Text(
-                  fromSms == 0
-                      ? '${rows.length} found in your accounts'
-                      : '${rows.length - fromSms} saved · $fromSms from SMS',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
+                  'Account changes on approval',
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
+                if (moves.isEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    'Balances stay the same. Existing payments are only linked as history.',
+                    style: muted,
+                  ),
+                ] else ...[
+                  for (final entry in moves.entries)
+                    () {
+                      final into =
+                          widget.accountOf?.call(entry.key) ??
+                          (account?.id == entry.key ? account : null);
+                      return LoanValue(
+                        into?.name ?? 'Account #${entry.key}',
+                        signedMoney(entry.value, into),
+                      );
+                    }(),
+                  Text(
+                    'Bank messages still waiting are saved as transactions. Already saved payments are not counted again.',
+                    style: muted,
+                  ),
+                ],
               ],
             ),
           ),
-          AnimatedSize(
-            duration: const Duration(milliseconds: 180),
-            alignment: Alignment.topCenter,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: hidden ? rows.take(_collapsed).toList() : rows,
-            ),
-          ),
-          if (rows.length - _collapsed > 1)
-            Center(
-              child: TextButton(
-                onPressed: () => setState(() => _expanded = !_expanded),
-                child: Text(
-                  _expanded ? 'Show less' : 'Show all ${rows.length}',
-                ),
-              ),
-            ),
         ],
+        if (rowCount > 0)
+          SuggestionHistoryPreview(
+            title: incoming ? 'Past receipts' : 'Past payments',
+            pageTitle: incoming ? 'Recurring receipts' : 'Recurring payments',
+            name: p['name'] as String,
+            summary: fromSms == 0
+                ? '${history.length} saved'
+                : '${history.length} saved · $fromSms from SMS',
+            itemCount: rowCount,
+            itemBuilder: (context, index) {
+              if (index < fromSms) return message(visibleMessages[index]);
+              final id = history[index - fromSms];
+              return widget.rowFor(id) ??
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 10,
+                    ),
+                    child: Text(
+                      'Saved transaction #$id unavailable',
+                      style: muted,
+                    ),
+                  );
+            },
+          ),
       ],
     );
   }

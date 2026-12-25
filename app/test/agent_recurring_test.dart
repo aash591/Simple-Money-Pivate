@@ -13,7 +13,7 @@ import 'package:simple_money/data/repositories/category_repository.dart';
 import 'package:simple_money/data/repositories/recurring_payment_repository.dart';
 import 'package:simple_money/data/repositories/transaction_repository.dart';
 import 'package:simple_money/domain/transaction.dart';
-import 'package:simple_money/ui/components/reminder_card.dart';
+import 'package:simple_money/ui/more/ai/recurring_suggestion_card.dart';
 import 'package:simple_money/domain/category.dart';
 import 'package:simple_money/ui/more/ai/ai_suggestions_screen.dart';
 import 'package:simple_money/ui/theme/app_theme.dart';
@@ -150,10 +150,12 @@ void main() {
       () => Future<void>.delayed(const Duration(milliseconds: 200)),
     );
     await tester.pumpAndSettle();
-    // The Recurring payments card, with its details below.
-    expect(find.byType(ReminderCard), findsOneWidget);
+    // A review-only schedule, with no fake mark-paid or navigation affordance.
+    expect(find.byType(RecurringSuggestionPreview), findsOneWidget);
     expect(find.text('House rent'), findsOneWidget);
-    expect(find.text('Suggested'), findsOneWidget);
+    expect(find.textContaining('Recurring income'), findsOneWidget);
+    expect(find.text('Account changes on approval'), findsOneWidget);
+    expect(find.textContaining('Balances stay the same'), findsOneWidget);
     expect(find.text('Paid into'), findsOneWidget);
     expect(find.text('1 Dec 2026'), findsOneWidget);
     expect(find.textContaining('+'), findsWidgets);

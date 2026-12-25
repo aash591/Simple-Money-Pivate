@@ -9,7 +9,7 @@ import 'package:simple_money/data/repositories/account_repository.dart';
 import 'package:simple_money/data/repositories/transaction_repository.dart';
 import 'package:simple_money/domain/account.dart';
 import 'package:simple_money/domain/transaction.dart';
-import 'package:simple_money/ui/more/accounts/account_card.dart';
+import 'package:simple_money/ui/more/ai/suggestion_review_widgets.dart';
 import 'package:simple_money/ui/more/ai/ai_suggestions_screen.dart';
 import 'package:simple_money/ui/theme/app_theme.dart';
 
@@ -119,16 +119,18 @@ void main() {
     final balance = await latest();
     await tools.suggestions.apply(balance);
     expect((await account(bank))!.balanceMinor, 725050);
-    final entry = (await TransactionRepository(db).load())
-        .where((t) => t.isBalanceAdjustment)
-        .single;
+    final entry = (await TransactionRepository(
+      db,
+    ).load()).where((t) => t.isBalanceAdjustment).single;
     expect(entry.isBalanceAdjustment, isTrue);
     expect(entry.amountMinor, 225050);
 
     expect(await tools.suggestions.undo(balance), isNull);
     expect((await account(bank))!.balanceMinor, 500000);
     expect(
-      (await TransactionRepository(db).load()).any((t) => t.isBalanceAdjustment),
+      (await TransactionRepository(
+        db,
+      ).load()).any((t) => t.isBalanceAdjustment),
       isFalse,
     );
     expect(await tools.suggestions.undo(rename), isNull);
@@ -187,32 +189,48 @@ void main() {
     expect(jsonEncode(digits), contains('last_digits'));
   });
 
-  testWidgets('a merge shows both accounts as account cards', (tester) async {
-    tester.view.physicalSize = const Size(390, 1200);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    await tester.runAsync(() async {
-      await suggest({
-        'action': 'merge',
-        'account_id': card,
-        'merge_into_id': bank,
+  testWidgets(
+    'a merge clearly identifies both accounts and the irreversible effects',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 1200);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.runAsync(() async {
+        await suggest({
+          'action': 'merge',
+          'account_id': card,
+          'merge_into_id': bank,
+        });
       });
-    });
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: appTheme(Brightness.light),
-        home: AiSuggestionsScreen(database: db),
-      ),
-    );
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 200)),
-    );
-    await tester.pumpAndSettle();
-    expect(find.byType(AccountCard), findsNWidgets(2));
-    expect(find.text('Merge accounts'), findsOneWidget);
-    expect(find.text('Keeps everything'), findsOneWidget);
-    expect(find.text('Approve'), findsOneWidget);
-    await tester.pumpWidget(const SizedBox());
-  });
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: appTheme(Brightness.light),
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: TextScaler.linear(1.3)),
+            child: child!,
+          ),
+          home: AiSuggestionsScreen(database: db),
+        ),
+      );
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 200)),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(SuggestionReviewIdentity), findsNWidgets(2));
+      expect(find.text('Merge accounts'), findsOneWidget);
+      expect(find.text('Account to remove'), findsOneWidget);
+      expect(find.text('Account to keep'), findsOneWidget);
+      expect(find.text('Balance after merge'), findsOneWidget);
+      expect(
+        find.textContaining('Transfers between the two accounts are removed'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('This cannot be undone.'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      expect(find.text('Approve'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
 }

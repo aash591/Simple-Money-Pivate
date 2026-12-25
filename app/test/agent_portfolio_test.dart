@@ -6,6 +6,7 @@ import 'package:simple_money/data/agent/agent_tools.dart';
 import 'package:simple_money/data/db/app_database.dart';
 import 'package:simple_money/data/repositories/account_repository.dart';
 import 'package:simple_money/domain/account.dart';
+import 'package:simple_money/ui/components/money_amount_text.dart';
 import 'package:simple_money/ui/more/ai/ai_suggestions_screen.dart';
 import 'package:simple_money/ui/more/ai/portfolio_suggestion_card.dart';
 import 'package:simple_money/ui/theme/app_theme.dart';
@@ -282,33 +283,62 @@ void main() {
     },
   );
 
-  testWidgets('a suggestion is drawn like a portfolio row', (tester) async {
-    await tester.runAsync(() async {
-      await suggest({
-        'action': 'add_holding',
-        'account_id': broker,
-        'kind': 'fund',
-        'name': 'Parag Parikh Flexi Cap',
-        'symbol': '122639',
-        'units': '41.2',
-        'price': '75.5',
+  testWidgets(
+    'an opening purchase shows its exact cash impact and resulting units',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 1200);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.runAsync(() async {
+        await suggest({
+          'action': 'add_holding',
+          'account_id': broker,
+          'kind': 'fund',
+          'name': 'Parag Parikh Flexi Cap',
+          'symbol': '122639',
+          'units': '41.2',
+          'price': '75.5',
+          'fees': '15',
+        });
       });
-    });
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: appTheme(Brightness.light),
-        home: AiSuggestionsScreen(database: db),
-      ),
-    );
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 200)),
-    );
-    await tester.pumpAndSettle();
-    expect(find.byType(PortfolioSuggestionPreview), findsOneWidget);
-    expect(find.text('Add holding'), findsOneWidget);
-    expect(find.text('Parag Parikh Flexi Cap'), findsOneWidget);
-    expect(find.text('41.2 units'), findsOneWidget);
-    expect(find.text('Approve'), findsOneWidget);
-    await tester.pumpWidget(const SizedBox());
-  });
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: appTheme(Brightness.light),
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: TextScaler.linear(1.3)),
+            child: child!,
+          ),
+          home: AiSuggestionsScreen(database: db),
+        ),
+      );
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 200)),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(PortfolioSuggestionPreview), findsOneWidget);
+      expect(find.text('Add holding'), findsOneWidget);
+      expect(find.text('Parag Parikh Flexi Cap'), findsOneWidget);
+      expect(find.text('41.2 units'), findsOneWidget);
+      expect(find.text('Opening purchase'), findsOneWidget);
+      expect(find.text('Cash change'), findsOneWidget);
+      expect(
+        find.byWidgetPredicate(
+          (w) =>
+              w is MoneyAmountText &&
+              w.data == formatAccountMoney(-312560, digits: 2, currency: 'INR'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Fees'), findsOneWidget);
+      expect(
+        find.textContaining('No order is placed with a broker'),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+      expect(find.text('Approve'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
 }

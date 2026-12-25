@@ -1,190 +1,283 @@
 import 'package:flutter/material.dart';
-
-import '../../components/money_amount_text.dart';
+import 'package:intl/intl.dart';
 
 import '../../../data/agent/agent_portfolio.dart';
+import '../../../data/agent/agent_suggestion_repository.dart';
 import '../../../domain/account.dart';
-import '../../../domain/currency_digits.dart';
 import '../../../domain/holding.dart';
-import '../../components/common.dart';
-import '../../components/menu_list.dart';
 import '../../theme/sheet_colors.dart';
 import '../portfolio/holding_logo.dart';
+import 'suggestion_review_widgets.dart';
 
-/// A suggested portfolio change drawn like the Portfolio screen draws a
-/// holding: the same logo, name, units and value, as it would stand once the
-/// change is approved. Under it, what the change does in plain lines.
-///
-/// Everything it needs is in the suggestion's `view`, written when it was
-/// made, so it draws without loading the Portfolio. Returns null from
-/// [maybe] for a suggestion with no view, which falls back to its text.
+/// The main decision is a recorded investment movement, not a market price
+/// estimate. Show the exact cash effect, fees, and resulting holding units.
 class PortfolioSuggestionPreview extends StatelessWidget {
   const PortfolioSuggestionPreview._({
     required this.action,
     required this.holding,
+    required this.payload,
     required this.view,
     required this.changes,
+    required this.status,
   });
 
   static PortfolioSuggestionPreview? maybe({
     required Map<String, Object?> payload,
     required List<String> detail,
+    AgentSuggestionStatus status = AgentSuggestionStatus.pending,
   }) {
     final action = AgentPortfolioAction.fromToolName(
       payload['action'] as String?,
     );
-    final view = payload['view'];
-    if (action == null || view is! Map) return null;
-    final v = Map<String, Object?>.from(view);
-    final kind = HoldingKind.parse(v['kind'] as String?);
+    final rawView = payload['view'];
+    if (action == null || rawView is! Map) return null;
+    final view = Map<String, Object?>.from(rawView);
     return PortfolioSuggestionPreview._(
       action: action,
-      view: v,
+      payload: payload,
+      view: view,
       changes: detail,
+      status: status,
       holding: Holding(
         id: -1,
         accountId: -1,
-        kind: kind,
-        name: v['name'] as String? ?? '',
-        symbol: v['symbol'] as String?,
-        exchange: v['exchange'] as String?,
-        priceSource: v['priceSource'] as String?,
-        meta: v['meta'] as String?,
-        lastPriceE4: v['priceE4'] as int?,
+        kind: HoldingKind.parse(view['kind'] as String?),
+        name: view['name'] as String? ?? '',
+        symbol: view['symbol'] as String?,
+        exchange: view['exchange'] as String?,
+        priceSource: view['priceSource'] as String?,
+        meta: view['meta'] as String?,
+        lastPriceE4: view['priceE4'] as int?,
       ),
     );
   }
 
   final AgentPortfolioAction action;
   final Holding holding;
-  final Map<String, Object?> view;
-
-  /// The lines naming what changes, under the row.
+  final Map<String, Object?> payload, view;
   final List<String> changes;
+  final AgentSuggestionStatus status;
 
-  IconData get _icon => switch (action) {
-    AgentPortfolioAction.addHolding => Icons.add_chart_rounded,
-    AgentPortfolioAction.editHolding => Icons.edit_outlined,
-    AgentPortfolioAction.buy => Icons.add_shopping_cart_rounded,
-    AgentPortfolioAction.sell => Icons.sell_outlined,
-    AgentPortfolioAction.dividend => Icons.savings_outlined,
-    AgentPortfolioAction.setPrice => Icons.price_change_outlined,
-    AgentPortfolioAction.removeTrade => Icons.undo_rounded,
-    AgentPortfolioAction.archiveHolding => Icons.archive_outlined,
-    AgentPortfolioAction.restoreHolding => Icons.unarchive_outlined,
-    AgentPortfolioAction.deleteHolding => Icons.delete_outline_rounded,
-  };
+  bool get _applied => status == AgentSuggestionStatus.applied;
 
-  static String _percent(double fraction) =>
-      '${fraction > 0 ? '+' : ''}${(fraction * 100).toStringAsFixed(1)}%';
+  HoldingTrade? _trade() {
+    final raw = action == AgentPortfolioAction.addHolding
+        ? payload['buy']
+        : payload['trade'];
+    if (raw is! Map) return null;
+    final type = TradeType.values
+        .where((t) => t.name == raw['type'])
+        .firstOrNull;
+    final date = raw['date'];
+    final amount = raw['amountMinor'];
+    if (type == null || date is! int || amount is! int) return null;
+    return HoldingTrade(
+      id: 0,
+      holdingId: -1,
+      type: type,
+      date: DateTime.fromMillisecondsSinceEpoch(date),
+      unitsE6: raw['unitsE6'] as int? ?? 0,
+      priceE4: raw['priceE4'] as int? ?? 0,
+      amountMinor: amount,
+      feesMinor: raw['feesMinor'] as int? ?? 0,
+      payAccountId: raw['payAccountId'] as int?,
+      note: raw['note'] as String?,
+    );
+  }
+
+  /// Preserve all six supported unit decimals, rather than rounding a
+  /// proposed trade amount or the resulting ownership to four places.
+  static String _units(int value) {
+    final whole = value ~/ unitScale;
+    final fraction = (value % unitScale)
+        .toString()
+        .padLeft(6, '0')
+        .replaceFirst(RegExp(r'0+$'), '');
+    return fraction.isEmpty ? '$whole' : '$whole.$fraction';
+  }
+
+  String _price(int price, String currency) {
+    final digits = price % priceScale == 0
+        ? 0
+        : price % 100 == 0
+        ? 2
+        : 4;
+    final value = NumberFormat.decimalPatternDigits(
+      locale: currency == 'INR' ? 'en_IN' : 'en_US',
+      decimalDigits: digits,
+    ).format(price / priceScale);
+    return '${currencyPrefix(currency)}$value';
+  }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    final text = theme.textTheme;
-    final grave = action == AgentPortfolioAction.deleteHolding;
-    final dim = grave || action == AgentPortfolioAction.removeTrade;
-    final accent = grave ? scheme.error : scheme.primary;
-
+    final colors = SheetColors.of(context);
     final digits = view['digits'] as int? ?? 2;
     final brokerCurrency = view['brokerCurrency'] as String? ?? 'INR';
     final code = view['currency'] as String? ?? brokerCurrency;
+    final broker = view['brokerName'] as String? ?? 'Portfolio';
     final unitsE6 = view['unitsE6'] as int? ?? 0;
-    final cost = view['costMinor'] as int? ?? 0;
-    final price = view['priceE4'] as int?;
-    final metal = holding.kind == HoldingKind.metal;
-    String money(int minor, String currency) => formatAccountMoney(
-      minor,
-      digits: currency == brokerCurrency ? digits : currencyDigits(currency),
-      currency: currency,
-    );
-    final sameCurrency = code == brokerCurrency;
-    final value = price == null || unitsE6 <= 0
+    final unit = holding.kind == HoldingKind.metal ? 'g' : 'units';
+    final grave = !action.canUndo;
+    final removesTrade = action == AgentPortfolioAction.removeTrade;
+    final trade = _trade();
+    final cash = trade == null
         ? null
-        : tradeAmountMinor(
-            unitsE6: unitsE6,
-            priceE4: price,
-            digits: sameCurrency ? digits : currencyDigits(code),
-          );
-    final gain = value == null || !sameCurrency || cost <= 0
-        ? null
-        : value - cost;
-    final colors = SheetColors.of(context);
-    final gainColor = gain == null || gain == 0
-        ? colors.muted
-        : (gain > 0 ? colors.income : colors.expense);
-
-    final row = MenuRow(
-      leading: HoldingLogo(
-        holdingLogoUrl(holding),
-        kind: holding.kind,
-        iconKey: holding.iconKey,
-        symbol: holding.symbol,
-      ),
-      icon: HoldingLogo.iconFor(holding.kind),
-      title: holding.name,
-      subtitle: unitsE6 <= 0
-          ? (action == AgentPortfolioAction.addHolding
-                ? '${holding.kind.label} · in ${view['brokerName']}'
-                : 'Sold out')
-          : '${formatUnits(unitsE6)} ${metal ? 'g' : 'units'}'
-                '${price == null ? ' · no price yet' : ''}',
-      trailing: Column(
-        crossAxisAlignment: CrossAxisAlignment.end,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (value != null || cost > 0)
-            MoneyAmountText(
-              money(value ?? cost, value == null ? brokerCurrency : code),
-              style: text.titleSmall,
-            ),
-          if (gain != null && cost > 0)
-            Text(
-              _percent(gain / cost),
-              style: text.bodySmall?.copyWith(color: gainColor),
-            ),
-        ],
-      ),
-    );
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(10, 4, 10, 10),
-          child: Row(
-            children: [
-              Icon(_icon, size: 20, color: accent),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  action.label,
-                  style: text.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w600,
-                    color: grave ? scheme.error : null,
-                  ),
-                ),
+        : trade.cashEffectMinor * (removesTrade ? -1 : 1);
+    String money(int minor) =>
+        formatAccountMoney(minor, digits: digits, currency: brokerCurrency);
+    String signedMoney(int minor) =>
+        minor > 0 ? '+${money(minor)}' : money(minor);
+    final payerLine = changes
+        .where((line) => line.startsWith('Paid from '))
+        .firstOrNull;
+    final tradeAccount =
+        trade?.type == TradeType.buy && trade?.payAccountId != null
+        ? payerLine?.substring('Paid from '.length) ?? 'Linked payment account'
+        : '$broker funds';
+    final identity = [
+      holding.kind.label,
+      if (holding.symbol?.isNotEmpty == true) holding.symbol!,
+      if (holding.exchange?.isNotEmpty == true) holding.exchange!,
+      broker,
+    ].join(' · ');
+    final proposedPrice = payload['priceE4'] as int?;
+    final priceDate = payload['date'] as int?;
+    final children = <Widget>[
+      SuggestionReviewHeading(action.label, destructive: grave),
+      const SizedBox(height: 10),
+      SuggestionReviewIdentity(
+        icon: HoldingLogo(
+          holdingLogoUrl(holding),
+          kind: holding.kind,
+          iconKey: holding.iconKey,
+          symbol: holding.symbol,
+        ),
+        title: holding.name,
+        subtitle: identity,
+        end: grave
+            ? null
+            : SuggestionReviewFact(
+                _applied
+                    ? 'Units in approved position'
+                    : (trade == null ? 'Holding units' : 'Units after change'),
+                '${_units(unitsE6)} $unit',
+                emphasis: true,
               ),
-            ],
-          ),
-        ),
-        Opacity(
-          opacity: dim ? .6 : 1,
-          child: MoneyCard(
-            padding: EdgeInsets.zero,
-            child: Material(type: MaterialType.transparency, child: row),
-          ),
-        ),
-        if (changes.isNotEmpty) ...[
-          const SizedBox(height: 10),
-          for (final line in changes)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(10, 0, 10, 2),
-              child: Text(line, style: text.bodyMedium),
+      ),
+      if (trade != null && cash != null) ...[
+        const SizedBox(height: 8),
+        if (action == AgentPortfolioAction.addHolding)
+          Text(
+            'Opening purchase',
+            style: theme.textTheme.titleSmall?.copyWith(
+              fontWeight: FontWeight.w600,
             ),
+          ),
+        if (removesTrade)
+          SuggestionReviewFact(
+            'Trade to remove',
+            trade.type.label,
+            emphasis: true,
+          ),
+        SuggestionReviewFact(
+          'Trade date',
+          DateFormat('d MMM yyyy').format(trade.date),
+        ),
+        if (trade.type != TradeType.dividend) ...[
+          if (action != AgentPortfolioAction.addHolding)
+            SuggestionReviewFact(
+              trade.type == TradeType.buy ? 'Bought' : 'Sold',
+              '${_units(trade.unitsE6)} $unit',
+            ),
+          SuggestionReviewFact(
+            'Unit price ($code)',
+            _price(trade.priceE4, code),
+            money: true,
+          ),
         ],
+        SuggestionReviewFact(
+          'Trade amount ($brokerCurrency)',
+          money(trade.amountMinor),
+          money: true,
+        ),
+        if (trade.feesMinor != 0)
+          SuggestionReviewFact('Fees', money(trade.feesMinor), money: true),
+        const Divider(height: 16),
+        SuggestionReviewFact(
+          removesTrade ? 'Cash adjustment' : 'Cash change',
+          signedMoney(cash),
+          money: true,
+          emphasis: true,
+          color: cash < 0
+              ? colors.expense
+              : cash > 0
+              ? colors.income
+              : colors.muted,
+        ),
+        SuggestionReviewFact('Account', tradeAccount),
+        if (trade.note?.isNotEmpty == true)
+          SuggestionReviewFact('Note', trade.note!),
+        const SizedBox(height: 8),
+        SuggestionReviewNotice(
+          removesTrade
+              ? 'Removes the recorded trade and reverses its cash effect.'
+              : 'Records an investment transaction only. No order is placed with a broker.',
+        ),
+      ] else if (action == AgentPortfolioAction.setPrice) ...[
+        const SizedBox(height: 8),
+        // This detail stores the previous price as well as the proposed one.
+        SuggestionReviewChanges(changes),
+        if (proposedPrice != null && changes.isEmpty)
+          SuggestionReviewFact(
+            'Price ($code)',
+            _price(proposedPrice, code),
+            money: true,
+          ),
+        if (priceDate != null)
+          SuggestionReviewFact(
+            'Price date',
+            DateFormat('d MMM yyyy')
+                .format(DateTime.fromMillisecondsSinceEpoch(priceDate)),
+          ),
+        const SizedBox(height: 8),
+        const SuggestionReviewNotice(
+          'Updates the recorded price, not your cash or number of units.',
+        ),
+      ] else if (action == AgentPortfolioAction.archiveHolding ||
+          action == AgentPortfolioAction.restoreHolding) ...[
+        const SizedBox(height: 8),
+        SuggestionReviewNotice(
+          action == AgentPortfolioAction.archiveHolding
+              ? 'Hidden from the portfolio and totals. Trade history is kept.'
+              : 'Shown in the portfolio and totals again. Trade history stays intact.',
+        ),
+      ] else if (grave) ...[
+        const SizedBox(height: 8),
+        SuggestionReviewChanges(changes),
+        const SizedBox(height: 8),
+        const SuggestionReviewNotice(
+          'Permanently deletes this holding and its trades. This cannot be undone.',
+          destructive: true,
+        ),
+      ] else if (action == AgentPortfolioAction.addHolding &&
+          payload['buy'] == null) ...[
+        const SizedBox(height: 8),
+        const SuggestionReviewNotice(
+          'Adds the holding with no recorded purchase. No cash changes.',
+        ),
+      ] else ...[
+        const SizedBox(height: 8),
+        SuggestionReviewChanges(changes),
       ],
+    ];
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: children,
+      ),
     );
   }
 }

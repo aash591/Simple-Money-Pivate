@@ -1,5 +1,6 @@
 import 'ai_assistant_guide.dart';
 import 'category_assignment_preview.dart';
+import 'structured_suggestion_preview.dart';
 import 'loan_suggestion_card.dart';
 import 'account_suggestion_card.dart';
 import 'portfolio_suggestion_card.dart';
@@ -114,7 +115,8 @@ class _AiSuggestionsScreenState extends State<AiSuggestionsScreen>
             s.kind == AgentSuggestionKind.parserRule ||
             s.kind == AgentSuggestionKind.recurringPayment ||
             s.kind == AgentSuggestionKind.account ||
-            s.kind == AgentSuggestionKind.newLoan,
+            s.kind == AgentSuggestionKind.newLoan ||
+            s.kind == AgentSuggestionKind.debtEntry,
       )) {
         try {
           await Future.wait([
@@ -228,6 +230,7 @@ class _AiSuggestionsScreenState extends State<AiSuggestionsScreen>
         var income = 0, expenses = 0;
         final accounts = <Account>{};
         for (final s in shown.sublist(i, j)) {
+          if (s.payload['type'] == 'transfer') continue;
           final account = _account(s.payload['accountId'] as int?);
           final amount = s.payload['amount'];
           if (account == null || amount is! int) continue;
@@ -238,7 +241,8 @@ class _AiSuggestionsScreenState extends State<AiSuggestionsScreen>
             expenses += amount;
           }
         }
-        final one = accounts.map((a) => a.currency).toSet().length == 1;
+        final one =
+            accounts.map((a) => (a.currency, a.digits)).toSet().length == 1;
         final account = one ? accounts.first : null;
         headers[first.id] = TransactionDayHeader(
           date: day,
@@ -275,7 +279,11 @@ class _AiSuggestionsScreenState extends State<AiSuggestionsScreen>
                 ? values['toAccountId'] as int?
                 : t.toAccountId)
           : null,
-      toAmountMinor: transfer ? t.toAmountMinor : null,
+      toAmountMinor: transfer
+          ? (values.containsKey('toAmountMinor')
+                ? values['toAmountMinor'] as int?
+                : t.toAmountMinor)
+          : null,
       categoryId: transfer
           ? null
           : values.containsKey('categoryId')
@@ -505,9 +513,51 @@ class _AiSuggestionsScreenState extends State<AiSuggestionsScreen>
             ],
           ),
         ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          child: Text(
+            saved == null ? 'Example transaction' : 'Saved transaction',
+            style: Theme.of(context).textTheme.labelMedium,
+          ),
+        ),
         MoneyCard(
           padding: EdgeInsets.zero,
           child: Material(type: MaterialType.transparency, child: row),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(10, 6, 10, 0),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Approving installs the parser rule. Saving the example is a separate action.',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+              if (saved == null)
+                Text(
+                  'Tap the example to review and save it separately.',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              for (final line in s.detail)
+                if (!line.startsWith('Sample:') &&
+                    !line.startsWith('Read all '))
+                  SuggestionDetailLine(line),
+              ExpansionTile(
+                tilePadding: EdgeInsets.zero,
+                childrenPadding: const EdgeInsets.only(bottom: 8),
+                title: const Text('Original SMS sample'),
+                children: [
+                  Text(
+                    sample.message,
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                  for (final line in s.detail)
+                    if (line.startsWith('Read all '))
+                      SuggestionDetailLine(line),
+                ],
+              ),
+            ],
+          ),
         ),
       ],
     );
@@ -517,11 +567,20 @@ class _AiSuggestionsScreenState extends State<AiSuggestionsScreen>
   /// when its transaction is gone.
   Widget? _preview(AgentSuggestion s) {
     if (s.isCategoryAssignment) return CategoryAssignmentPreview(suggestion: s);
+    if (const {
+      AgentSuggestionKind.newCategory,
+      AgentSuggestionKind.smsCorrection,
+      AgentSuggestionKind.statementLayout,
+      AgentSuggestionKind.debtEntry,
+      AgentSuggestionKind.developerFeedback,
+    }.contains(s.kind)) {
+      return StructuredSuggestionPreview(suggestion: s);
+    }
     if (s.kind == AgentSuggestionKind.newLoan) {
       final pending = s.status == AgentSuggestionStatus.pending;
       return LoanSuggestionPreview(
         payload: s.payload,
-        pending: pending,
+        pending: s.status != AgentSuggestionStatus.applied,
         accountOf: _account,
         rowFor: (id) {
           final t = _transactions.transactions
@@ -541,6 +600,7 @@ class _AiSuggestionsScreenState extends State<AiSuggestionsScreen>
       return PortfolioSuggestionPreview.maybe(
         payload: s.payload,
         detail: s.detail,
+        status: s.status,
       );
     }
     if (s.kind == AgentSuggestionKind.account) {
@@ -549,6 +609,8 @@ class _AiSuggestionsScreenState extends State<AiSuggestionsScreen>
       return AccountSuggestionPreview.maybe(
         payload: s.payload,
         detail: s.detail,
+        status: s.status,
+        before: s.before,
         accountOf: _accounts.byId,
         adjustmentEntry: (account) => _adjustmentEntry(s, account),
       );
@@ -569,7 +631,7 @@ class _AiSuggestionsScreenState extends State<AiSuggestionsScreen>
           return t == null || !_stores ? null : _row(t);
         },
         accountOf: _stores ? _account : null,
-        pending: s.status == AgentSuggestionStatus.pending,
+        pending: s.status != AgentSuggestionStatus.applied,
         savedFromSms: s.status == AgentSuggestionStatus.applied
             ? [...?(s.before?['savedSms'] as List?)?.cast<int>()]
             : const [],
@@ -588,37 +650,100 @@ class _AiSuggestionsScreenState extends State<AiSuggestionsScreen>
       if (amount is! int || accountId is! int || _account(accountId) == null) {
         return null;
       }
-      final t = MoneyTransaction(
-        id: -1,
-        type: TransactionTypeStorage.fromStorage('${p['type']}'),
-        amountMinor: amount,
-        accountId: accountId,
-        categoryId: p['categoryId'] as int?,
-        title: p['title'] as String?,
-        note: p['note'] as String?,
-        date: DateTime.tryParse('${p['date']}') ?? s.createdAt,
-      );
+      final type = TransactionTypeStorage.fromStorage('${p['type']}');
+      final saved = s.status == AgentSuggestionStatus.applied
+          ? _transactions.transactions
+                .where((t) => t.id == s.before?['transactionId'])
+                .firstOrNull
+          : null;
+      final t =
+          saved ??
+          MoneyTransaction(
+            id: -1,
+            type: type,
+            amountMinor: amount,
+            accountId: accountId,
+            toAccountId: p['toAccountId'] as int?,
+            toAmountMinor: p['toAmount'] as int?,
+            categoryId: p['categoryId'] as int?,
+            title: p['title'] as String?,
+            note: p['note'] as String?,
+            date: DateTime.tryParse('${p['date']}') ?? s.createdAt,
+          );
       // Tapping opens the usual edit page, so a wrong detail can be fixed
       // before approving; saving rewrites the suggestion, not the ledger.
       final row = _row(
         t,
-        newCategory: p['categoryName'] as String?,
+        newCategory: saved == null ? p['categoryName'] as String? : null,
         showDate: false,
-        onTap: s.status == AgentSuggestionStatus.applied
-            ? null
+        onTap: saved != null
+            ? () => _openTransaction(saved)
+            : type == TransactionType.transfer ||
+                  s.status == AgentSuggestionStatus.applied
+            ? () {}
             : () => _editSuggested(s, t),
       );
       // The row in its card, as the Transactions list shows it (the day heads
       // the group of suggestions). The note is left to the view sheet.
-      return MoneyCard(
-        padding: EdgeInsets.zero,
-        child: Material(type: MaterialType.transparency, child: row),
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(10, 3, 10, 5),
+            child: Text(
+              s.status == AgentSuggestionStatus.applied
+                  ? 'Transaction recorded'
+                  : switch (type) {
+                      TransactionType.expense => 'Add expense',
+                      TransactionType.income => 'Add income',
+                      TransactionType.transfer => 'Add transfer',
+                    },
+              style: Theme.of(context).textTheme.titleSmall,
+            ),
+          ),
+          MoneyCard(
+            padding: EdgeInsets.zero,
+            child: Material(type: MaterialType.transparency, child: row),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(10, 4, 10, 2),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final line in s.detail) SuggestionDetailLine(line),
+                if (saved == null &&
+                    s.status != AgentSuggestionStatus.applied &&
+                    type != TransactionType.transfer)
+                  Text(
+                    'Tap the transaction to edit before approving.',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+              ],
+            ),
+          ),
+        ],
       );
     }
     if (s.kind != AgentSuggestionKind.transactionEdit || !_stores) return null;
     final current = _transactionOf(s);
     if (current == null) return null;
     final applied = s.status == AgentSuggestionStatus.applied;
+    if (s.payload['loanId'] != null) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              applied ? 'Loan payment linked' : 'Link to loan payment',
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            _row(current),
+            for (final line in s.detail) SuggestionDetailLine(line),
+          ],
+        ),
+      );
+    }
     if (s.payload['delete'] == true) {
       final theme = Theme.of(context);
       return _EditPreview(
@@ -644,8 +769,35 @@ class _AiSuggestionsScreenState extends State<AiSuggestionsScreen>
     return _EditPreview(
       beforeLabel: applied ? 'Before' : 'Now',
       afterLabel: applied ? 'Now' : 'If approved',
-      before: _row(before),
-      after: _row(after, newCategory: applied ? null : newCategory),
+      before: _row(
+        before,
+        onTap: applied ? () {} : () => _openTransaction(current),
+      ),
+      after: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _row(
+            after,
+            newCategory: applied ? null : newCategory,
+            onTap: applied ? () => _openTransaction(current) : () {},
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final line in s.detail)
+                  if (!line.startsWith('Category:') &&
+                      !line.startsWith('Title:'))
+                    SuggestionDetailLine(line),
+                if (s.payload.containsKey('note') &&
+                    (s.payload['note'] as String?)?.isNotEmpty == true)
+                  SuggestionDetailLine('New note: ${s.payload['note']}'),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -818,21 +970,27 @@ class _AiSuggestionsScreenState extends State<AiSuggestionsScreen>
                   if (tab == _Tab.pending && pending.length > 1)
                     Padding(
                       padding: const EdgeInsets.fromLTRB(4, 0, 0, 4),
-                      child: Row(
+                      child: Wrap(
+                        spacing: 8,
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
-                          Expanded(
-                            child: Text(
-                              '${pending.length} waiting for you',
-                              style: muted,
-                            ),
+                          Text(
+                            '${pending.length} waiting for you',
+                            style: muted,
                           ),
-                          TextButton(
-                            onPressed: _busy ? null : _rejectAll,
-                            child: const Text('Reject all'),
-                          ),
-                          TextButton(
-                            onPressed: _busy ? null : _approveAll,
-                            child: const Text('Approve all'),
+                          Wrap(
+                            spacing: 4,
+                            children: [
+                              TextButton(
+                                onPressed: _busy ? null : _rejectAll,
+                                child: const Text('Reject all'),
+                              ),
+                              TextButton(
+                                onPressed: _busy ? null : _approveAll,
+                                child: const Text('Approve all'),
+                              ),
+                            ],
                           ),
                         ],
                       ),
@@ -848,30 +1006,48 @@ class _AiSuggestionsScreenState extends State<AiSuggestionsScreen>
                         ),
                       ),
                     ),
-                  for (final s in shown) ...[
-                    ?headers[s.id],
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: appCardGap),
-                      child: _SuggestionCard(
-                        key: ValueKey(s.id),
-                        suggestion: s,
-                        preview: _preview(s),
-                        hideReason: grouped.contains(s.id),
-                        bare:
-                            s.kind == AgentSuggestionKind.transactionAdd ||
-                            s.kind == AgentSuggestionKind.parserRule ||
-                            s.kind == AgentSuggestionKind.portfolio ||
-                            (s.kind == AgentSuggestionKind.account && _stores),
-                        // Rejected ones can still be applied, from their tab.
-                        onApprove: _busy ? null : () => _approve(s),
-                        onReject: _busy || tab != _Tab.pending
-                            ? null
-                            : () => _reject(s),
-                        onUndo: s.canUndo && !_busy ? () => _undo(s) : null,
-                      ),
-                    ),
-                  ],
                 ]),
+              ),
+            ),
+            SliverPadding(
+              padding: const EdgeInsets.symmetric(horizontal: 18),
+              sliver: SliverList(
+                delegate: SliverChildBuilderDelegate(
+                  (context, index) {
+                    final s = shown[index];
+                    return Column(
+                      key: ValueKey(s.id),
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        ?headers[s.id],
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: appCardGap),
+                          child: _SuggestionCard(
+                            key: ValueKey(s.id),
+                            suggestion: s,
+                            preview: _preview(s),
+                            hideReason: false,
+                            bare:
+                                s.kind == AgentSuggestionKind.transactionAdd ||
+                                s.kind == AgentSuggestionKind.parserRule,
+                            onApprove: _busy ? null : () => _approve(s),
+                            onReject: _busy || tab != _Tab.pending
+                                ? null
+                                : () => _reject(s),
+                            onUndo: s.canUndo && !_busy ? () => _undo(s) : null,
+                          ),
+                        ),
+                      ],
+                    );
+                  },
+                  childCount: shown.length,
+                  findChildIndexCallback: (key) {
+                    final index = shown.indexWhere(
+                      (s) => key == ValueKey(s.id),
+                    );
+                    return index < 0 ? null : index;
+                  },
+                ),
               ),
             ),
             // At the end of the list, or the foot of the screen when

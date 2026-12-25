@@ -5,6 +5,7 @@ import '../../components/money_amount_text.dart';
 import '../../../domain/account.dart';
 import '../../../domain/loan.dart';
 import '../../components/app_icon.dart';
+import '../../components/feature_page.dart';
 import '../../components/transactions/transaction_list_row.dart';
 import '../../components/transactions/transaction_row.dart';
 import '../../theme/sheet_colors.dart';
@@ -43,11 +44,6 @@ class LoanSuggestionPreview extends StatefulWidget {
 }
 
 class _LoanSuggestionPreviewState extends State<LoanSuggestionPreview> {
-  /// Rows shown before "Show all", so a long loan doesn't fill the screen.
-  static const _collapsed = 3;
-
-  bool _expanded = false;
-
   List<Map> get _payments => (widget.payload['payments'] as List).cast<Map>();
 
   /// The loan as approving it would leave it.
@@ -120,81 +116,81 @@ class _LoanSuggestionPreviewState extends State<LoanSuggestionPreview> {
     return moves;
   }
 
-  List<Widget> _rows(BuildContext context) {
+  /// Number EMI entries in one pass, rather than walking the whole payment
+  /// history again for each row.
+  List<int> _emiNumbers(List<Map> payments) {
+    var count = 0;
+    return [for (final p in payments) p['part'] == true ? count : ++count];
+  }
+
+  Widget _paymentRow(BuildContext context, Map p, int emiNumber) {
     final scheme = Theme.of(context).colorScheme;
     final colors = SheetColors.of(context);
-    final terms = _loan.terms;
-    final payments = _payments;
-    final fixed = terms.mode == LoanRepaymentMode.emi;
-    Widget payment(int index) {
-      final p = payments[index];
-      final total = (p['amount'] as int) + (p['fee'] as int);
-      final date = DateTime.parse(p['date'] as String);
-      if (p['transactionId'] case final int id) {
-        return widget.rowFor(id) ??
-            TransactionRow(
-              icon: AppIcon(_loan.icon),
-              title: 'Saved payment',
-              subtitle: 'In your accounts',
-              amount: '- ${_money(total)}',
-              amountColor: colors.expense,
-              stamp: transactionStamp(date, showDate: true),
-            );
-      }
-      final smsAccount =
-          p['smsAccount'] as int? ??
-          (p['unparsed'] != null ? _loan.accountId : null);
-      if (smsAccount case final int account) {
-        return TransactionRow(
-          icon: Icon(
-            Icons.sms_outlined,
-            color: scheme.onSurfaceVariant,
-            size: 28,
-          ),
-          title: p['unparsed'] != null ? 'Unread bank message' : 'Bank message',
-          subtitle:
-              'Saves to ${widget.accountOf(account)?.name ?? 'your account'}',
-          amount: '- ${_money(total)}',
-          amountColor: colors.expense,
-          stamp: transactionStamp(date, showDate: true),
-        );
-      }
-      final adds = p['offLedger'] != true;
-      final emiNumber = payments
-          .take(index + 1)
-          .where((x) => x['part'] != true)
-          .length;
+    final total = (p['amount'] as int) + (p['fee'] as int);
+    final date = DateTime.parse(p['date'] as String);
+    if (p['transactionId'] case final int id) {
+      return widget.rowFor(id) ??
+          TransactionRow(
+            icon: AppIcon(_loan.icon),
+            title: 'Saved payment',
+            subtitle: 'Transaction #$id',
+            amount: '- ${_money(total)}',
+            amountColor: colors.expense,
+            stamp: transactionStamp(date, showDate: true),
+          );
+    }
+    final smsAccount =
+        p['smsAccount'] as int? ??
+        (p['unparsed'] != null ? _loan.accountId : null);
+    if (smsAccount case final int account) {
       return TransactionRow(
         icon: Icon(
-          adds ? Icons.add_circle_outline_rounded : Icons.history_rounded,
+          Icons.sms_outlined,
           color: scheme.onSurfaceVariant,
           size: 28,
         ),
-        title: p['part'] == true
-            ? 'Part-payment'
-            : '${fixed ? 'EMI' : 'Payment'} $emiNumber',
-        subtitle: adds
-            ? 'Adds to ${_paidFrom?.name ?? 'your account'}'
-            : 'Counted as paid',
+        title: p['unparsed'] != null ? 'Unread bank message' : 'Bank message',
+        subtitle: widget.pending
+            ? 'Saves to ${widget.accountOf(account)?.name ?? 'your account'}'
+            : widget.accountOf(account)?.name ?? 'Bank message',
         amount: '- ${_money(total)}',
-        amountColor: adds ? colors.expense : scheme.onSurfaceVariant,
+        amountColor: colors.expense,
         stamp: transactionStamp(date, showDate: true),
       );
     }
-
-    // Newest first, as every list of transactions is. What the start took
-    // over from the ledger comes last.
-    return [
-      for (var i = payments.length - 1; i >= 0; i--) payment(i),
-      for (final key in ['adoptCharges', 'adoptDisbursal'])
-        if (widget.payload[key] case final int id) ?widget.rowFor(id),
-    ];
+    final adds = p['offLedger'] != true;
+    return TransactionRow(
+      icon: Icon(
+        adds ? Icons.add_circle_outline_rounded : Icons.history_rounded,
+        color: scheme.onSurfaceVariant,
+        size: 28,
+      ),
+      title: p['part'] == true
+          ? 'Part-payment'
+          : '${_loan.terms.mode == LoanRepaymentMode.emi ? 'EMI' : 'Payment'} $emiNumber',
+      subtitle: adds
+          ? 'Adds to ${_paidFrom?.name ?? 'your account'}'
+          : 'Counted as paid',
+      amount: '- ${_money(total)}',
+      amountColor: adds ? colors.expense : scheme.onSurfaceVariant,
+      stamp: transactionStamp(date, showDate: true),
+    );
   }
+
+  Widget _adoptedRow(BuildContext context, String key, int id) =>
+      widget.rowFor(id) ??
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        child: Text(
+          '${key == 'adoptDisbursal' ? 'Saved money received' : 'Saved loan charges'} · Transaction #$id',
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+      );
 
   /// Each account's balance now and after, or that none will move.
   List<Widget> _balances() {
     final moves = _moves;
-    if (moves.isEmpty) {
+    if (moves.values.every((value) => value == 0)) {
       return [
         LoanValue('${_paidFrom?.name ?? 'Account'} balance', 'Stays the same'),
       ];
@@ -230,8 +226,12 @@ class _LoanSuggestionPreviewState extends State<LoanSuggestionPreview> {
     final muted = theme.textTheme.bodySmall?.copyWith(
       color: theme.colorScheme.onSurfaceVariant,
     );
-    final rows = _rows(context);
     final payments = _payments;
+    final emiNumbers = _emiNumbers(payments);
+    final adopted = [
+      for (final key in ['adoptCharges', 'adoptDisbursal'])
+        if (widget.payload[key] case final int id) (key, id),
+    ];
     final unmatched = payments.where(
       (p) =>
           p['transactionId'] == null &&
@@ -241,7 +241,10 @@ class _LoanSuggestionPreviewState extends State<LoanSuggestionPreview> {
     final found = payments.length - unmatched.length;
     final missing = unmatched.length;
     final updates = unmatched.any((p) => p['offLedger'] != true);
-    final hidden = rows.length - _collapsed > 1 && !_expanded;
+    final bankMessages = payments
+        .where((p) => p['smsId'] != null || p['unparsed'] != null)
+        .length;
+    final historyCount = payments.length + adopted.length;
     const inset = EdgeInsets.symmetric(horizontal: 16);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -285,6 +288,7 @@ class _LoanSuggestionPreviewState extends State<LoanSuggestionPreview> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              const _ReviewHeading('Loan terms'),
               LoanValue('Loan amount', _money(terms.principal)),
               if (DateTime.tryParse('${widget.payload['statementAsOf']}')
                   case final DateTime asOf)
@@ -316,64 +320,84 @@ class _LoanSuggestionPreviewState extends State<LoanSuggestionPreview> {
                   ),
                 ),
               if (loan.charges > 0) LoanValue('Charges', _money(loan.charges)),
+              if ((widget.payload['unpaidInterest'] as int? ?? 0) > 0)
+                LoanValue(
+                  'Unpaid interest',
+                  _money(widget.payload['unpaidInterest'] as int),
+                ),
               if (loan.emi > 0 && !loan.closed)
                 LoanValue('Next EMI', loanDate(loan.nextDue)),
               _PaidFromRow(
                 account: _paidFrom,
                 name: widget.payload['paidFrom'] as String?,
               ),
-              if (widget.pending) ..._balances(),
             ],
           ),
         ),
-        if (widget.pending && missing > 0)
-          TransactionSwitchRow(
-            icon: Icons.account_balance_wallet_outlined,
-            label: 'Update account balance',
-            value: updates
-                ? 'Takes ${missing == 1 ? 'the missing payment' : '$missing missing payments'} '
-                      'out of ${_paidFrom?.name ?? 'your account'}'
-                : 'Only tracked here',
-            on: updates,
-            onChanged: widget.onUpdatesBalance,
-          ),
-        if (rows.isNotEmpty) ...[
-          const Divider(height: 24),
+        if (widget.pending) ...[
+          const Divider(height: 24, indent: 16, endIndent: 16),
           Padding(
             padding: inset,
-            child: Row(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Expanded(
-                  child: Text(
-                    'Payments',
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
+                const _ReviewHeading('Account changes on approval'),
+                ..._balances(),
+                if (bankMessages > 0)
+                  Text(
+                    'Bank messages are saved as transactions. Existing transactions are linked without being counted again.',
+                    style: muted,
+                  )
+                else if (found > 0)
+                  Text(
+                    'Existing transactions are linked without being counted again.',
+                    style: muted,
                   ),
-                ),
-                if (payments.isNotEmpty)
-                  Text('$found of ${payments.length} found', style: muted),
               ],
             ),
           ),
-          AnimatedSize(
-            duration: const Duration(milliseconds: 180),
-            alignment: Alignment.topCenter,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: hidden ? rows.take(_collapsed).toList() : rows,
+          if (missing > 0)
+            TransactionSwitchRow(
+              icon: Icons.account_balance_wallet_outlined,
+              label: 'Count missing payments as expenses',
+              value: updates
+                  ? 'Takes ${missing == 1 ? 'the missing payment' : '$missing missing payments'} '
+                        'out of ${_paidFrom?.name ?? 'your account'}'
+                  : 'Only tracked here',
+              on: updates,
+              onChanged: widget.onUpdatesBalance,
             ),
-          ),
-          if (rows.length - _collapsed > 1)
-            Center(
-              child: TextButton(
-                onPressed: () => setState(() => _expanded = !_expanded),
-                child: Text(
-                  _expanded ? 'Show less' : 'Show all ${rows.length}',
-                ),
+          if (missing > 0)
+            Padding(
+              padding: inset,
+              child: Text(
+                'Off means missing payments only appear in this loan, not accounts, transactions or spending reports.',
+                style: muted,
               ),
             ),
         ],
+        if (historyCount > 0)
+          SuggestionHistoryPreview(
+            title: 'Payments',
+            pageTitle: 'Loan payments',
+            name: loan.title,
+            summary: '$found of ${payments.length} found',
+            detail: [
+              if (found - bankMessages > 0) '${found - bankMessages} saved',
+              if (bankMessages > 0) '$bankMessages from SMS',
+              if (missing > 0) '$missing unmatched',
+              if (adopted.isNotEmpty) '${adopted.length} other linked entries',
+            ].join(' · '),
+            itemCount: historyCount,
+            itemBuilder: (context, index) {
+              if (index < payments.length) {
+                final i = payments.length - 1 - index;
+                return _paymentRow(context, payments[i], emiNumbers[i]);
+              }
+              final (key, id) = adopted[index - payments.length];
+              return _adoptedRow(context, key, id);
+            },
+          ),
       ],
     );
   }
@@ -391,7 +415,9 @@ class _Progress extends StatelessWidget {
     final terms = loan.terms;
     final left = loan.outstanding;
     final repaid = terms.principal - left;
-    final fraction = repaid / terms.principal;
+    final fraction = terms.principal > 0
+        ? (repaid / terms.principal).clamp(0.0, 1.0).toDouble()
+        : 0.0;
     final label = theme.textTheme.bodySmall?.copyWith(
       color: theme.colorScheme.onSurfaceVariant,
     );
@@ -473,8 +499,7 @@ class _PaidFromRow extends StatelessWidget {
                 Flexible(
                   child: Text(
                     shown,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.end,
                     style: theme.textTheme.bodyMedium?.copyWith(
                       fontWeight: FontWeight.w600,
                     ),
@@ -487,4 +512,151 @@ class _PaidFromRow extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Matched-payment previews share the same three-row summary and a bounded,
+/// lazily built review route for genuinely long histories.
+class SuggestionHistoryPreview extends StatefulWidget {
+  const SuggestionHistoryPreview({
+    super.key,
+    required this.title,
+    required this.pageTitle,
+    required this.name,
+    required this.summary,
+    this.detail = '',
+    required this.itemCount,
+    required this.itemBuilder,
+  });
+
+  final String title, pageTitle, name, summary, detail;
+  final int itemCount;
+  final IndexedWidgetBuilder itemBuilder;
+
+  @override
+  State<SuggestionHistoryPreview> createState() =>
+      _SuggestionHistoryPreviewState();
+}
+
+class _SuggestionHistoryPreviewState extends State<SuggestionHistoryPreview> {
+  static const _collapsed = 3;
+  static const _inlineLimit = 10;
+  bool _expanded = false;
+
+  void _openAll(BuildContext context) {
+    final preview = widget;
+    Navigator.of(context).push(
+      FeatureRoute<void>(
+        FeaturePage(
+          title: preview.pageTitle,
+          child: Material(
+            type: MaterialType.transparency,
+            child: ListView.separated(
+              padding: const EdgeInsets.fromLTRB(18, 0, 18, 28),
+              itemCount: preview.itemCount + 1,
+              separatorBuilder: (_, index) =>
+                  const Divider(height: 1, indent: 16, endIndent: 16),
+              itemBuilder: (context, index) => index == 0
+                  ? Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            preview.name,
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            preview.summary,
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                          if (preview.detail.isNotEmpty)
+                            Text(
+                              preview.detail,
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                        ],
+                      ),
+                    )
+                  : preview.itemBuilder(context, index - 1),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final muted = theme.textTheme.bodySmall?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+    final count = widget.itemCount;
+    final inline = count <= _inlineLimit;
+    final expanded = inline && _expanded;
+    final shown = expanded || count <= _collapsed ? count : _collapsed;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Divider(height: 24, indent: 16, endIndent: 16),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Wrap(
+                crossAxisAlignment: WrapCrossAlignment.center,
+                alignment: WrapAlignment.spaceBetween,
+                spacing: 8,
+                runSpacing: 4,
+                children: [
+                  _ReviewHeading(widget.title),
+                  Text(widget.summary, style: muted),
+                ],
+              ),
+              if (widget.detail.isNotEmpty) ...[
+                const SizedBox(height: 4),
+                Text(widget.detail, style: muted),
+              ],
+            ],
+          ),
+        ),
+        AnimatedSize(
+          duration: const Duration(milliseconds: 180),
+          alignment: Alignment.topCenter,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (var i = 0; i < shown; i++) ...[
+                if (i > 0) const Divider(height: 1, indent: 16, endIndent: 16),
+                widget.itemBuilder(context, i),
+              ],
+            ],
+          ),
+        ),
+        if (count > _collapsed)
+          Center(
+            child: TextButton(
+              onPressed: inline
+                  ? () => setState(() => _expanded = !_expanded)
+                  : () => _openAll(context),
+              child: Text(expanded ? 'Show less' : 'Show all $count'),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _ReviewHeading extends StatelessWidget {
+  const _ReviewHeading(this.label);
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Text(
+    label,
+    style: Theme.of(context).textTheme.titleSmall
+        ?.copyWith(fontWeight: FontWeight.w600),
+  );
 }
