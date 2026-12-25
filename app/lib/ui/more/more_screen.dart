@@ -37,6 +37,9 @@ import 'categories/categories_screen.dart';
 import 'settings/sync/sync_screen.dart';
 import 'statements/statement_file.dart';
 import 'statements/statement_start_screen.dart';
+import 'tools/split_bill_screen.dart';
+import 'tools/shopping_calculator_screen.dart';
+import 'tools/loan_calculator_screen.dart';
 
 class MoreScreen extends StatelessWidget {
   const MoreScreen({
@@ -283,6 +286,35 @@ class MoreScreen extends StatelessWidget {
                 const SizedBox(height: 24),
                 MenuGroup(
                   label: 'Tools',
+                  children: [
+                    MenuRow(
+                      icon: Icons.groups_rounded,
+                      title: 'Split bill',
+                      onTap: () => Navigator.of(context).push(
+                        FeatureRoute<void>(
+                          SplitBillScreen(debtStore: debtStore),
+                        ),
+                      ),
+                    ),
+                    MenuRow(
+                      icon: Icons.receipt_long_rounded,
+                      title: 'Shopping calculator',
+                      onTap: () => Navigator.of(context).push(
+                        FeatureRoute<void>(const ShoppingCalculatorScreen()),
+                      ),
+                    ),
+                    MenuRow(
+                      icon: Icons.table_chart_rounded,
+                      title: 'Loan calculator',
+                      onTap: () => Navigator.of(
+                        context,
+                      ).push(FeatureRoute<void>(const LoanCalculatorScreen())),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 24),
+                MenuGroup(
+                  label: 'Tracking & AI',
                   children: [
                     // Ways transactions come in, then the AI pair: the assistant
                     // and the suggestions it leaves for a yes. The More tab's dot

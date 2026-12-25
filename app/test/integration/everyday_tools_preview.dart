@@ -1,0 +1,131 @@
+import 'dart:convert';
+import 'dart:ui' as ui;
+
+import 'package:drift/native.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:integration_test/integration_test.dart';
+import 'package:simple_money/data/db/app_database.dart';
+import 'package:simple_money/data/repositories/account_repository.dart';
+import 'package:simple_money/data/repositories/category_repository.dart';
+import 'package:simple_money/data/repositories/debt_repository.dart';
+import 'package:simple_money/data/repositories/transaction_repository.dart';
+import 'package:simple_money/state/account_store.dart';
+import 'package:simple_money/state/category_store.dart';
+import 'package:simple_money/state/debt_store.dart';
+import 'package:simple_money/state/transaction_store.dart';
+import 'package:simple_money/ui/more/more_screen.dart';
+import 'package:simple_money/ui/more/tools/split_bill_screen.dart';
+import 'package:simple_money/ui/more/tools/shopping_calculator_screen.dart';
+import 'package:simple_money/ui/more/tools/loan_calculator_screen.dart';
+import 'package:simple_money/ui/theme/app_theme.dart';
+
+void main() {
+  final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  binding.framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
+  testWidgets('actual Android everyday tools open from More', (tester) async {
+    tester.testTextInput.register();
+    addTearDown(tester.testTextInput.unregister);
+    final db = AppDatabase(NativeDatabase.memory(), false);
+    final accounts = AccountStore(AccountRepository(db));
+    final categories = CategoryStore(CategoryRepository(db));
+    final transactions = TransactionStore(TransactionRepository(db), accounts);
+    final debts = DebtStore(
+      DebtRepository(db),
+      accountStore: accounts,
+      categoryStore: categories,
+      transactionStore: transactions,
+    );
+    await accounts.load();
+    await categories.load();
+    await transactions.load();
+    await debts.load();
+    final capture = GlobalKey();
+    final report = <String, Object>{};
+    await tester.pumpWidget(
+      RepaintBoundary(
+        key: capture,
+        child: MaterialApp(
+          debugShowCheckedModeBanner: false,
+          theme: appTheme(Brightness.dark, style: AppStyle.aurora),
+          home: Scaffold(
+            body: MoreScreen(
+              store: accounts,
+              categoryStore: categories,
+              transactionStore: transactions,
+              debtStore: debts,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    Future<void> shot(String name) async {
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
+      final render =
+          capture.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+      final image = await render.toImage(pixelRatio: 2);
+      final data = await image.toByteData(format: ui.ImageByteFormat.png);
+      report[name] = base64Encode(data!.buffer.asUint8List());
+      image.dispose();
+    }
+
+    await tester.ensureVisible(find.text('TOOLS'));
+    await tester.pumpAndSettle();
+    await shot('tools_menu');
+    for (final (label, type, key) in [
+      ('Split bill', SplitBillScreen, 'split_bill'),
+      ('Shopping calculator', ShoppingCalculatorScreen, 'shopping_calculator'),
+      ('Loan calculator', LoanCalculatorScreen, 'loan_calculator'),
+    ]) {
+      final row = find.text(label);
+      await tester.ensureVisible(row);
+      await tester.pumpAndSettle();
+      await tester.tap(row);
+      await tester.pumpAndSettle();
+      expect(find.byType(type), findsOneWidget);
+      Future<void> enter(String label, String value) async {
+        final field = find.byWidgetPredicate(
+          (w) => w is TextField && w.decoration?.labelText == label,
+        );
+        await tester.ensureVisible(field);
+        await tester.enterText(field, value);
+        await tester.pumpAndSettle();
+        expect(tester.widget<TextField>(field).controller!.text, value);
+      }
+
+      if (type == SplitBillScreen) {
+        await enter('Bill total', '1240');
+        FocusManager.instance.primaryFocus?.unfocus();
+        await tester.pumpAndSettle();
+        final add = find.byTooltip('Add person');
+        await tester.ensureVisible(add);
+        await tester.tap(add);
+        await tester.pumpAndSettle();
+      } else if (type == ShoppingCalculatorScreen) {
+        await enter('Original price', '2499');
+        await enter('Discount', '15');
+      } else if (type == LoanCalculatorScreen) {
+        await enter('Loan amount', '150000');
+      }
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
+      await shot(key);
+      expect(tester.takeException(), isNull);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+    }
+    expect(await TransactionRepository(db).load(), isEmpty);
+    expect(await DebtRepository(db).load(), isEmpty);
+    report['verified'] = true;
+    binding.reportData = report;
+    await tester.pumpWidget(const SizedBox.shrink());
+    debts.dispose();
+    transactions.dispose();
+    categories.dispose();
+    accounts.dispose();
+    await db.close();
+  });
+}
