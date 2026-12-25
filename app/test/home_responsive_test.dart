@@ -265,15 +265,15 @@ void main() {
       expect(tester.takeException(), isNull);
 
       await resize(1280, 3);
+      expect(tester.getSize(overview).width, closeTo(1280 - 36, .1));
       expect(
-        tester.getTopLeft(overview).dy,
-        closeTo(tester.getTopLeft(expense).dy, .1),
+        tester.getTopLeft(expense).dy,
+        greaterThan(tester.getBottomLeft(overview).dy),
       );
       expect(
-        tester.getTopLeft(overview).dx,
-        lessThan(tester.getTopLeft(expense).dx),
+        tester.getTopLeft(expense).dx,
+        lessThan(tester.getTopLeft(income).dx),
       );
-      expect(tester.getSize(expense).width, closeTo((1280 - 36 - 36) / 3, .1));
       await resize(1440, 3);
 
       // Persistent user order controls row-major packing; a hidden card uses
@@ -285,18 +285,78 @@ void main() {
       await tester.pumpAndSettle();
       expect(
         tester.getTopLeft(income).dy,
-        closeTo(tester.getTopLeft(overview).dy, .1),
+        greaterThan(tester.getBottomLeft(overview).dy),
+      );
+      expect(
+        tester.getTopLeft(income).dx,
+        lessThan(tester.getTopLeft(expense).dx),
       );
       layout.setVisible(HomeCardId.incomeCategories, false);
       await tester.pumpAndSettle();
       expect(income, findsNothing);
       expect(
         tester.getTopLeft(expense).dy,
-        closeTo(tester.getTopLeft(overview).dy, .1),
+        greaterThan(tester.getBottomLeft(overview).dy),
       );
       expect(find.byType(CashFlowCard), findsOneWidget);
       await resize(390, 1);
       await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    'balanced grid aligns nearby heights and breaks large mismatches without reordering',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1440, 850);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ListView(
+              children: [
+                HomeResponsiveGrid(
+                  columns: 3,
+                  balanced: true,
+                  children: const [
+                    HomeGridTile(
+                      span: 0,
+                      child: SizedBox(key: ValueKey('hero'), height: 190),
+                    ),
+                    HomeGridTile(
+                      child: SizedBox(key: ValueKey('pace'), height: 310),
+                    ),
+                    HomeGridTile(
+                      child: SizedBox(key: ValueKey('expense'), height: 350),
+                    ),
+                    HomeGridTile(
+                      child: SizedBox(key: ValueKey('income'), height: 330),
+                    ),
+                    HomeGridTile(
+                      child: SizedBox(key: ValueKey('cash'), height: 250),
+                    ),
+                    HomeGridTile(
+                      child: SizedBox(key: ValueKey('large'), height: 500),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      Rect rect(String id) => tester.getRect(find.byKey(ValueKey(id)));
+      expect(rect('hero').width, 1440);
+      expect(rect('pace').top, rect('hero').bottom);
+      expect(rect('pace').top, rect('income').top);
+      expect(rect('pace').bottom, rect('expense').bottom);
+      expect(rect('income').bottom, rect('expense').bottom);
+      expect(rect('cash').top, rect('income').bottom);
+      expect(rect('cash').height, 250);
+      expect(rect('cash').width, 1440);
+      expect(rect('large').top, rect('cash').bottom);
+      expect(rect('large').height, 500);
     },
   );
 
@@ -315,8 +375,10 @@ void main() {
           MaterialApp(
             theme: appTheme(Brightness.dark, style: style),
             builder: (context, child) => MediaQuery(
-              data: MediaQuery.of(context)
-                  .copyWith(textScaler: const TextScaler.linear(1.5)),
+              data: MediaQuery.of(context).copyWith(
+                textScaler: const TextScaler.linear(1.5),
+                disableAnimations: true,
+              ),
               child: child!,
             ),
             home: Scaffold(
@@ -325,13 +387,15 @@ void main() {
                 children: [
                   HomeResponsiveGrid(
                     columns: columns,
+                    balanced: true,
                     children: [
                       for (final id in HomeCardId.values)
                         if (buildHomeCard(id, example.context) case final card?)
                           HomeGridTile(
-                            span: id == HomeCardId.overview
-                                ? 2
-                                : id == HomeCardId.smsHistory
+                            span:
+                                id == HomeCardId.overview ||
+                                    id == HomeCardId.smsHistory ||
+                                    id == HomeCardId.committed
                                 ? 0
                                 : 1,
                             child: card,
@@ -343,7 +407,10 @@ void main() {
             ),
           ),
         );
-        await tester.pumpAndSettle();
+        // This is a geometry/overflow test; a bounded render avoids waiting on
+        // deliberately repeating preview animations or shimmer.
+        await tester.pump(const Duration(seconds: 1));
+        await tester.pump();
         expect(
           tester.takeException(),
           isNull,

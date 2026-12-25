@@ -161,7 +161,13 @@ void main() {
       tester.view.physicalSize = const Size(800, 900);
       await tester.pumpAndSettle();
       expect(selected, 3);
+      expect(find.byKey(const ValueKey('nav-focus-3')), findsNothing);
+      // Keyboard activation after mouse focus makes the visible keyboard
+      // indicator return without changing the selected destination.
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('nav-focus-3')), findsOneWidget);
+      expect(calls, [1, 2, 3]);
       await mouse.removePointer();
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);

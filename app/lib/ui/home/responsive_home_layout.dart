@@ -30,29 +30,33 @@ abstract final class HomeResponsiveLayout {
 /// for changes even when currently invisible.
 ///
 /// Only used inside Home's existing vertical ListView with a bounded width.
-/// Unlike an aspect-ratio grid, it never stretches short cards or clips tall
-/// ones. The phone keeps its original lazy ListView of individual cards.
+/// Wide Home can align related card edges and use the whole row, without
+/// stretching short cards into a large empty block. The phone keeps its
+/// original lazy ListView of individual cards.
 class HomeResponsiveGrid extends MultiChildRenderObjectWidget {
   const HomeResponsiveGrid({
     super.key,
     required this.columns,
     required super.children,
     this.gap = homeCardGap,
+    this.balanced = false,
   }) : assert(columns >= 2 && columns <= 3);
 
   final int columns;
   final double gap;
+  final bool balanced;
 
   @override
   RenderObject createRenderObject(BuildContext context) =>
-      _RenderHomeGrid(columns, gap, Directionality.of(context));
+      _RenderHomeGrid(columns, gap, Directionality.of(context), balanced);
 
   @override
   void updateRenderObject(BuildContext context, _RenderHomeGrid renderObject) {
     renderObject
       ..columns = columns
       ..gap = gap
-      ..textDirection = Directionality.of(context);
+      ..textDirection = Directionality.of(context)
+      ..balanced = balanced;
   }
 }
 
@@ -96,11 +100,23 @@ class _RenderHomeGrid extends RenderBox
     with
         ContainerRenderObjectMixin<RenderBox, HomeGridParentData>,
         RenderBoxContainerDefaultsMixin<RenderBox, HomeGridParentData> {
-  _RenderHomeGrid(this._columns, this._gap, this._textDirection);
+  _RenderHomeGrid(
+    this._columns,
+    this._gap,
+    this._textDirection,
+    this._balanced,
+  );
 
   int _columns;
   double _gap;
   TextDirection _textDirection;
+  bool _balanced;
+
+  set balanced(bool value) {
+    if (_balanced == value) return;
+    _balanced = value;
+    markNeedsLayout();
+  }
 
   set columns(int value) {
     if (_columns == value) return;
@@ -133,39 +149,80 @@ class _RenderHomeGrid extends RenderBox
     final width = constraints.maxWidth;
     final gap = math.min(_gap, width / _columns);
     final columnWidth = (width - gap * (_columns - 1)) / _columns;
-    var column = 0;
     var top = 0.0;
-    var rowHeight = 0.0;
+    var used = 0;
+    final row = <(RenderBox, int)>[];
+    // Related rows receive matching visual edges. When cards differ by more
+    // than this much, start a new row: never create a tall empty surface merely
+    // to match a very different, content-rich card.
+    const maxStretch = 108.0;
 
-    void nextRow() {
+    double tileWidth(int span) => columnWidth * span + gap * (span - 1);
+    void flush() {
+      if (row.isEmpty) return;
+      final unit = _balanced && used < _columns
+          ? (width - gap * (used - 1)) / used
+          : columnWidth;
+      var left = 0.0;
+      var rowHeight = 0.0;
+      for (final (child, span) in row) {
+        final w = unit * span + gap * (span - 1);
+        if ((child.size.width - w).abs() > .01) {
+          child.layout(BoxConstraints.tightFor(width: w), parentUsesSize: true);
+        }
+        rowHeight = math.max(rowHeight, child.size.height);
+      }
+      final minHeight = row.map((e) => e.$1.size.height).reduce(math.min);
+      final align = _balanced && rowHeight - minHeight <= maxStretch;
+      for (final (child, span) in row) {
+        final data = child.parentData! as HomeGridParentData;
+        final w = unit * span + gap * (span - 1);
+        if (align && child.size.height < rowHeight) {
+          child.layout(
+            BoxConstraints.tightFor(width: w, height: rowHeight),
+            parentUsesSize: true,
+          );
+        }
+        data.offset = Offset(
+          _textDirection == TextDirection.ltr ? left : width - w - left,
+          top,
+        );
+        left += w + gap;
+      }
       top += rowHeight;
-      rowHeight = 0;
-      column = 0;
+      row.clear();
+      used = 0;
     }
 
     for (var child = firstChild; child != null; child = childAfter(child)) {
       final data = child.parentData! as HomeGridParentData;
       final span = data.span == 0 ? _columns : math.min(data.span, _columns);
-      final tileWidth = columnWidth * span + gap * (span - 1);
       child.layout(
-        BoxConstraints.tightFor(width: tileWidth),
+        BoxConstraints.tightFor(width: tileWidth(span)),
         parentUsesSize: true,
       );
       if (child.size.height <= data.emptyHeight) {
         data.offset = Offset.zero;
         continue;
       }
-      if (column + span > _columns) nextRow();
-      final left = column * (columnWidth + gap);
-      data.offset = Offset(
-        _textDirection == TextDirection.ltr ? left : width - tileWidth - left,
-        top,
-      );
-      rowHeight = math.max(rowHeight, child.size.height);
-      column += span;
-      if (column == _columns) nextRow();
+      // Keep the saved order: only row boundaries change, not card positions
+      // within the user's sequence. Full-width cards always get their own row.
+      if (used + span > _columns) flush();
+      if (_balanced && row.isNotEmpty) {
+        final heights = [
+          child.size.height,
+          for (final e in row) e.$1.size.height,
+        ];
+        if (heights.reduce(math.max) - heights.reduce(math.min) > maxStretch) {
+          flush();
+        }
+      }
+      row.add((child, span));
+      used += span;
+      if (used == _columns) flush();
     }
-    size = constraints.constrain(Size(width, top + rowHeight));
+    flush();
+    size = constraints.constrain(Size(width, top));
   }
 
   @override

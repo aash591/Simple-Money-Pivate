@@ -536,20 +536,24 @@ class _HomeDashboardState extends State<HomeDashboard> {
                         padding: const EdgeInsets.only(top: homeCardGap),
                         child: widget.proPromotion,
                       ),
-                    // Keep the existing lazy one-column list on phones. Wide
-                    // cards are natural height and self-hidden tiles take no slot.
+                    // Keep the existing lazy one-column list on phones.
+                    // Wide Home aligns related cards, with the compact
+                    // overview occupying its own full-width hero row.
                     if (columns == 1)
                       for (final (_, card) in items) card
                     else
                       HomeResponsiveGrid(
                         columns: columns,
+                        balanced: true,
                         children: [
                           for (final (id, card) in items)
                             HomeGridTile(
                               key: ValueKey(id ?? 'balance'),
                               span: switch (id) {
-                                null || HomeCardId.smsHistory => 0,
-                                HomeCardId.overview => 2,
+                                null ||
+                                HomeCardId.smsHistory ||
+                                HomeCardId.overview ||
+                                HomeCardId.committed => 0,
                                 _ => 1,
                               },
                               emptyHeight: homeCardGap,

@@ -228,6 +228,26 @@ class _Plan extends StatefulWidget {
 class _PlanState extends State<_Plan> {
   int? _selected;
 
+  Widget _details(BuildContext context, List<_Flow> chosen, List<_Flow> flows) {
+    final details = chosen.isEmpty
+        ? _NextUp(
+            flow: flows.reduce((a, b) => b.day < a.day ? b : a),
+            money: widget.money,
+          )
+        : _DayInfo(
+            flows: chosen,
+            money: widget.money,
+            out: widget.out,
+            incoming: widget.incoming,
+          );
+    if (MediaQuery.disableAnimationsOf(context)) return details;
+    return AnimatedSize(
+      duration: const Duration(milliseconds: 180),
+      alignment: Alignment.topCenter,
+      child: details,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final flows = widget.flows;
@@ -290,23 +310,10 @@ class _PlanState extends State<_Plan> {
           ),
         ] else ...[
           const SizedBox(height: 14),
-          AnimatedSize(
-            duration: MediaQuery.disableAnimationsOf(context)
-                ? Duration.zero
-                : const Duration(milliseconds: 180),
-            alignment: Alignment.topCenter,
-            child: chosen.isEmpty
-                ? _NextUp(
-                    flow: flows.reduce((a, b) => b.day < a.day ? b : a),
-                    money: widget.money,
-                  )
-                : _DayInfo(
-                    flows: chosen,
-                    money: widget.money,
-                    out: widget.out,
-                    incoming: widget.incoming,
-                  ),
-          ),
+          // A zero-duration AnimatedSize can synchronously invalidate its
+          // own layout on a web resize. Reduced motion uses the content at
+          // its real size instead of constructing an animation.
+          _details(context, chosen, flows),
         ],
       ],
     );

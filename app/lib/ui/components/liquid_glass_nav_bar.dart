@@ -737,11 +737,13 @@ class _NavDestinationInteractionState
   final _focus = FocusNode();
   bool _focused = false;
   bool _hovered = false;
+  bool _pointerFocused = false;
 
-  // A touch does not leave a mouse-style focus ring on the phone. Keyboard
-  // traversal (including a physical keyboard on Android) shows the ring.
+  // Mouse clicks and touch retain semantic focus without painting a ring
+  // over the selected glass. Keyboard traversal still gets a clear outline.
   bool get _showFocus =>
       _focused &&
+      !_pointerFocused &&
       FocusManager.instance.highlightMode == FocusHighlightMode.traditional;
 
   @override
@@ -790,7 +792,16 @@ class _NavDestinationInteractionState
           child: Focus(
             focusNode: _focus,
             includeSemantics: false,
-            onFocusChange: (value) => setState(() => _focused = value),
+            onFocusChange: (value) => setState(() {
+              _focused = value;
+              if (!value) _pointerFocused = false;
+            }),
+            onKeyEvent: (_, event) {
+              if (event is KeyDownEvent && _pointerFocused) {
+                setState(() => _pointerFocused = false);
+              }
+              return KeyEventResult.ignored;
+            },
             child: MouseRegion(
               // Translucent targets do not block hit-testing of the painted
               // tab underneath (or the parent's existing drag recognizer).
@@ -803,6 +814,9 @@ class _NavDestinationInteractionState
                 behavior: HitTestBehavior.translucent,
                 onPointerDown: (event) {
                   if (event.kind == ui.PointerDeviceKind.mouse) {
+                    if (!_pointerFocused) {
+                      setState(() => _pointerFocused = true);
+                    }
                     _focus.requestFocus();
                   }
                 },

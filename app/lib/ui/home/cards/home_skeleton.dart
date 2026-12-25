@@ -19,9 +19,10 @@ class HomeSkeleton extends StatelessWidget {
     if (columns > 1) {
       return HomeResponsiveGrid(
         columns: columns,
+        balanced: true,
         children: [
           for (final (span, child) in const [
-            (2, _OverviewBones()),
+            (0, _OverviewBones()),
             (1, _DonutBones()),
             (1, _CashFlowBones()),
             (1, _AccountsBones()),
