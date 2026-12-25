@@ -16,21 +16,10 @@ import 'sheet_scroll_indicator.dart';
 import 'modal_transition.dart';
 import 'frosted_modal_surface.dart';
 
-/// Sheet presentation styles. Both use the shared fade-and-rise motion.
-enum SheetEntrance {
-  /// Fades in while rising just 24dp — the main transaction sheet, which
-  /// should feel like it settles into place rather than travels.
-  fadeRise,
-
-  /// Slides up by its own height — the smaller pickers stacked above it.
-  slideUp,
-}
-
 /// Opens [builder] in an [AdaptiveSheetRoute].
 Future<T?> showAdaptiveSheet<T>(
   BuildContext context, {
   required WidgetBuilder builder,
-  SheetEntrance entrance = SheetEntrance.slideUp,
   bool dismissible = true,
   double maxHeightFactor = 1,
   double topClearance = 0,
@@ -39,7 +28,6 @@ Future<T?> showAdaptiveSheet<T>(
 }) => Navigator.of(context).push(
   AdaptiveSheetRoute<T>(
     builder: builder,
-    entrance: entrance,
     floating: floating,
     dismissible: dismissible,
     maxHeightFactor: maxHeightFactor,
@@ -57,7 +45,6 @@ Future<T?> showAdaptiveSheet<T>(
 class AdaptiveSheetRoute<T> extends PopupRoute<T> with FrostBeforeOpening<T> {
   AdaptiveSheetRoute({
     required this.builder,
-    this.entrance = SheetEntrance.slideUp,
     this._dismissible = true,
     this.maxHeightFactor = 1,
     this.topClearance = 0,
@@ -91,7 +78,6 @@ class AdaptiveSheetRoute<T> extends PopupRoute<T> with FrostBeforeOpening<T> {
   }
 
   final WidgetBuilder builder;
-  final SheetEntrance entrance;
   final bool? _floating;
 
   /// Whether the sheet is inset from the sides and bottom as a rounded card
@@ -281,7 +267,6 @@ class _SheetFrameState extends State<_SheetFrame>
 
     final moving = SheetTransition(
       animation: widget.animation,
-      below: keyboard + bottomInset + inset,
       child: AnimatedBuilder(
         animation: _drag,
         builder: (context, child) =>
@@ -298,9 +283,8 @@ class _SheetFrameState extends State<_SheetFrame>
             _canDismissDrag = false;
             _settle();
           },
-          // Opening, closing and dragging only move the sheet, so it is
-          // painted once and its layer moved, instead of repainting the
-          // blur, the glass rim and every control on each frame.
+          // Keep the sheet content isolated while the frame moves. The frost
+          // uses its prepared screen copy and fades without re-blurring it.
           child: RepaintBoundary(child: sheet),
         ),
       ),

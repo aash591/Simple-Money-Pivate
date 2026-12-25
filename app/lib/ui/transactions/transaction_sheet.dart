@@ -124,7 +124,6 @@ Future<void> showAddTransactionSheet(
   TransactionType? initialType,
 }) => showAdaptiveSheet<void>(
   context,
-  entrance: SheetEntrance.fadeRise,
   dismissible: false,
   topClearance: _brandingClearance,
   avoidKeyboard: false,
@@ -146,7 +145,6 @@ Future<void> showViewTransactionSheet(
   required TransactionStore transactionStore,
 }) => showAdaptiveSheet<void>(
   context,
-  entrance: SheetEntrance.fadeRise,
   topClearance: _brandingClearance,
   avoidKeyboard: false,
   builder: (_) => TransactionSheet(
@@ -169,7 +167,6 @@ Future<void> showSuggestedTransactionSheet(
   required TransactionStore transactionStore,
 }) => showAdaptiveSheet<void>(
   context,
-  entrance: SheetEntrance.fadeRise,
   dismissible: false,
   topClearance: _brandingClearance,
   avoidKeyboard: false,
@@ -192,7 +189,6 @@ Future<void> showPreviewTransactionSheet(
   required TransactionStore transactionStore,
 }) => showAdaptiveSheet<void>(
   context,
-  entrance: SheetEntrance.fadeRise,
   topClearance: _brandingClearance,
   avoidKeyboard: false,
   builder: (_) => TransactionSheet(
@@ -890,12 +886,7 @@ class _TransactionSheetState extends State<TransactionSheet> {
         : (didPop, _) {
             if (!didPop) _back();
           },
-    child: StepSlider(
-      stepKey: _step,
-      forward: _forward,
-      modal: _reviewing,
-      child: _buildPage(),
-    ),
+    child: StepSlider(stepKey: _step, forward: _forward, child: _buildPage()),
   );
 
   Widget _buildPage() => switch (_step) {

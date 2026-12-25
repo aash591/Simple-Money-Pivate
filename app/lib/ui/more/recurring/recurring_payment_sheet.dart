@@ -32,7 +32,6 @@ Future<void> showRecurringPaymentSheet(
   RecurringPayment? existing,
 }) => showAdaptiveSheet<void>(
   context,
-  entrance: SheetEntrance.fadeRise,
   dismissible: false,
   avoidKeyboard: existing != null,
   builder: (_) => RecurringPaymentSheet(store: store, existing: existing),

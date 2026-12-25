@@ -514,12 +514,7 @@ class _TransferSheetState extends State<TransferSheet> {
     onPopInvokedWithResult: (didPop, _) {
       if (!didPop) _back();
     },
-    child: StepSlider(
-      stepKey: _step,
-      forward: _forward,
-      modal: _reviewing,
-      child: _buildPage(),
-    ),
+    child: StepSlider(stepKey: _step, forward: _forward, child: _buildPage()),
   );
 
   Widget _summary({bool includeTo = false, bool withAmount = true}) =>

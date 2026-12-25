@@ -241,7 +241,6 @@ void main() {
                 } else {
                   showAdaptiveSheet<void>(
                     context,
-                    entrance: SheetEntrance.fadeRise,
                     topClearance: 62,
                     dismissible: false,
                     builder: (context) => UpiPaymentFlow(

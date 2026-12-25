@@ -73,7 +73,6 @@ Future<void> showEditPersonSheet(
 Future<void> _showSheet(BuildContext context, Widget sheet) =>
     showAdaptiveSheet<void>(
       context,
-      entrance: SheetEntrance.fadeRise,
       dismissible: false,
       avoidKeyboard: false,
       builder: (_) => sheet,

@@ -169,7 +169,6 @@ void main() {
             builder: (context) => TextButton(
               onPressed: () => showAdaptiveSheet<void>(
                 context,
-                entrance: SheetEntrance.fadeRise,
                 dismissible: false,
                 topClearance: 62,
                 builder: (_) =>

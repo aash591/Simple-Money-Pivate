@@ -26,7 +26,6 @@ Future<void> showLoanAction(
   await showAdaptiveSheet<void>(
     context,
     dismissible: false,
-    entrance: SheetEntrance.fadeRise,
     builder: (_) => LoanActionSheet(store: store, loan: loan, kind: kind),
   );
 }

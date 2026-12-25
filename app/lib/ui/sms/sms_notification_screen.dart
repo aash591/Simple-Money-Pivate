@@ -61,7 +61,6 @@ class _SmsNotificationHostState extends State<SmsNotificationScreen> {
     await (widget.field == 'transaction'
         ? showAdaptiveSheet<void>(
             context,
-            entrance: SheetEntrance.fadeRise,
             dismissible: false,
             topClearance: 62,
             builder: (_) => SmsNotificationPreview(
@@ -71,7 +70,6 @@ class _SmsNotificationHostState extends State<SmsNotificationScreen> {
           )
         : showAdaptiveSheet<void>(
             context,
-            entrance: SheetEntrance.fadeRise,
             maxHeightFactor: .85,
             builder: (_) => SmsNotificationPicker(
               database: widget.database,

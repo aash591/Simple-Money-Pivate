@@ -99,7 +99,6 @@ class _HomeScreenState extends State<HomeScreen>
     try {
       await showAdaptiveSheet<void>(
         context,
-        entrance: SheetEntrance.fadeRise,
         dismissible: false,
         topClearance: 62,
         builder: (_) => SmsReviewFlow(

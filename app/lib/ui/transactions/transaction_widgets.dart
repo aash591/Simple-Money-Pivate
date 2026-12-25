@@ -14,6 +14,7 @@ import '../../domain/account.dart';
 import '../components/adaptive_sheet.dart';
 import '../components/app_icon.dart';
 import '../components/modal_transition.dart';
+import '../components/page_motion.dart';
 import '../theme/sheet_colors.dart';
 
 /// "Mar 18, 2026".
@@ -61,13 +62,9 @@ String formatExchangeRate(
   return '1 ${from?.currency ?? 'INR'} = $trimmed ${to?.currency ?? 'INR'}';
 }
 
-/// Slides between sheet pages horizontally — a forward page enters from the
-/// right while the old one leaves to the left, going back mirrors it — as
-/// the sheet's height eases to fit the new page, all in one 350ms motion.
-/// There is deliberately no cross-fade. When [modal] is set, the new page
-/// instead fades and rises into place — the same settling motion as a
-/// freshly opened sheet — used when a tap on a field jumps straight to
-/// editing it rather than stepping through the wizard.
+/// Steps use the same short sideways glide and staggered fade as page
+/// navigation, while the surrounding sheet stays anchored and eases to the
+/// new height. Modal field editors in other flows may still fade and rise.
 class StepSlider extends StatefulWidget {
   const StepSlider({
     super.key,
@@ -89,10 +86,10 @@ class StepSlider extends StatefulWidget {
 
 class _StepSliderState extends State<StepSlider>
     with SingleTickerProviderStateMixin {
-  static const _duration = Duration(milliseconds: 350);
+  static const _modalDuration = Duration(milliseconds: 350);
 
   late final _controller =
-      AnimationController(vsync: this, duration: _duration, value: 1)
+      AnimationController(vsync: this, duration: PageMotion.duration, value: 1)
         ..addStatusListener((status) {
           if (status == AnimationStatus.completed && _outgoing != null) {
             setState(() => _outgoing = null);
@@ -121,12 +118,19 @@ class _StepSliderState extends State<StepSlider>
     _pageKey = GlobalKey();
     if (MediaQuery.disableAnimationsOf(context)) {
       _outgoing = null;
+      _fromHeight = null;
+      _controller.value = 1;
       return;
     }
     _outgoing = oldWidget.child;
     _outgoingKey = oldWidget.stepKey;
     _forward = widget.forward;
     _modal = widget.modal;
+    _controller.duration = _modal
+        ? _modalDuration
+        : _forward
+        ? PageMotion.duration
+        : PageMotion.reverseDuration;
     final box = context.findRenderObject();
     _fromHeight = box is RenderBox && box.hasSize ? box.size.height : null;
     _controller.forward(from: 0);
@@ -163,8 +167,35 @@ class _StepSliderState extends State<StepSlider>
               key: _pageKey,
               child: RepaintBoundary(child: widget.child),
             );
-            final t = Curves.fastOutSlowIn.transform(_controller.value);
-            final direction = _forward ? 1.0 : -1.0;
+            final raw = _controller.value;
+            final t = Curves.fastOutSlowIn.transform(raw);
+            final side = Directionality.of(context) == TextDirection.rtl
+                ? -1.0
+                : 1.0;
+            // Use the page-route curves in the same direction as the
+            // route animations, including the reverse/uncover timing.
+            final incomingShift = _forward
+                ? PageMotion.contentShift *
+                      (1 - PageMotion.glide.transform(raw))
+                : -PageMotion.coveredShift *
+                      PageMotion.glideBack.transform(1 - raw);
+            final outgoingShift = _forward
+                ? -PageMotion.coveredShift * PageMotion.glide.transform(raw)
+                : PageMotion.contentShift *
+                      (1 - PageMotion.glideBack.transform(1 - raw));
+            // Route-level opacity also hides the covered page. The sheet has
+            // one stationary background, so combine that opacity with the
+            // content fades instead of drawing a second full-screen surface.
+            final pageReveal = _forward
+                ? PageMotion.pageIn.transform(raw)
+                : PageMotion.pageOutBack.transform(1 - raw);
+            final incomingOpacity = _forward
+                ? PageMotion.contentIn.transform(raw) * pageReveal
+                : (1 - PageMotion.uncoveredIn.transform(1 - raw)) *
+                      (1 - pageReveal);
+            final outgoingOpacity = _forward
+                ? (1 - PageMotion.coveredOut.transform(raw)) * (1 - pageReveal)
+                : PageMotion.contentOutBack.transform(1 - raw) * pageReveal;
             final incoming = _modal
                 ? Opacity(
                     opacity: t,
@@ -175,17 +206,18 @@ class _StepSliderState extends State<StepSlider>
                   )
                 : FractionalTranslation(
                     translation: Offset(
-                      outgoing == null ? 0 : direction * (1 - t),
+                      outgoing == null ? 0 : side * incomingShift,
                       0,
                     ),
-                    child: current,
+                    child: Opacity(
+                      opacity: outgoing == null ? 1 : incomingOpacity,
+                      child: current,
+                    ),
                   );
             return Stack(
               children: [
-                // In a modal change the leaving page is gone at once, and
-                // only the new one fades in over its place: fading both
-                // drew two offscreen layers a frame, which Snapdragon phones
-                // are slowest at, for a difference hard to see.
+                // The outgoing page uses the same covered-page fade as
+                // navigation. Keep it mounted but disable input and focus.
                 if (outgoing != null && !_modal)
                   Positioned(
                     key: ValueKey(_outgoingKey),
@@ -202,8 +234,11 @@ class _StepSliderState extends State<StepSlider>
                               maxHeight: constraints.maxHeight,
                             ),
                             child: FractionalTranslation(
-                              translation: Offset(-direction * t, 0),
-                              child: outgoing,
+                              translation: Offset(side * outgoingShift, 0),
+                              child: Opacity(
+                                opacity: outgoingOpacity,
+                                child: outgoing,
+                              ),
                             ),
                           ),
                         ),

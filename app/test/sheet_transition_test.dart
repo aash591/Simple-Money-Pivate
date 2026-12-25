@@ -5,31 +5,63 @@ import 'package:simple_money/ui/components/modal_transition.dart';
 import 'package:simple_money/ui/components/popup_zoom.dart';
 import 'package:simple_money/ui/theme/app_theme.dart';
 
-/// Sheets open the way iOS sheets do: whole from the first frame, sliding up
-/// from out of sight on a spring that never overshoots, with nothing fading.
 void main() {
-  test('the spring lands exactly in place without overshooting', () {
-    const curve = CriticallyDampedCurve();
-    expect(curve.transform(0), 0);
-    expect(curve.transform(1), 1);
-    var last = 0.0;
-    for (var i = 1; i <= 100; i++) {
-      final v = curve.transform(i / 100);
-      expect(v, greaterThanOrEqualTo(last));
-      expect(v, lessThanOrEqualTo(1));
-      last = v;
-    }
-    // Most of the way there early on, then a long glide.
-    expect(curve.transform(.3), greaterThan(.7));
-  });
+  for (final style in AppStyle.values) {
+    testWidgets('$style sheets fade and rise only a short distance', (
+      tester,
+    ) async {
+      late BuildContext page;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: appTheme(Brightness.dark, style: style),
+          home: Builder(
+            builder: (context) {
+              page = context;
+              return const Scaffold();
+            },
+          ),
+        ),
+      );
+      const key = Key('content');
+      showAdaptiveSheet<void>(
+        page,
+        builder: (_) => const SizedBox(key: key, height: 300),
+      );
+      await tester.pump();
+      final content = find.byKey(key);
+      final start = tester.getTopLeft(content).dy;
+      final reveal = tester.widget<PopupReveal>(find.byType(PopupReveal));
+      expect(reveal.opacity.value, 0);
+      await tester.pump(const Duration(milliseconds: 60));
+      final mid = tester.getTopLeft(content).dy;
+      expect(mid, lessThan(start));
+      expect(reveal.opacity.value, inExclusiveRange(0, 1));
+      await tester.pumpAndSettle();
+      final settled = tester.getTopLeft(content).dy;
+      expect(start - settled, closeTo(ModalTransition.riseDistance, .01));
+      expect(mid, greaterThan(settled));
+      expect(reveal.opacity.value, 1);
+      Navigator.of(page).pop();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 140));
+      expect(tester.getTopLeft(content).dy, inExclusiveRange(settled, start));
+      expect(reveal.opacity.value, inExclusiveRange(0, 1));
+      await tester.pumpAndSettle();
+      expect(content, findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+  }
 
-  testWidgets('a sheet slides up from below the screen and never fades', (
+  testWidgets('reduced motion shows a sheet in place immediately', (
     tester,
   ) async {
     late BuildContext page;
     await tester.pumpWidget(
       MaterialApp(
-        theme: appTheme(Brightness.dark, style: AppStyle.aurora),
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(disableAnimations: true),
+          child: child!,
+        ),
         home: Builder(
           builder: (context) {
             page = context;
@@ -38,30 +70,15 @@ void main() {
         ),
       ),
     );
+    const key = Key('content');
     showAdaptiveSheet<void>(
       page,
-      builder: (_) => const SizedBox(key: Key('content'), height: 300),
+      builder: (_) => const SizedBox(key: key, height: 300),
     );
     await tester.pump();
-    final screen = tester.getSize(find.byType(Scaffold));
-    // First frame: whole, but out of sight.
-    expect(find.byKey(const Key('content')), findsOneWidget);
-    expect(
-      tester.getTopLeft(find.byKey(const Key('content'))).dy,
-      greaterThanOrEqualTo(screen.height),
-    );
+    final start = tester.getTopLeft(find.byKey(key));
     expect(find.byType(PopupReveal), findsNothing);
-
-    // Partway: moving up, still not faded.
-    await tester.pump(const Duration(milliseconds: 120));
-    final top = tester.getTopLeft(find.byKey(const Key('content'))).dy;
-    expect(top, lessThan(screen.height));
-    expect(find.byType(PopupReveal), findsNothing);
-
     await tester.pumpAndSettle();
-    expect(
-      tester.getBottomLeft(find.byKey(const Key('content'))).dy,
-      lessThan(screen.height),
-    );
+    expect(tester.getTopLeft(find.byKey(key)), start);
   });
 }

@@ -15,7 +15,6 @@ import '../choice_list_sheet.dart';
 Future<T?> _showPickerSheet<T>(BuildContext context, WidgetBuilder builder) =>
     showAdaptiveSheet<T>(
       context,
-      entrance: SheetEntrance.fadeRise,
       dismissible: false,
       topClearance: 62,
       avoidKeyboard: false,

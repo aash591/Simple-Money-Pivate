@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:simple_money/state/security_controller.dart';
+import 'package:simple_money/state/balance_adjustment_settings.dart';
 import 'package:simple_money/ui/components/glass_button.dart';
 import 'package:simple_money/app.dart';
 import 'package:simple_money/data/db/app_database.dart';
@@ -597,32 +598,33 @@ void main() {
     },
   );
 
-  testWidgets('Lend and Borrow sit beside Transfer; Transfer is not a category', (
-    tester,
-  ) async {
-    useTallSurface(tester);
-    await saveCash();
-    await pumpApp(tester);
-    await tester.tap(find.byTooltip('Add transaction'));
-    await tester.pumpAndSettle();
-    await tapDigits(tester, '40');
-    await tester.tap(continueButton());
-    await tester.pumpAndSettle();
+  testWidgets(
+    'Lend and Borrow sit beside Transfer; Transfer is not a category',
+    (tester) async {
+      useTallSurface(tester);
+      await saveCash();
+      await pumpApp(tester);
+      await tester.tap(find.byTooltip('Add transaction'));
+      await tester.pumpAndSettle();
+      await tapDigits(tester, '40');
+      await tester.tap(continueButton());
+      await tester.pumpAndSettle();
 
-    expect(find.text('Lend'), findsOneWidget);
-    expect(find.text('Borrow'), findsOneWidget);
-    await tester.tap(find.text('Lend'));
-    await tester.pumpAndSettle();
-    expect(find.text('Add a transaction'), findsNothing);
-    await tester.binding.handlePopRoute();
-    await tester.pumpAndSettle();
-    expect(find.text('Lend'), findsOneWidget);
+      expect(find.text('Lend'), findsOneWidget);
+      expect(find.text('Borrow'), findsOneWidget);
+      await tester.tap(find.text('Lend'));
+      await tester.pumpAndSettle();
+      expect(find.text('Add a transaction'), findsNothing);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('Lend'), findsOneWidget);
 
-    await tester.tap(find.widgetWithText(TypeChoiceCard, 'Expense'));
-    await tester.pumpAndSettle();
-    expect(find.widgetWithText(ListTile, 'Transfer'), findsNothing);
-    expect(find.text('Lend to someone'), findsNothing);
-  });
+      await tester.tap(find.widgetWithText(TypeChoiceCard, 'Expense'));
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(ListTile, 'Transfer'), findsNothing);
+      expect(find.text('Lend to someone'), findsNothing);
+    },
+  );
 
   testWidgets(
     'Transfer: one account per step, and the source is not offered as the destination',
@@ -686,6 +688,12 @@ void main() {
       useTallSurface(tester);
       await saveCash();
 
+      // This scenario edits the adjustment from the transaction list.
+      // Show adjustments explicitly; the current default is history-only.
+      await BalanceAdjustmentSettings.instance.setHistoryOnly(false);
+      addTearDown(
+        () => BalanceAdjustmentSettings.instance.setHistoryOnly(true),
+      );
       await pumpApp(tester);
       await tester.tap(find.text('Transactions'));
       await tester.pumpAndSettle();

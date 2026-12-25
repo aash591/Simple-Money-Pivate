@@ -78,7 +78,6 @@ Future<void> showTransactionReviewSheet(
   String saveLabel = 'Save',
 }) => showAdaptiveSheet<void>(
   context,
-  entrance: SheetEntrance.fadeRise,
   dismissible: false,
   topClearance: 62,
   builder: (_) => TransactionReviewSheet(
