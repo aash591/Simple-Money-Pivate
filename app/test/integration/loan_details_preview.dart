@@ -146,14 +146,13 @@ void main() {
       of: find.byType(SectionTitle),
       matching: find.byIcon(Icons.chevron_right_rounded),
     );
-    await tester.tap(action);
-    await tester.pumpAndSettle();
-    expect(find.byType(LoansScreen), findsOneWidget);
-
     Future<void> viewLoan(Loan loan, String key) async {
-      await tester.tap(find.text(loan.title).hitTestable().first);
+      await tester.tap(find.byKey(ValueKey('loan-payoff-${loan.id}')));
       await tester.pumpAndSettle();
-      expect(find.byType(LoanDetailScreen), findsOneWidget);
+      expect(
+        tester.widget<LoanDetailScreen>(find.byType(LoanDetailScreen)).id,
+        loan.id,
+      );
       await shot('${key}_top');
       await tester.timedDrag(
         find.byType(NestedScrollView),
@@ -172,10 +171,15 @@ void main() {
       expect(tester.takeException(), isNull);
       Navigator.of(tester.element(find.byType(LoanDetailScreen))).pop();
       await tester.pumpAndSettle();
+      expect(find.byType(LoanPayoffCard), findsOneWidget);
+      expect(find.byKey(ValueKey('loan-payoff-${loan.id}')), findsOneWidget);
     }
 
     await viewLoan(first, 'interest');
     await viewLoan(second, 'zero');
+    await tester.tap(action);
+    await tester.pumpAndSettle();
+    expect(find.byType(LoansScreen), findsOneWidget);
     binding.reportData = report;
     await tester.pumpWidget(const SizedBox.shrink());
     loans.dispose();

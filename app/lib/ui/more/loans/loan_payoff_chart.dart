@@ -58,12 +58,14 @@ class LoanPayoffTimeline extends StatelessWidget {
     required this.digits,
     this.singleDetail = false,
     this.maxEntries = 3,
+    this.onLoanTap,
   });
   final LoanPayoff payoff;
   final String currency;
   final int digits;
   final bool singleDetail;
   final int maxEntries;
+  final ValueChanged<Loan>? onLoanTap;
 
   String _money(Loan loan) =>
       '${payoff.scope is CombinedCurrency ? '\u2248 ' : ''}${formatAccountMoney(payoff.convert(loan, loan.outstanding), digits: digits, currency: currency)}';
@@ -73,65 +75,91 @@ class LoanPayoffTimeline extends StatelessWidget {
     final text = Theme.of(context).textTheme;
     final scheme = Theme.of(context).colorScheme;
     final completions = payoff.completions;
+    Widget row(Loan loan) {
+      final details = Column(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Text(
+            DateFormat('d MMM yyyy').format(loan.schedule.last.due),
+            textAlign: TextAlign.end,
+            style: text.bodyMedium?.copyWith(
+              color: scheme.onSurface,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          if (!singleDetail) ...[
+            const SizedBox(height: 3),
+            MoneyAmountText(
+              _money(loan),
+              textAlign: TextAlign.end,
+              style: text.bodySmall,
+            ),
+          ],
+        ],
+      );
+      final content = LayoutBuilder(
+        builder: (context, constraints) => Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            if (singleDetail)
+              Icon(Icons.event_available_rounded, color: green, size: 22)
+            else
+              AppIcon(loan.icon, size: 30),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    singleDetail ? 'Estimated payoff' : loan.title,
+                    style: text.bodyMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                    maxLines: singleDetail ? 2 : 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    '${loan.schedule.length} ${loan.schedule.length == 1 ? 'payment' : 'payments'} left',
+                    style: text.bodySmall,
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 10),
+            if (singleDetail)
+              Expanded(child: details)
+            else
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: constraints.maxWidth * .43,
+                ),
+                child: details,
+              ),
+          ],
+        ),
+      );
+      if (singleDetail || onLoanTap == null) return content;
+      return InkWell(
+        key: ValueKey('loan-payoff-${loan.id}'),
+        borderRadius: BorderRadius.circular(12),
+        onTap: () => onLoanTap!(loan),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 3),
+            child: content,
+          ),
+        ),
+      );
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         for (final (i, loan) in completions.take(maxEntries).indexed) ...[
-          if (i > 0) const Divider(height: 18),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              if (singleDetail)
-                Icon(Icons.event_available_rounded, color: green, size: 22)
-              else
-                AppIcon(loan.icon, size: 30),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      singleDetail ? 'Estimated payoff' : loan.title,
-                      style: text.bodyMedium?.copyWith(
-                        fontWeight: FontWeight.w600,
-                      ),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      '${loan.schedule.length} ${loan.schedule.length == 1 ? 'payment' : 'payments'} left',
-                      style: text.bodySmall,
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Text(
-                      DateFormat('d MMM yyyy').format(loan.schedule.last.due),
-                      textAlign: TextAlign.end,
-                      style: text.bodyMedium?.copyWith(
-                        color: scheme.onSurface,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    if (!singleDetail) ...[
-                      const SizedBox(height: 3),
-                      MoneyAmountText(
-                        _money(loan),
-                        textAlign: TextAlign.end,
-                        style: text.bodySmall,
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ],
-          ),
+          if (i > 0) const Divider(height: 12),
+          row(loan),
         ],
         if (completions.length > maxEntries)
           Padding(

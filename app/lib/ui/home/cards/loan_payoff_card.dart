@@ -8,6 +8,7 @@ import '../../components/common.dart';
 import '../../components/currency_notice.dart';
 import '../../components/feature_page.dart';
 import '../../components/money_amount_text.dart';
+import '../../more/loans/loan_detail_screen.dart';
 import '../../more/loans/loan_payoff_chart.dart';
 import '../../more/loans/loans_screen.dart';
 import 'home_card.dart';
@@ -159,19 +160,19 @@ class LoanPayoffCard extends StatelessWidget {
                   style: text.titleLarge?.copyWith(fontWeight: FontWeight.w700),
                 ),
                 const SizedBox(height: 12),
-                if (payoff.loans.length > 1) ...[
-                  Text('Upcoming completions', style: text.bodySmall),
-                  const SizedBox(height: 8),
-                  LoanPayoffTimeline(
-                    payoff: payoff,
-                    currency: currency.code,
-                    digits: currency.digits,
+                Text('Upcoming completions', style: text.bodySmall),
+                const SizedBox(height: 8),
+                LoanPayoffTimeline(
+                  payoff: payoff,
+                  currency: currency.code,
+                  digits: currency.digits,
+                  onLoanTap: (loan) => Navigator.push(
+                    context,
+                    FeatureRoute<void>(
+                      LoanDetailScreen(store: store, id: loan.id),
+                    ),
                   ),
-                ] else
-                  Text(
-                    '${payoff.loans.single.title} \u00b7 ${payoff.loans.single.schedule.length} payments left',
-                    style: text.bodySmall,
-                  ),
+                ),
               ],
               CurrencyNotice(scope: currency, missing: conversion.missing),
               if (unprojected > 0)

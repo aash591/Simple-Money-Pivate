@@ -258,4 +258,101 @@ void main() {
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
   });
+
+  testWidgets(
+    'Home payoff names stay on one line and each row returns to the same scroll position',
+    (tester) async {
+      tester.view
+        ..physicalSize = const Size(360, 640)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final controller = ScrollController();
+      final long = exampleLoan(
+        id: 5,
+        lender: 'A very long demo lender name with additional words',
+        principal: 2400000,
+        balance: 2400000,
+        rate: 0,
+        emi: 200000,
+      );
+      loans.loans = [interest, zero, long];
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: appTheme(Brightness.dark, style: AppStyle.aurora),
+          home: Scaffold(
+            body: SingleChildScrollView(
+              controller: controller,
+              child: Column(
+                children: [
+                  const SizedBox(height: 700),
+                  LoanPayoffCard(
+                    store: loans,
+                    currency: const SingleCurrency('INR', 2),
+                  ),
+                  const SizedBox(height: 500),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      controller.jumpTo(675);
+      await tester.pumpAndSettle();
+      final savedOffset = controller.offset;
+      for (final loan in [zero, long, interest]) {
+        final title = tester.widget<Text>(find.text(loan.title));
+        expect(title.maxLines, 1);
+        expect(title.overflow, TextOverflow.ellipsis);
+        final row = find.byKey(ValueKey('loan-payoff-${loan.id}'));
+        expect(row, findsOneWidget);
+        // Tap the date/amount side, not just the title.
+        final bounds = tester.getRect(row);
+        await tester.tapAt(Offset(bounds.right - 8, bounds.center.dy));
+        await tester.pumpAndSettle();
+        expect(
+          tester.widget<LoanDetailScreen>(find.byType(LoanDetailScreen)).id,
+          loan.id,
+        );
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+        expect(controller.offset, savedOffset);
+        expect(find.byType(LoanDetailScreen), findsNothing);
+        expect(tester.takeException(), isNull);
+      }
+      await tester.pumpWidget(const SizedBox.shrink());
+      controller.dispose();
+    },
+  );
+
+  testWidgets('Single projected loan uses the same tappable completion row', (
+    tester,
+  ) async {
+    loans.loans = [zero];
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: appTheme(Brightness.light),
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: LoanPayoffCard(
+              store: loans,
+              currency: const SingleCurrency('INR', 2),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(ValueKey('loan-payoff-${zero.id}')));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<LoanDetailScreen>(find.byType(LoanDetailScreen)).id,
+      zero.id,
+    );
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.byKey(ValueKey('loan-payoff-${zero.id}')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 }
