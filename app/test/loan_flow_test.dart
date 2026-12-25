@@ -18,6 +18,7 @@ import 'package:simple_money/state/category_store.dart';
 import 'package:simple_money/state/loan_store.dart';
 import 'package:simple_money/state/transaction_store.dart';
 import 'package:simple_money/ui/components/number_keypad.dart';
+import 'package:simple_money/ui/components/settled_progress.dart';
 import 'package:simple_money/ui/more/loans/loan_flow_screen.dart';
 import 'package:simple_money/ui/more/loans/loan_review_card.dart';
 import 'package:simple_money/ui/more/loans/loan_detail_screen.dart';
@@ -228,7 +229,7 @@ void main() {
         expect(
           find.byWidgetPredicate(
             (widget) =>
-                widget is LinearProgressIndicator &&
+                widget is SettledProgress &&
                 widget.value == (flexible ? 0.3 : 0.0),
           ),
           findsOneWidget,

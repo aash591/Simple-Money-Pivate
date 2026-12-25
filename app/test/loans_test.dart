@@ -1234,6 +1234,102 @@ void main() {
   );
 
   testWidgets(
+    'Late fee and interest expand below existing button and save the right split',
+    (tester) async {
+      await repository.add(terms(), cash);
+      final original = await current();
+      final loans = await store();
+      tester.view.physicalSize = const Size(320, 740);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: appTheme(Brightness.dark),
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: const TextScaler.linear(1.3)),
+            child: child!,
+          ),
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: TextButton(
+                onPressed: () => showLoanAction(
+                  context,
+                  loans,
+                  loans.loans.single,
+                  LoanEventKind.emi,
+                ),
+                child: const Text('Open adjustments'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open adjustments'));
+      await tester.pumpAndSettle();
+      final button = find.text('Add late fee or adjust interest');
+      final interest = find.descendant(
+        of: find.byKey(const ValueKey('Interest in this payment')),
+        matching: find.byType(TextField),
+      );
+      final fee = find.descendant(
+        of: find.byKey(const ValueKey('Late fee or penal charge')),
+        matching: find.byType(TextField),
+      );
+      expect(interest, findsNothing);
+      await tester.ensureVisible(button);
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(interest, findsOneWidget);
+      expect(fee, findsOneWidget);
+      expect(
+        tester.getTopLeft(interest).dy,
+        greaterThan(tester.getTopLeft(button).dy),
+      );
+      await tester.ensureVisible(interest);
+      await tester.enterText(interest, '10000');
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Enter interest no greater than the payment.'),
+        findsOneWidget,
+      );
+      await tester.enterText(interest, '15');
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(fee);
+      await tester.enterText(fee, '25');
+      await tester.pumpAndSettle();
+      expect(find.text('Total payment'), findsOneWidget);
+      expect(
+        find.text('Enter interest no greater than the payment.'),
+        findsNothing,
+      );
+      await tester.ensureVisible(button);
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(interest, findsNothing);
+      await tester.ensureVisible(button);
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(interest).controller!.text, '15');
+      expect(tester.widget<TextField>(fee).controller!.text, '25');
+      await tester.tap(find.widgetWithText(GlassButton, 'Save payment'));
+      await tester.pumpAndSettle();
+      final event = (await current()).events.single;
+      expect(event.interest, 1500);
+      expect(event.fee, 2500);
+      expect(event.principal, original.schedule.first.amount - 1500);
+      expect(event.amount, original.schedule.first.amount + 2500);
+      expect(await balance(), 1000000 - event.amount);
+      expect(
+        (await TransactionRepository(db).load()).single.amountMinor,
+        event.amount,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
     'Record EMI defaults to expense, shows both toasts and saves loan only',
     (tester) async {
       await repository.add(terms(), cash);

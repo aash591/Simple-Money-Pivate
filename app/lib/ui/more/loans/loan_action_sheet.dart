@@ -12,6 +12,7 @@ import '../../components/app_icon.dart';
 import '../../components/app_toast.dart';
 import '../../components/choice_list_sheet.dart';
 import '../../components/date_picker_sheet.dart';
+import '../../components/row_reveal.dart';
 import '../../theme/sheet_colors.dart';
 import '../../transactions/amount_typing.dart';
 import '../../transactions/transaction_widgets.dart';
@@ -105,6 +106,7 @@ class _LoanActionSheetState extends State<LoanActionSheet> {
   /// Fees and a changed interest are rare, so they stay tucked away until
   /// asked for.
   bool _extras = false;
+  final _adjustmentStart = GlobalKey();
   String? _error;
   Loan get loan => widget.loan;
   LoanEventKind get kind => widget.kind;
@@ -142,6 +144,9 @@ class _LoanActionSheetState extends State<LoanActionSheet> {
       _amount.clear();
     }
     if (widget.initialAmountText case final text?) _amount.text = text;
+    // An unscheduled payment needs the actual interest split; expose it
+    // immediately rather than asking the user to discover an optional form.
+    _extras = kind == LoanEventKind.emi && _manualAllocation;
   }
 
   void _close() =>
@@ -331,19 +336,10 @@ class _LoanActionSheetState extends State<LoanActionSheet> {
               LoanSection(
                 title: 'What this payment covers',
                 children: [
-                  if (_manualAllocation || _extras)
-                    LoanField(
-                      _interest,
-                      'Interest in this payment',
-                      prefix: _prefix,
-                      placeholder: '0',
-                      hint:
-                          'Check your lender’s statement. '
-                          'Enter 0 if it was all principal.',
-                      onChanged: () => setState(() {}),
-                    )
-                  else
-                    LoanValue('Interest', _money(_interestShown)),
+                  LoanValue(
+                    'Interest',
+                    waitingForInterest ? 'Enter below' : _money(_interestShown),
+                  ),
                   LoanValue(
                     'Reduces your loan',
                     waitingForInterest ? '—' : _money(principalPaid),
@@ -355,22 +351,13 @@ class _LoanActionSheetState extends State<LoanActionSheet> {
                         : '${_money(loan.outstanding)} → '
                               '${_money(loan.outstanding - principalPaid)}',
                   ),
-                  if (_manualAllocation || _extras)
-                    LoanField(
-                      _interestAfter,
-                      'Interest still pending after this (optional)',
-                      prefix: _prefix,
-                      placeholder: 'Skip unless your statement shows it',
-                      onChanged: () => setState(() {}),
-                    )
-                  else
-                    Align(
-                      alignment: Alignment.center,
-                      child: TextButton(
-                        onPressed: () => setState(() => _extras = true),
-                        child: const Text('Interest different? Edit it'),
-                      ),
-                    ),
+                  if (_interestAfter.text.trim().isNotEmpty)
+                    if (parseAccountAmount(
+                          _interestAfter.text,
+                          loan.terms.digits,
+                        )
+                        case final int remaining)
+                      LoanValue('Unpaid interest after', _money(remaining)),
                 ],
               ),
             ],
@@ -731,57 +718,256 @@ class _LoanActionSheetState extends State<LoanActionSheet> {
     },
   );
 
+  void _toggleExtras() {
+    final opening = !_extras;
+    if (!opening) FocusManager.instance.primaryFocus?.unfocus();
+    setState(() => _extras = opening);
+    if (opening) {
+      // Keep the first field reachable after the shared reveal, without
+      // opening the keyboard or moving the sheet to a new route.
+      Future<void>.delayed(RowReveal.duration, () {
+        if (!mounted || !_extras) return;
+        final target = _adjustmentStart.currentContext;
+        if (target != null) {
+          Scrollable.ensureVisible(
+            target,
+            alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+            duration: const Duration(milliseconds: 220),
+            curve: Curves.easeInOut,
+          );
+        }
+      });
+    }
+  }
+
   Widget _extrasSection() {
     final colors = SheetColors.of(context);
     final emi = kind == LoanEventKind.emi;
-    if (!_extras && _fee.text.isEmpty && _interest.text.isEmpty) {
-      return Center(
-        child: TextButton.icon(
-          onPressed: () => setState(() => _extras = true),
-          icon: const Icon(Icons.add_rounded, size: 18),
-          label: Text(emi ? 'Add late fee or adjust interest' : 'Add a fee'),
+    final paid = _value ?? 0;
+    final fee = parseAccountAmount(_fee.text, loan.terms.digits);
+    final customInterest = _interest.text.trim().isNotEmpty;
+    final after = parseAccountAmount(_interestAfter.text, loan.terms.digits);
+    final interestError =
+        customInterest &&
+            (_interestCharged == null ||
+                (_value != null && _interestCharged! > paid))
+        ? 'Enter interest no greater than the payment.'
+        : null;
+    final valid =
+        _value != null &&
+        paid > 0 &&
+        fee != null &&
+        interestError == null &&
+        (!emi || !waitingForInterest);
+    final fields = <Widget>[
+      if (emi)
+        _AdjustmentAmountRow(
+          key: const ValueKey('Interest in this payment'),
+          controller: _interest,
+          label: 'Interest charged',
+          description: _manualAllocation
+              ? 'Required. Enter 0 if interest-free.'
+              : 'Included in the EMI. Blank uses estimate.',
+          placeholder: _manualAllocation
+              ? 'Enter amount'
+              : _digitsOf(_interestShown),
+          prefix: _prefix,
+          error: interestError,
+          onChanged: () => setState(() {}),
         ),
-      );
-    }
-    return Padding(
-      padding: const EdgeInsets.only(top: 8),
-      child: SheetCard(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 18, 16, 2),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (emi && !loan.terms.tracked)
-                LoanField(
-                  _interest,
-                  'Interest charged',
-                  prefix: _prefix,
-                  // Blank means the schedule's figure, so it shows there.
-                  placeholder:
-                      '${_digitsOf(loan.schedule.firstOrNull?.interest ?? 0)} as scheduled',
-                  hint: 'Only if the lender charged a different amount.',
-                  onChanged: () => setState(() {}),
-                ),
-              LoanField(
-                _fee,
-                emi ? 'Late fee or penal charge' : 'Fee',
-                prefix: _prefix,
-                placeholder: 'None',
-                hint: 'Paid on top. Never added to your principal.',
-                onChanged: () => setState(() {}),
-              ),
-              if (!emi && kind == LoanEventKind.closure)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
-                  child: Text(
-                    'Add foreclosure or prepayment charges here.',
-                    style: Theme.of(context).textTheme.bodySmall
-                        ?.copyWith(color: colors.muted),
-                  ),
-                ),
-            ],
+      _AdjustmentAmountRow(
+        key: const ValueKey('Late fee or penal charge'),
+        controller: _fee,
+        label: emi ? 'Late fee' : 'Extra fee',
+        description: kind == LoanEventKind.closure
+            ? 'Foreclosure charges, added on top'
+            : 'Added on top of the payment',
+        placeholder: '0',
+        prefix: _prefix,
+        error: fee == null ? 'Enter a valid fee.' : null,
+        onChanged: () => setState(() {}),
+      ),
+      if (emi && loan.terms.tracked)
+        _AdjustmentAmountRow(
+          key: const ValueKey('Interest still pending after this (optional)'),
+          controller: _interestAfter,
+          label: 'Unpaid interest after',
+          description: 'Optional, from your lender',
+          placeholder: 'Not set',
+          prefix: _prefix,
+          error: _interestAfter.text.trim().isNotEmpty && after == null
+              ? 'Enter a valid amount.'
+              : null,
+          onChanged: () => setState(() {}),
+        ),
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Center(
+          child: TextButton.icon(
+            onPressed: _saving ? null : _toggleExtras,
+            icon: Icon(
+              _extras ? Icons.remove_rounded : Icons.add_rounded,
+              size: 18,
+            ),
+            label: Text(emi ? 'Add late fee or adjust interest' : 'Add a fee'),
           ),
         ),
+        RowReveal(
+          child: !_extras
+              ? null
+              : Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: SheetCard(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(14, 2, 14, 8),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          for (final (i, field) in fields.indexed) ...[
+                            if (i > 0)
+                              Divider(height: 1, color: colors.divider),
+                            if (i == 0)
+                              KeyedSubtree(key: _adjustmentStart, child: field)
+                            else
+                              field,
+                          ],
+                          Divider(height: 1, color: colors.divider),
+                          LoanValue(
+                            'Total payment',
+                            valid ? _money(paid + (fee ?? 0)) : '-',
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Compact, clearly editable amount rows grouped in one app surface. At
+/// narrow widths and larger text sizes the controls stack rather than clip.
+class _AdjustmentAmountRow extends StatelessWidget {
+  const _AdjustmentAmountRow({
+    super.key,
+    required this.controller,
+    required this.label,
+    required this.description,
+    required this.placeholder,
+    required this.prefix,
+    required this.onChanged,
+    this.error,
+  });
+  final TextEditingController controller;
+  final String label, description, placeholder, prefix;
+  final VoidCallback onChanged;
+  final String? error;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = SheetColors.of(context);
+    final theme = Theme.of(context);
+    final title = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: theme.textTheme.bodyMedium?.copyWith(
+            color: colors.text,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        const SizedBox(height: 3),
+        Text(
+          description,
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: colors.muted,
+            height: 1.3,
+          ),
+        ),
+      ],
+    );
+    final input = Semantics(
+      label: label,
+      child: TextField(
+        controller: controller,
+        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        textInputAction: TextInputAction.done,
+        textAlign: TextAlign.end,
+        maxLength: 16,
+        onChanged: (_) => onChanged(),
+        style: TextStyle(
+          color: colors.text,
+          fontWeight: FontWeight.w600,
+          fontSize: 16,
+        ),
+        decoration: InputDecoration(
+          isDense: true,
+          filled: true,
+          fillColor: colors.control,
+          prefixText: '$prefix ',
+          prefixStyle: TextStyle(color: colors.muted, fontSize: 14),
+          hintText: placeholder,
+          hintStyle: TextStyle(color: colors.muted, fontSize: 14),
+          counterText: '',
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 10,
+            vertical: 13,
+          ),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(14),
+            borderSide: BorderSide.none,
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(14),
+            borderSide: BorderSide.none,
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(14),
+            borderSide: BorderSide(color: colors.primary, width: 1.3),
+          ),
+        ),
+      ),
+    );
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 11),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final stacked =
+                  constraints.maxWidth < 258 ||
+                  MediaQuery.textScalerOf(context).scale(14) > 18;
+              return stacked
+                  ? Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [title, const SizedBox(height: 8), input],
+                    )
+                  : Row(
+                      children: [
+                        Expanded(child: title),
+                        const SizedBox(width: 10),
+                        SizedBox(
+                          width: math.min(136, constraints.maxWidth * .45),
+                          child: input,
+                        ),
+                      ],
+                    );
+            },
+          ),
+          if (error != null) ...[
+            const SizedBox(height: 4),
+            Text(
+              error!,
+              style: theme.textTheme.bodySmall?.copyWith(color: colors.expense),
+            ),
+          ],
+        ],
       ),
     );
   }
