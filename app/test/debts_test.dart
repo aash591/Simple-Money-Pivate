@@ -504,7 +504,20 @@ void main() {
       expect(find.text('To Rahul Sharma'), findsOneWidget);
       await tapDigits(tester, '500');
       await tester.tap(find.widgetWithText(GlassButton, 'Continue'));
+      await tester.pump();
+      final slider = find.byType(StepSlider);
+      expect(tester.widget<StepSlider>(slider).modal, isFalse);
+      expect(find.byType(NumberKeypad), findsOneWidget);
+      final translations = tester.widgetList<FractionalTranslation>(
+        find.descendant(
+          of: slider,
+          matching: find.byType(FractionalTranslation),
+        ),
+      );
+      expect(translations.any((w) => w.translation.dx > 0), isTrue);
+      expect(translations.every((w) => w.translation.dy == 0), isTrue);
       await tester.pumpAndSettle();
+      expect(find.text('Confirm debt'), findsOneWidget);
       expect(find.text('Lent to Rahul Sharma'), findsOneWidget);
       await tester.tap(find.widgetWithText(GlassButton, 'Save'));
       await tester.pumpAndSettle();

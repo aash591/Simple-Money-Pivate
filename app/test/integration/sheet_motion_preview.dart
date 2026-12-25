@@ -12,6 +12,10 @@ import 'package:simple_money/data/db/app_database.dart';
 import 'package:simple_money/data/device_performance.dart';
 import 'package:simple_money/data/repositories/account_repository.dart';
 import 'package:simple_money/data/repositories/category_repository.dart';
+import 'package:simple_money/data/repositories/debt_repository.dart';
+import 'package:simple_money/domain/debt.dart';
+import 'package:simple_money/state/debt_store.dart';
+import 'package:simple_money/ui/more/debts/debt_sheet.dart';
 import 'package:simple_money/data/repositories/transaction_repository.dart';
 import 'package:simple_money/state/account_store.dart';
 import 'package:simple_money/state/category_store.dart';
@@ -49,6 +53,22 @@ void main() {
       openingBalance: 100000,
     );
     await transactions.load();
+    final debtRepository = DebtRepository(db);
+    final (:personId, addedCategory: _) = await debtRepository.addEntry(
+      newPersonName: 'Demo person',
+      kind: DebtKind.lend,
+      amountMinor: 20000,
+      currency: 'INR',
+      digits: 2,
+      date: DateTime.now(),
+    );
+    final debts = DebtStore(
+      debtRepository,
+      accountStore: accounts,
+      categoryStore: categories,
+      transactionStore: transactions,
+    );
+    await debts.load();
     final boundary = GlobalKey();
     final report = <String, Object>{};
     final frames = <ui.FrameTiming>[];
@@ -107,6 +127,15 @@ void main() {
                             transactionStore: transactions,
                           ),
                           child: const Text('Open Add Transaction'),
+                        ),
+                        ElevatedButton(
+                          onPressed: () => showAddDebtSheet(
+                            context,
+                            store: debts,
+                            personId: personId,
+                            kind: DebtKind.lend,
+                          ),
+                          child: const Text('Open Add Debt'),
                         ),
                       ],
                     ),
@@ -216,10 +245,41 @@ void main() {
               .map((f) => f.rasterDuration.inMicroseconds / 1000)
               .reduce((a, b) => a > b ? a : b);
     report['shader_supported'] = ui.ImageFilter.isShaderFilterSupported;
+    // Exercise the actual debt confirmation route on the GPU as well.
+    await tester.tap(find.text('Open Add Debt'));
+    await finishOpen();
+    await typeAmount();
+    await tester.tap(next);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 160));
+    expect(find.text('Confirm debt'), findsOneWidget);
+    final slider = find.byType(StepSlider);
+    expect(tester.widget<StepSlider>(slider).modal, isFalse);
+    final offsets = tester
+        .widgetList<FractionalTranslation>(
+          find.descendant(
+            of: slider,
+            matching: find.byType(FractionalTranslation),
+          ),
+        )
+        .map((w) => w.translation)
+        .toList();
+    expect(offsets.any((o) => o.dx > 0), isTrue);
+    expect(offsets.every((o) => o.dy == 0), isTrue);
+    await shot('debt_confirm_mid');
+    await tester.pumpAndSettle();
+    await shot('debt_confirm');
+    await tester.tap(find.byType(AppBackButton).hitTestable().first);
+    await tester.pumpAndSettle();
+    expect(find.byType(NumberKeypad), findsOneWidget);
+    await tester.tap(find.text('Cancel').hitTestable());
+    await tester.pumpAndSettle();
+    expect(find.byType(DebtSheet), findsNothing);
     expect(frames, isNotEmpty);
     expect(tester.takeException(), isNull);
     binding.reportData = report;
     await tester.pumpWidget(const SizedBox.shrink());
+    debts.dispose();
     accounts.dispose();
     categories.dispose();
     transactions.dispose();

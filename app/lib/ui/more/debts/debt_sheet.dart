@@ -525,7 +525,6 @@ class _DebtSheetState extends State<DebtSheet> {
     child: StepSlider(
       stepKey: _step,
       forward: _forward,
-      modal: _reviewing,
       child: switch (_step) {
         _Step.type => _typePage(),
         _Step.person => _personPage(),
