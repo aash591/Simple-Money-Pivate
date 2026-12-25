@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
@@ -17,6 +18,7 @@ import '../../../state/pro_controller.dart';
 import '../../../state/recurring_payment_store.dart';
 import '../../../state/transaction_store.dart';
 import '../../components/choice_list_sheet.dart';
+import '../../components/app_icon.dart';
 import '../../components/common.dart';
 import '../../components/currency_notice.dart';
 import '../../components/feature_page.dart';
@@ -66,6 +68,7 @@ class _SpendingInsightsScreenState extends State<SpendingInsightsScreen> {
   Future<SpendingInsights>? _data;
   Timer? _refreshTimer;
   String? _scopeRevision;
+  bool _showAllBills = false, _explain = false;
 
   List<SingleCurrency> get _singles => [
     ...widget.accountStore.allAccounts
@@ -213,23 +216,35 @@ class _SpendingInsightsScreenState extends State<SpendingInsightsScreen> {
                     if (snapshot.connectionState == ConnectionState.waiting)
                       const LinearProgressIndicator(),
                     _overview(context, data),
-                    const SizedBox(height: 12),
-                    CurrencyNotice(
-                      scope: scope,
-                      missing: {...data.missing, ...data.recurringMissing},
-                    ),
-                    _trends(context, data),
-                    const SizedBox(height: 12),
-                    _repeat(context, data),
-                    const SizedBox(height: 12),
-                    _budget(context, data),
-                    const SizedBox(height: 12),
-                    _recurring(context, data),
-                    const SizedBox(height: 12),
-                    Text(
-                      'Based on recorded gross expenses, including historical spending in archived accounts. Transfers, debt movements and balance adjustments are excluded. Refunds recorded as income are separate; no unrecorded or unlinked refunds are guessed. Loan-only entries have no spending to include.',
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
+                    if (data.trends.length > 1) ...[
+                      const SizedBox(height: 10),
+                      _otherChanges(context, data),
+                    ],
+                    if (data.repeats.isNotEmpty) ...[
+                      const SizedBox(height: 10),
+                      _repeat(context, data),
+                    ],
+                    if (data.budgets.isNotEmpty) ...[
+                      const SizedBox(height: 10),
+                      _budget(context, data),
+                    ],
+                    if (data.recurring.isNotEmpty ||
+                        data.recurringMissing.isNotEmpty) ...[
+                      const SizedBox(height: 10),
+                      _recurring(context, data),
+                    ],
+                    if (scope case CombinedCurrency combined)
+                      if (combined.rateDate == null ||
+                          CurrencyNotice.isStale(combined.rateDate)) ...[
+                        const SizedBox(height: 8),
+                        Text(
+                          combined.rateDate == null
+                              ? 'Exchange rates are not downloaded yet.'
+                              : 'Currency estimates use rates from ${DateFormat.yMMMd().format(combined.rateDate!)}.',
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      ],
+                    _calculationInfo(context),
                   ],
                 ],
               );
@@ -257,7 +272,7 @@ class _SpendingInsightsScreenState extends State<SpendingInsightsScreen> {
             ),
             const SizedBox(height: 8),
             const Text(
-              'Compare like-for-like periods, find repeat expenses, check budget pace and understand configured recurring costs. Calculated locally on your device.',
+              'See what you spend more or less on, where small payments add up, and how much is left in your budgets. Everything is calculated on your device.',
             ),
             const SizedBox(height: 16),
             FilledButton(
@@ -276,219 +291,429 @@ class _SpendingInsightsScreenState extends State<SpendingInsightsScreen> {
     ],
   );
 
-  Widget _section(
-    BuildContext context,
-    String title,
-    String caption,
-    List<Widget> rows,
-  ) => MoneyCard(
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text(title, style: Theme.of(context).textTheme.titleLarge),
-        const SizedBox(height: 5),
-        Text(caption, style: Theme.of(context).textTheme.bodySmall),
-        const SizedBox(height: 10),
-        ...rows,
-      ],
-    ),
-  );
+  // Compact, factual month labels; include the year when crossing years.
+  String _period(InsightWindow window, {bool year = false}) {
+    final end = DateTime(window.end.year, window.end.month, window.end.day - 1);
+    return '${DateFormat.MMMd().format(window.start)}–${end.day}${year ? ', ${end.year}' : ''}';
+  }
+
+  String _signedMoney(int value) {
+    final s = scope;
+    final prefix = s is CombinedCurrency ? '≈ ' : '';
+    return '$prefix${value > 0 ? '+' : ''}${formatAccountMoney(value, currency: s.code, digits: s.digits)}';
+  }
+
+  CategoryTrend? _lead(SpendingInsights data) {
+    if (data.trends.isEmpty) return null;
+    final delta = data.currentTotal - data.previousTotal;
+    return data.trends
+            .where(
+              (t) => delta == 0 || (t.current - t.previous).sign == delta.sign,
+            )
+            .firstOrNull ??
+        data.trends.first;
+  }
 
   Widget _overview(BuildContext context, SpendingInsights data) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     final delta = data.currentTotal - data.previousTotal;
-    return _section(
-      context,
-      'Spending comparison',
-      '${range(data.current)} vs ${range(data.previous)} (equal completed days)',
-      [
-        if (!data.comparable)
-          Text(
-            data.missing.isNotEmpty
-                ? 'Missing exchange rates. Choose one currency for a complete comparison.'
-                : 'Not enough recorded days in both periods for a reliable comparison.',
-          )
-        else ...[
-          MoneyAmountText(
-            money(delta.abs()),
-            style: Theme.of(context).textTheme.headlineMedium,
-          ),
-          Text(
-            delta == 0
-                ? 'Recorded spending is unchanged'
-                : delta > 0
-                ? 'More recorded spending'
-                : 'Less recorded spending',
-          ),
-          const SizedBox(height: 12),
-          _valueRow('Recent period', money(data.currentTotal)),
-          _valueRow('Earlier period', money(data.previousTotal)),
+    final lead = _lead(data);
+    final includeYear =
+        data.current.start.year != data.previous.start.year ||
+        data.current.start.year != _now.year;
+    return MoneyCard(
+      featured: true,
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (!data.comparable) ...[
+            Row(
+              children: [
+                Icon(Icons.insights_rounded, size: 21, color: colors.primary),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    data.missing.isNotEmpty
+                        ? 'Cannot compare these currencies yet'
+                        : 'More history needed',
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              data.missing.isNotEmpty
+                  ? 'Some expenses are missing exchange rates (${data.missing.join(', ')}). Choose one currency to compare the amounts you recorded.'
+                  : 'Record expenses on more days in both months to see what changed.',
+              style: theme.textTheme.bodyMedium,
+            ),
+            if (data.missing.isNotEmpty && _singles.length > 1)
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: TextButton(
+                  onPressed: _pickCurrency,
+                  child: const Text('Choose currency'),
+                ),
+              ),
+          ] else ...[
+            Text(
+              'You spent',
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: colors.onSurfaceVariant,
+              ),
+            ),
+            if (delta == 0)
+              Text(
+                'The same',
+                style: theme.textTheme.headlineSmall?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+              )
+            else
+              Wrap(
+                spacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  MoneyAmountText(
+                    money(delta.abs()),
+                    style: theme.textTheme.headlineMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  Text(
+                    delta > 0 ? 'more' : 'less',
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+            const SizedBox(height: 3),
+            Text(
+              'Compared with recorded expenses for the same days in ${DateFormat.MMM().format(data.previous.start)}.',
+              style: theme.textTheme.bodySmall,
+            ),
+            const SizedBox(height: 14),
+            _periodBar(
+              context,
+              _period(data.current, year: includeYear),
+              data.currentTotal,
+              math.max(data.currentTotal, data.previousTotal),
+              colors.primary,
+              onTap: () => _openEntries('Spending', data.current),
+            ),
+            const SizedBox(height: 7),
+            _periodBar(
+              context,
+              _period(data.previous, year: includeYear),
+              data.previousTotal,
+              math.max(data.currentTotal, data.previousTotal),
+              colors.onSurfaceVariant.withValues(alpha: .6),
+              onTap: () => _openEntries('Spending', data.previous),
+            ),
+            if (lead != null) ...[
+              const SizedBox(height: 12),
+              Divider(
+                height: 1,
+                color: colors.outlineVariant.withValues(alpha: .38),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                delta > 0 && lead.current > lead.previous
+                    ? 'Biggest increase'
+                    : delta < 0 && lead.current < lead.previous
+                    ? 'Biggest decrease'
+                    : 'Biggest change',
+                style: theme.textTheme.bodySmall,
+              ),
+              _trendRow(context, data, lead),
+            ],
+          ],
         ],
-      ],
+      ),
     );
   }
 
-  Widget _valueRow(String label, String value) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 5),
-    child: Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Expanded(child: Text(label)),
-        const SizedBox(width: 12),
-        Expanded(
-          child: MoneyAmountText(
-            value,
-            textAlign: TextAlign.end,
-            style: const TextStyle(fontWeight: FontWeight.w700),
-          ),
+  Widget _periodBar(
+    BuildContext context,
+    String period,
+    int value,
+    int maximum,
+    Color tint, {
+    required VoidCallback onTap,
+  }) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(8),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 2),
+        child: Column(
+          children: [
+            Row(
+              children: [
+                Expanded(child: Text(period, style: theme.textTheme.bodySmall)),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Align(
+                    alignment: AlignmentDirectional.centerEnd,
+                    child: MoneyAmountText(
+                      money(value),
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                      textAlign: TextAlign.end,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 4),
+                Icon(
+                  Icons.chevron_right_rounded,
+                  size: 16,
+                  color: colors.onSurfaceVariant,
+                ),
+              ],
+            ),
+            const SizedBox(height: 5),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(5),
+              child: LinearProgressIndicator(
+                value: maximum <= 0 ? 0 : (value / maximum).clamp(0.0, 1.0),
+                minHeight: 5,
+                backgroundColor: colors.onSurface.withValues(alpha: .07),
+                valueColor: AlwaysStoppedAnimation(tint),
+              ),
+            ),
+          ],
         ),
-      ],
-    ),
-  );
+      ),
+    );
+  }
+
+  Widget _section(
+    BuildContext context,
+    String title,
+    List<Widget> rows, {
+    String? subtitle,
+    String? total,
+  }) {
+    final theme = Theme.of(context);
+    return MoneyCard(
+      padding: const EdgeInsets.fromLTRB(16, 13, 16, 9),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Text(
+                  title,
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              if (total != null) ...[
+                const SizedBox(width: 10),
+                Flexible(
+                  child: Align(
+                    alignment: AlignmentDirectional.centerEnd,
+                    child: MoneyAmountText(
+                      total,
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                      textAlign: TextAlign.end,
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          if (subtitle != null) ...[
+            const SizedBox(height: 3),
+            Text(subtitle, style: theme.textTheme.bodySmall),
+          ],
+          const SizedBox(height: 6),
+          ...rows,
+        ],
+      ),
+    );
+  }
+
+  Widget _iconFor(int id, IconData fallback) {
+    final category = widget.categoryStore.categories
+        .where((c) => c.id == id)
+        .firstOrNull;
+    return category?.icon != null
+        ? AppIcon(category!.icon, size: 30)
+        : Icon(fallback, size: 24);
+  }
 
   Widget _insightRow(
+    BuildContext context,
     String title,
     String subtitle,
     String amount, {
+    required Widget icon,
     VoidCallback? onTap,
-  }) => Builder(
-    builder: (context) {
-      final text = Theme.of(context).textTheme;
-      final colors = Theme.of(context).colorScheme;
-      final value = MoneyAmountText(
-        amount,
-        style: text.titleMedium?.copyWith(fontWeight: FontWeight.w700),
-      );
-      final name = Text(
-        title,
-        style: text.titleSmall?.copyWith(fontWeight: FontWeight.w700),
-      );
-      final detail = Text(
-        subtitle,
-        style: text.bodySmall?.copyWith(color: colors.onSurfaceVariant),
-      );
-      return InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(12),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 10),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              LayoutBuilder(
-                builder: (context, box) {
-                  final compact =
-                      box.maxWidth < 250 ||
-                      MediaQuery.textScalerOf(context).scale(16) > 21;
-                  if (compact)
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Expanded(child: name),
-                            if (onTap != null)
-                              const Icon(Icons.chevron_right_rounded, size: 20),
-                          ],
-                        ),
-                        const SizedBox(height: 4),
-                        value,
-                      ],
-                    );
-                  return Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(child: name),
-                      const SizedBox(width: 12),
-                      Flexible(
-                        child: Align(
-                          alignment: AlignmentDirectional.centerEnd,
-                          child: value,
+    String? valueCaption,
+    Color? amountColor,
+  }) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    // Keep amounts aligned to the right, with a separate muted secondary line.
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(10),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            SizedBox(width: 30, height: 30, child: Center(child: icon)),
+            const SizedBox(width: 9),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(subtitle, style: theme.textTheme.bodySmall),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            Flexible(
+              flex: 0,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: MediaQuery.sizeOf(context).width < 400 ? 88 : 150,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerRight,
+                      child: MoneyAmountText(
+                        amount,
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w700,
+                          color: amountColor,
                         ),
                       ),
-                      if (onTap != null) ...[
-                        const SizedBox(width: 4),
-                        const Icon(Icons.chevron_right_rounded, size: 20),
-                      ],
-                    ],
-                  );
-                },
+                    ),
+                    if (valueCaption != null)
+                      Text(
+                        valueCaption,
+                        textAlign: TextAlign.end,
+                        style: theme.textTheme.bodySmall,
+                      ),
+                  ],
+                ),
               ),
-              const SizedBox(height: 4),
-              detail,
-            ],
-          ),
-        ),
-      );
-    },
-  );
-
-  Widget _trends(BuildContext context, SpendingInsights data) => _section(
-    context,
-    'Category changes',
-    'Largest changes in recorded spending.',
-    [
-      if (data.trends.isEmpty)
-        Text(
-          data.comparable
-              ? 'No substantial category changes in the recorded periods.'
-              : 'More complete records are needed to compare categories.',
-        )
-      else
-        for (final trend in data.trends)
-          _insightRow(
-            trend.name,
-            '${money(trend.current)} vs ${money(trend.previous)}'
-                '${trend.previous > 0 && trend.current > 0 ? ' recorded' : ''}',
-            '${trend.current >= trend.previous ? '+' : '-'}${money((trend.current - trend.previous).abs())}',
-            onTap: () => _openEntries(
-              trend.name,
-              trend.count > 0 ? data.current : data.previous,
-              parentId: trend.id,
             ),
-          ),
-    ],
-  );
+            if (onTap != null) ...[
+              const SizedBox(width: 3),
+              Icon(
+                Icons.chevron_right_rounded,
+                size: 17,
+                color: colors.onSurfaceVariant,
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _trendRow(
+    BuildContext context,
+    SpendingInsights data,
+    CategoryTrend trend,
+  ) {
+    final delta = trend.current - trend.previous;
+    return _insightRow(
+      context,
+      trend.name,
+      '${money(trend.previous)} → ${money(trend.current)}',
+      _signedMoney(delta),
+      icon: _iconFor(trend.id, Icons.category_outlined),
+      onTap: () => _openEntries(
+        trend.name,
+        trend.count > 0 ? data.current : data.previous,
+        parentId: trend.id,
+      ),
+    );
+  }
+
+  Widget _otherChanges(BuildContext context, SpendingInsights data) =>
+      _section(context, 'Other changes', [
+        for (final trend in data.trends)
+          if (trend.id != _lead(data)?.id) _trendRow(context, data, trend),
+      ]);
 
   Widget _repeat(BuildContext context, SpendingInsights data) => _section(
     context,
-    'Repeat expenses',
-    'Same name and category on 3 or more distinct days; not assumed to be subscriptions.',
+    'Frequent spends',
     [
-      if (data.repeats.isEmpty)
-        const Text(
-          'No repeated named expenses found in the recent comparison window.',
-        )
-      else
-        for (final repeat in data.repeats)
-          _insightRow(
+      for (final repeat in data.repeats)
+        _insightRow(
+          context,
+          repeat.title,
+          '${repeat.count} payments · ${repeat.days} days',
+          money(repeat.amount),
+          icon: _iconFor(repeat.categoryId, Icons.receipt_long_outlined),
+          onTap: () => _openEntries(
             repeat.title,
-            '${repeat.count} payments on ${repeat.days} days',
-            money(repeat.amount),
-            onTap: () => _openEntries(
-              repeat.title,
-              data.current,
-              categoryId: repeat.categoryId,
-              label: repeat.label,
-            ),
+            data.current,
+            categoryId: repeat.categoryId,
+            label: repeat.label,
           ),
+        ),
     ],
+    subtitle:
+        '${_period(data.current)} · ${data.repeats.length > 1 ? 'total of shown payments' : 'repeat payments'}',
+    total: data.repeats.length > 1
+        ? money(data.repeats.fold(0, (sum, row) => sum + row.amount))
+        : null,
   );
 
-  Widget _budget(BuildContext context, SpendingInsights data) => _section(
-    context,
-    'Budget pace',
-    'Current month through now - ${scope.code} budgets.',
-    [
-      if (data.budgets.isEmpty)
-        const Text('No spending against a configured budget yet.')
-      else
-        for (final b in data.budgets)
+  Widget _budget(BuildContext context, SpendingInsights data) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    String local(int value) =>
+        money(value, inScope: SingleCurrency(scope.code, scope.digits));
+    return _section(
+      context,
+      'Budgets',
+      [
+        for (final b in data.budgets) ...[
           _insightRow(
+            context,
             b.name,
             b.line.isOver
-                ? 'Limit reached; review upcoming costs.'
-                : '${money(b.line.left ~/ b.daysRemaining, inScope: SingleCurrency(scope.code, scope.digits))}/day for ${b.daysRemaining} days, including today${b.ahead ? ' - ahead of even pace' : ''}',
-            '${money(b.line.left.abs(), inScope: SingleCurrency(scope.code, scope.digits))} ${b.line.isOver ? 'over' : 'left'}',
+                ? 'Over the budget'
+                : b.line.left == 0
+                ? 'Limit reached'
+                : '${local(b.line.left ~/ b.daysRemaining)}/day left',
+            local(b.line.left.abs()),
+            icon: const Icon(Icons.pie_chart_outline_rounded, size: 24),
+            valueCaption: b.line.isOver ? 'over' : 'left',
+            amountColor: b.line.isOver ? colors.error : null,
             onTap: widget.budgetStore == null
                 ? null
                 : () => Navigator.of(context).push(
@@ -506,33 +731,61 @@ class _SpendingInsightsScreenState extends State<SpendingInsightsScreen> {
                     ),
                   ),
           ),
-    ],
-  );
+          ClipRRect(
+            borderRadius: BorderRadius.circular(6),
+            child: LinearProgressIndicator(
+              value: b.line.fraction.clamp(0.0, 1.0),
+              minHeight: 5,
+              backgroundColor: colors.onSurface.withValues(alpha: .07),
+              valueColor: AlwaysStoppedAnimation(
+                b.line.isOver ? colors.error : colors.primary,
+              ),
+            ),
+          ),
+          if (b.ahead && !b.line.isOver && b.line.left > 0)
+            Padding(
+              padding: const EdgeInsets.only(top: 4, bottom: 3),
+              child: Text(
+                'Spending faster than an even monthly pace.',
+                style: theme.textTheme.bodySmall,
+              ),
+            ),
+          const SizedBox(height: 4),
+        ],
+      ],
+      subtitle:
+          '${DateFormat.MMMM().format(_now)} · ${data.budgets.first.daysRemaining} days left including today${scope is CombinedCurrency ? ' · ${scope.code}' : ''}',
+    );
+  }
 
-  Widget _recurring(BuildContext context, SpendingInsights data) => _section(
-    context,
-    'Confirmed recurring costs',
-    'Configured outgoing bills linked to active accounts, averaged per month.',
-    [
-      if (data.recurringMissing.isNotEmpty)
-        const Text(
-          'Some bills have unavailable currency rates; the total is incomplete.',
-        )
-      else if (data.recurring.isNotEmpty)
-        MoneyAmountText(
-          money(data.recurringMonthly),
-          style: Theme.of(context).textTheme.headlineSmall,
-        ),
-      if (data.recurring.isEmpty)
-        const Text(
-          'No confirmed active outgoing recurring bills in this currency.',
-        )
-      else
-        for (final cost in data.recurring)
+  Widget _recurring(BuildContext context, SpendingInsights data) {
+    final theme = Theme.of(context);
+    return _section(
+      context,
+      'Regular bills',
+      [
+        if (data.recurringMissing.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 4, bottom: 6),
+            child: Text(
+              'Some bills could not be converted, so a total is unavailable.',
+              style: theme.textTheme.bodySmall,
+            ),
+          ),
+        for (final cost in data.recurring.take(
+          _showAllBills ? data.recurring.length : 3,
+        ))
           _insightRow(
+            context,
             cost.payment.name,
-            '${formatAccountMoney(cost.payment.amountMinor, currency: cost.payment.currency, digits: cost.payment.digits)}/${cost.payment.cycle.per}',
-            '${money(cost.monthly)}/month avg.',
+            cost.payment.cycle == BillingCycle.monthly &&
+                    cost.payment.currency == scope.code
+                ? 'Monthly'
+                : '${formatAccountMoney(cost.payment.amountMinor, currency: cost.payment.currency, digits: cost.payment.digits)} per ${cost.payment.cycle.per}',
+            money(cost.monthly),
+            icon: cost.payment.icon == null
+                ? const Icon(Icons.event_repeat_rounded, size: 23)
+                : AppIcon(cost.payment.icon, size: 30),
             onTap: widget.recurringStore == null
                 ? null
                 : () => Navigator.of(context).push(
@@ -544,6 +797,42 @@ class _SpendingInsightsScreenState extends State<SpendingInsightsScreen> {
                     ),
                   ),
           ),
+        if (data.recurring.length > 3)
+          TextButton(
+            onPressed: () => setState(() => _showAllBills = !_showAllBills),
+            child: Text(
+              _showAllBills
+                  ? 'Show less'
+                  : 'Show all ${data.recurring.length} bills',
+            ),
+          ),
+      ],
+      subtitle: 'Monthly average · active bills',
+      total: data.recurringMissing.isEmpty && data.recurring.isNotEmpty
+          ? money(data.recurringMonthly)
+          : null,
+    );
+  }
+
+  Widget _calculationInfo(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Align(
+        alignment: AlignmentDirectional.center,
+        child: TextButton.icon(
+          onPressed: () => setState(() => _explain = !_explain),
+          icon: const Icon(Icons.info_outline_rounded, size: 16),
+          label: Text(_explain ? 'Hide details' : 'About these numbers'),
+        ),
+      ),
+      if (_explain)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 12, left: 6, right: 6),
+          child: Text(
+            'Only expenses you recorded are compared, over equal completed days. Today is excluded from the comparison. Transfers, debt movements and balance adjustments are not spending. Refunds recorded as income are separate. Loan entries that do not count as spending are excluded. Frequent spends include named expenses recorded on at least three different days; up to four groups are shown.',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        ),
     ],
   );
 

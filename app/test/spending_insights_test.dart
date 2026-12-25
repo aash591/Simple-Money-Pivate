@@ -296,15 +296,40 @@ void main() {
   testWidgets('actual insights narrow and wide, matching entries open', (
     tester,
   ) async {
-    await tester.runAsync(data);
+    await tester.runAsync(() async {
+      await data();
+      // Synthetic active bills for preview; no live user records.
+      for (final bill in [
+        (901, 'Internet', 49900, 'monthly'),
+        (902, 'Insurance', 600000, 'yearly'),
+      ]) {
+        await db.customInsert(
+          "INSERT INTO recurring_payments(id,name,amount_minor,currency,digits,cycle,next_due,day,account_id,category_id,remind,paused,incoming) VALUES(?,?,?,'INR',2,?,'2027-01-02',2,?,?,0,0,0)",
+          variables: [
+            Variable(bill.$1),
+            Variable(bill.$2),
+            Variable(bill.$3),
+            Variable(bill.$4),
+            Variable(account),
+            Variable(cafe),
+          ],
+        );
+      }
+    });
     ProController.instance.subscribed = true;
-    tester.view.physicalSize = const Size(320, 680);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final key = GlobalKey();
-    if (const bool.fromEnvironment('INSIGHT_PREVIEW'))
-      await tester.runAsync(loadPreviewFonts);
-    Future<void> open(Size size, Brightness brightness) async {
+    final preview = const bool.fromEnvironment('INSIGHT_PREVIEW');
+    if (preview) await tester.runAsync(loadPreviewFonts);
+
+    Future<void> open(
+      Size size,
+      Brightness brightness, {
+      double scale = 1,
+    }) async {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
       tester.view.physicalSize = size;
       await tester.pumpWidget(
         RepaintBoundary(
@@ -312,6 +337,11 @@ void main() {
           child: MaterialApp(
             debugShowCheckedModeBanner: false,
             theme: appTheme(brightness),
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context)
+                  .copyWith(textScaler: TextScaler.linear(scale)),
+              child: child!,
+            ),
             home: SpendingInsightsScreen(
               accountStore: accounts,
               categoryStore: categories,
@@ -324,7 +354,7 @@ void main() {
       );
       for (
         var i = 0;
-        i < 20 && find.text('Spending comparison').evaluate().isEmpty;
+        i < 20 && find.text('You spent').evaluate().isEmpty;
         i++
       ) {
         await tester.runAsync(
@@ -332,28 +362,47 @@ void main() {
         );
         await tester.pump(const Duration(milliseconds: 60));
       }
-      expect(find.text('Spending comparison'), findsOneWidget);
+      expect(find.text('You spent'), findsOneWidget);
     }
 
-    await open(const Size(320, 680), Brightness.dark);
-    if (const bool.fromEnvironment('INSIGHT_PREVIEW')) {
+    Future<void> capture(String filename, {double ratio = 1.5}) async {
+      if (!preview) return;
+      // Allow the bundled category artwork to decode before taking screenshots.
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 150)),
+      );
+      await tester.pump();
       final boundary =
           key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
       await tester.runAsync(() async {
-        final img = await boundary.toImage(pixelRatio: 1.5);
+        final img = await boundary.toImage(pixelRatio: ratio);
         final bytes = (await img.toByteData(format: ui.ImageByteFormat.png))!
             .buffer
             .asUint8List();
         await Directory('build/insight_preview').create(recursive: true);
-        await File('build/insight_preview/phone-dark.png').writeAsBytes(bytes);
+        await File('build/insight_preview/$filename.png').writeAsBytes(bytes);
         img.dispose();
       });
     }
 
-    expect(find.textContaining('More recorded spending'), findsOneWidget);
-    await tester.scrollUntilVisible(find.text('Category changes'), 150);
-    await tester.ensureVisible(
+    await open(const Size(390, 844), Brightness.dark);
+    expect(find.text('more'), findsOneWidget);
+    expect(find.text('₹800'), findsOneWidget);
+    expect(find.text('Dec 1–24'), findsOneWidget);
+    expect(find.text('Nov 1–24'), findsOneWidget);
+    expect(find.text('Biggest increase'), findsOneWidget);
+    await capture('phone-dark');
+    await tester.scrollUntilVisible(find.text('Regular bills'), 140);
+    await tester.pumpAndSettle();
+    expect(find.text('Regular bills'), findsOneWidget);
+    await capture('phone-dark-bills');
+
+    await open(const Size(320, 568), Brightness.dark, scale: 1.3);
+    await capture('small-dark-130');
+    expect(tester.takeException(), isNull);
+    await tester.scrollUntilVisible(
       find.text(categories.categories.firstWhere((c) => c.id == food).name),
+      130,
     );
     await tester.tap(
       find.text(categories.categories.firstWhere((c) => c.id == food).name),
@@ -367,22 +416,51 @@ void main() {
     }
     expect(find.textContaining('4 entries'), findsOneWidget);
     expect(tester.takeException(), isNull);
-    await tester.pumpWidget(const SizedBox.shrink());
-    await tester.pump();
+
     await open(const Size(1440, 900), Brightness.light);
     expect(tester.takeException(), isNull);
-    if (const bool.fromEnvironment('INSIGHT_PREVIEW')) {
-      final boundary =
-          key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
-      await tester.runAsync(() async {
-        final img = await boundary.toImage(pixelRatio: 1);
-        final bytes = (await img.toByteData(format: ui.ImageByteFormat.png))!
-            .buffer
-            .asUint8List();
-        await Directory('build/insight_preview').create(recursive: true);
-        await File('build/insight_preview/wide-light.png').writeAsBytes(bytes);
-        img.dispose();
-      });
+    await capture('wide-light', ratio: 1);
+    if (preview) {
+      await open(const Size(1440, 900), Brightness.dark);
+      expect(tester.takeException(), isNull);
+      await capture('wide-dark', ratio: 1);
     }
   });
+
+  testWidgets(
+    'insufficient history explains why, without making spending claims',
+    (tester) async {
+      ProController.instance.subscribed = true;
+      tester.view.physicalSize = const Size(320, 568);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: appTheme(Brightness.dark),
+          home: SpendingInsightsScreen(
+            accountStore: accounts,
+            categoryStore: categories,
+            transactionStore: transactions,
+            initialScope: scope,
+            now: today,
+          ),
+        ),
+      );
+      for (
+        var i = 0;
+        i < 20 && find.text('More history needed').evaluate().isEmpty;
+        i++
+      ) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 30)),
+        );
+        await tester.pump(const Duration(milliseconds: 60));
+      }
+      expect(find.text('More history needed'), findsOneWidget);
+      expect(find.text('You spent'), findsNothing);
+      expect(find.text('Frequent spends'), findsNothing);
+      expect(find.text('Regular bills'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }
