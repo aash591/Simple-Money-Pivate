@@ -180,7 +180,7 @@ class _OnboardingAppearanceState extends State<OnboardingAppearance> {
                 pro.isPro
                     ? 'Already included with your Pro plan.'
                     : pro.previewActive
-                    ? 'All Pro features are included in your preview. No subscription starts here.'
+                    ? 'Premium tools on this device are included in your preview. Sync preview is separate. No subscription starts here.'
                     : pro.previewExpired
                     ? 'Your Pro preview has ended. See available Pro plans anytime.'
                     : 'Explore Pro anytime. No subscription starts here.',
