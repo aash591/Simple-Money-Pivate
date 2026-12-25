@@ -39,7 +39,7 @@ class AppDatabase extends GeneratedDatabase {
   /// solely so the profile-seed behavior can be verified in tests.
   final bool _seedProfileData;
   @override
-  int get schemaVersion => 59;
+  int get schemaVersion => 60;
   @override
   Iterable<TableInfo<Table, Object?>> get allTables => const [];
   @override
@@ -70,6 +70,7 @@ class AppDatabase extends GeneratedDatabase {
           await createSyncTriggers(this, 'savings_goals');
           await _createSavingsGoalGuards();
         }
+        await createScopedSyncState(this);
         return;
       }
       await customStatement('''
@@ -451,9 +452,11 @@ class AppDatabase extends GeneratedDatabase {
         await createSyncTriggers(this, 'savings_goals');
         await _createSavingsGoalGuards();
       }
+      if (from < 60) await createScopedSyncState(this);
     },
     beforeOpen: (_) async {
       await customStatement('PRAGMA busy_timeout = 5000');
+      await createScopedSyncState(this);
     },
   );
 

@@ -5,6 +5,12 @@ import 'package:intl/intl.dart';
 
 import '../../../../data/backup/sync_repository.dart';
 import '../../../../state/sync_controller.dart';
+import '../../../../state/pro_controller.dart';
+import '../../../../data/backup/sync_restore.dart';
+import '../../../components/confirmation_alert.dart';
+import '../../../components/app_toast.dart';
+import '../../pro/pro_screen.dart';
+import 'backup_pin_screen.dart';
 import '../../../components/common.dart';
 import '../../../components/feature_page.dart';
 import '../../../components/glass_button.dart';
@@ -59,24 +65,97 @@ class SyncScreen extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(18, 8, 18, 32),
             children: [
               MoneyCard(
-                padding: const EdgeInsets.all(22),
+                padding: const EdgeInsets.all(16),
                 child: status.enabled
                     ? _Connected(sync: sync, status: status)
                     : _Off(sync: sync, status: status),
               ),
+              if (status.enabled) ...[
+                const SizedBox(height: 16),
+                _ScopeCard(sync: sync, status: status),
+              ],
+              const SizedBox(height: 16),
+              MoneyCard(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 8,
+                ),
+                child: ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(
+                    Icons.cloud_download_outlined,
+                    color: Theme.of(context).colorScheme.primary,
+                  ),
+                  title: const Text('Device backups'),
+                  subtitle: const Text(
+                    'Choose a saved device or local recovery',
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap:
+                      sync.connecting ||
+                          sync.restoring ||
+                          sync.changingScope ||
+                          (sync.uploadsHeld && status.enabled)
+                      ? null
+                      : () => Navigator.push(
+                          context,
+                          FeatureRoute<void>(_BackupList(sync: sync)),
+                        ),
+                ),
+              ),
+
               if (status.email != null) ...[
                 const SizedBox(height: 16),
+                Text(
+                  'Backup settings',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                const SizedBox(height: 8),
                 BackupEncryptionCard(sync: sync),
+                if (status.enabled) ...[
+                  const SizedBox(height: 16),
+                  MoneyCard(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 6,
+                    ),
+                    child: Column(
+                      children: [
+                        ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          leading: const Icon(Icons.sync_disabled_rounded),
+                          title: const Text('Turn off sync'),
+                          onTap:
+                              sync.connecting ||
+                                  sync.restoring ||
+                                  sync.changingScope
+                              ? null
+                              : sync.disconnect,
+                        ),
+                        const Divider(height: 1),
+                        ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          leading: const Icon(Icons.logout_rounded),
+                          title: const Text('Sign out'),
+                          onTap:
+                              sync.connecting ||
+                                  sync.restoring ||
+                                  sync.changingScope
+                              ? null
+                              : () => signOutOfDrive(context, sync),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ],
               const SizedBox(height: 16),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 12),
                 child: Text(
                   kIsWeb
-                      ? 'Sync runs while this tab is open. Your valid Google session is reused. Reconnect only when Google needs renewed access; unsynced changes stay on this device.'
-                      : status.encryption != null
-                      ? 'Syncs by itself. On a new phone, sign in with the same Google account and enter your backup PIN to restore.'
-                      : 'Syncs by itself. On a new phone, sign in with the same Google account to get it all back.',
+                      ? 'Sync runs while this tab is open. Changes stay here when offline.'
+                      : 'Your data is backed up automatically when connected. Restore a device backup if needed.',
                   textAlign: TextAlign.center,
                   style: Theme.of(context).textTheme.bodySmall
                       ?.copyWith(height: 1.5),
@@ -229,7 +308,7 @@ class _Connected extends StatelessWidget {
       _Health.error => ('Can’t sync right now', error!),
       _Health.pending => (
         '$pending change${pending == 1 ? '' : 's'} waiting',
-        'They sync when you’re back online',
+        'Your changes are saved and ready to sync.',
       ),
       _Health.pin => (
         'PIN needed',
@@ -241,6 +320,8 @@ class _Connected extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        _AccountChip(status: status),
+        const SizedBox(height: 16),
         Row(
           children: [
             _HealthBadge(health),
@@ -267,8 +348,12 @@ class _Connected extends StatelessWidget {
             ),
           ],
         ),
-        const SizedBox(height: 20),
-        _AccountChip(status: status),
+        if (lastSynced != null &&
+            health != _Health.synced &&
+            health != _Health.syncing) ...[
+          const SizedBox(height: 8),
+          Text(lastSynced, style: text.bodySmall),
+        ],
         const SizedBox(height: 18),
         _PrimaryButton(
           label: sync.offline
@@ -281,7 +366,10 @@ class _Connected extends StatelessWidget {
           busyLabel: sync.restoring ? 'Restoring…' : 'Syncing…',
           icon: Icons.sync_rounded,
           busy:
-              (!reconnect && working) || sync.connecting || sync.manualSyncing,
+              (!reconnect && working) ||
+              sync.connecting ||
+              sync.manualSyncing ||
+              sync.changingScope,
           disabled: sync.offline,
           onPressed: reconnect
               ? () => connectDrive(context, sync)
@@ -289,20 +377,296 @@ class _Connected extends StatelessWidget {
               ? () => resumeDriveRestore(context, sync)
               : sync.syncNow,
         ),
-        const SizedBox(height: 10),
-        _DangerButton(
-          onPressed: sync.connecting || sync.restoring ? null : sync.disconnect,
-          label: 'Turn off sync',
-        ),
-        const SizedBox(height: 10),
-        _DangerButton(
-          onPressed: sync.connecting || sync.restoring
-              ? null
-              : () => signOutOfDrive(context, sync),
-          label: 'Sign out',
-        ),
       ],
     );
+  }
+}
+
+class _ScopeCard extends StatelessWidget {
+  const _ScopeCard({required this.sync, required this.status});
+  final SyncController sync;
+  final SyncStatus status;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final web = status.scopeWeb || kIsWeb;
+    final label = status.combined
+        ? 'All devices'
+        : web
+        ? 'Web browsers'
+        : 'This device';
+    final blocked =
+        sync.changingScope ||
+        sync.connecting ||
+        sync.restoring ||
+        sync.managingData ||
+        sync.uploadsHeld;
+    return MoneyCard(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text('Sync scope', style: theme.textTheme.bodySmall),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              Icon(
+                status.combined
+                    ? Icons.devices_rounded
+                    : web
+                    ? Icons.language_rounded
+                    : Icons.phone_android_rounded,
+                color: theme.colorScheme.primary,
+                size: 24,
+              ),
+              const SizedBox(width: 10),
+              Expanded(child: Text(label, style: theme.textTheme.titleLarge)),
+              if (status.combined)
+                const Icon(Icons.verified_rounded, color: green, size: 21),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            status.combined
+                ? 'Your Android devices and web browsers share one ledger through this Google account.'
+                : web
+                ? 'Your web browsers share data with each other. Android backups stay separate.'
+                : 'This phone backs up to Google Drive. Other devices keep separate data.',
+            style: theme.textTheme.bodyMedium,
+          ),
+          if (status.combinedConsent && !status.combined) ...[
+            const SizedBox(height: 8),
+            Text(
+              'All-device sync is paused until Pro is verified again. Your own backup and data are safe.',
+              style: theme.textTheme.bodySmall,
+            ),
+          ],
+          if (status.combined && status.proofExpires > 0) ...[
+            const SizedBox(height: 6),
+            Text(
+              'Pro sync verified through ${DateFormat.yMMMd().format(DateTime.fromMillisecondsSinceEpoch(status.proofExpires))}.',
+              style: theme.textTheme.bodySmall,
+            ),
+          ],
+          if (sync.scopeError != null) ...[
+            const SizedBox(height: 6),
+            Text(
+              sync.scopeError!,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.error,
+              ),
+            ),
+          ],
+          const SizedBox(height: 12),
+          if (status.combined)
+            OutlinedButton(
+              onPressed: blocked
+                  ? null
+                  : () async {
+                      if (await showConfirmationAlert(
+                            context,
+                            title: 'Keep this device separate?',
+                            message: 'New changes from other scopes will stop syncing here. Data already merged stays on this device.',
+                            confirmLabel: 'Keep separate',
+                            destructive: false,
+                          ) &&
+                          context.mounted)
+                        await sync.keepSeparate();
+                    },
+              child: const Text('Keep separate'),
+            )
+          else
+            FilledButton.tonalIcon(
+              onPressed: blocked
+                  ? null
+                  : () async {
+                      final accepted = await showConfirmationAlert(
+                        context,
+                        title: 'Combine data across devices?',
+                        message: 'Saved records from Android and web will combine. Independent accounts may both remain; review them after merging. Data already merged stays if Pro ends. A recent Android Play purchase can be linked to this Google Drive account.',
+                        confirmLabel: 'Enable all devices',
+                        destructive: false,
+                      );
+                      if (!accepted || !context.mounted) return;
+                      final enabled = await sync.enableAllDevices();
+                      if (!context.mounted) return;
+                      showAppToast(
+                        context,
+                        enabled
+                            ? 'All-device sync enabled'
+                            : sync.scopeError ??
+                                  'Pro sync is not verified yet.',
+                      );
+                    },
+              icon: const Icon(Icons.devices_rounded),
+              label: Text(
+                sync.changingScope ? 'Checking Pro...' : 'Enable all devices',
+              ),
+            ),
+          if (!status.combined && !web && !ProController.instance.isPro)
+            TextButton(
+              onPressed: blocked
+                  ? null
+                  : () => Navigator.push(
+                      context,
+                      FeatureRoute<void>(const ProScreen()),
+                    ),
+              child: const Text('Explore Pro'),
+            ),
+          if (!status.combined && web)
+            Text(
+              'Enable Pro sync on the Android device that owns Pro, then use this same Google Drive account here.',
+              style: theme.textTheme.bodySmall,
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _BackupList extends StatefulWidget {
+  const _BackupList({required this.sync});
+  final SyncController sync;
+  @override
+  State<_BackupList> createState() => _BackupListState();
+}
+
+class _BackupListState extends State<_BackupList> {
+  late Future<List<SyncBackupChoice>> _items = widget.sync.deviceBackups();
+  bool _busy = false;
+  @override
+  Widget build(BuildContext context) => FeaturePage(
+    title: 'Device backups',
+    child: FutureBuilder<List<SyncBackupChoice>>(
+      future: _items,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done)
+          return const Center(child: CircularProgressIndicator());
+        if (snapshot.hasError)
+          return Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text('Could not list backups.'),
+                TextButton(
+                  onPressed: () => setState(() {
+                    _items = widget.sync.deviceBackups();
+                  }),
+                  child: const Text('Try again'),
+                ),
+              ],
+            ),
+          );
+        final choices = snapshot.data ?? [];
+        return ListView(
+          padding: const EdgeInsets.fromLTRB(18, 12, 18, 24),
+          children: [
+            Text(
+              'Restore a saved backup or local recovery copy. Unsent data is kept in a private recovery copy before replacement. Connect to list Drive backups.',
+              style: Theme.of(context).textTheme.bodyMedium,
+            ),
+            const SizedBox(height: 12),
+            if (choices.isEmpty)
+              const MoneyCard(child: Text('No device backups found.')),
+            for (final choice in choices) ...[
+              MoneyCard(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 5,
+                ),
+                child: ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.cloud_download_outlined),
+                  title: Text(choice.label),
+                  subtitle: Text(
+                    '${choice.scopeLabel}\n${DateFormat.yMMMd().add_jm().format(choice.updatedAt)}${choice.transactions == null ? '' : ' · ${choice.transactions} entries'}',
+                  ),
+                  trailing: choice.local
+                      ? IconButton(
+                          tooltip: 'Delete local recovery copy',
+                          icon: const Icon(Icons.delete_outline),
+                          onPressed: _busy
+                              ? null
+                              : () async {
+                                  if (await showDeleteConfirmation(
+                                        context,
+                                        title:
+                                            'Delete this local recovery copy?',
+                                        message: 'This only deletes the saved recovery copy, not your current data or Drive backups.',
+                                      ) &&
+                                      mounted) {
+                                    await widget.sync.deleteRecoveryCopy(
+                                      choice.mirrorId,
+                                    );
+                                    if (mounted)
+                                      setState(() {
+                                        _items = widget.sync.deviceBackups();
+                                      });
+                                  }
+                                },
+                        )
+                      : const Icon(Icons.chevron_right_rounded),
+                  onTap: _busy ? null : () => _select(choice),
+                ),
+              ),
+              const SizedBox(height: 8),
+            ],
+          ],
+        );
+      },
+    ),
+  );
+  Future<void> _select(SyncBackupChoice choice) async {
+    setState(() => _busy = true);
+    final sync = widget.sync;
+    try {
+      var backup = await sync.findBackup(
+        selectedMirrorId: choice.mirrorId,
+        requirePin: true,
+      );
+      if (!mounted) return;
+      if (sync.pinRequired != null) {
+        final unlocked = await showBackupPinFlow(
+          context,
+          purpose: BackupPinPurpose.unlock,
+          onSubmit: (pin) async {
+            backup = await sync.unlockBackup(pin);
+            if (sync.actionError != null) throw StateError(sync.actionError!);
+          },
+        );
+        if (!unlocked || !mounted) return;
+      }
+      final selected = backup;
+      if (selected == null) {
+        showAppToast(
+          context,
+          sync.actionError ?? 'This backup has no saved data.',
+        );
+        return;
+      }
+      final ok = await showConfirmationAlert(
+        context,
+        title: 'Restore this backup?',
+        message:
+            '${selected.device ?? choice.label} · ${DateFormat.yMMMd().format(selected.updatedAt)}\n${selected.count('transactions')} entries. This replaces this device’s current ledger. Previous Drive backups are kept. Other devices in the sync scope may merge their saved records later.',
+        confirmLabel: 'Restore backup',
+        destructive: true,
+      );
+      if (!ok || !mounted) return;
+      final restored = await sync.restore(selected);
+      if (!mounted) return;
+      showAppToast(
+        context,
+        restored
+            ? 'Your backup is restored'
+            : sync.actionError ?? 'Could not restore the backup.',
+      );
+      if (restored) Navigator.pop(context);
+    } finally {
+      sync.cancelBackupSelection();
+      if (mounted) setState(() => _busy = false);
+    }
   }
 }
 
@@ -403,18 +767,18 @@ class _HealthBadge extends StatelessWidget {
       _Health.synced => (Icons.cloud_done_rounded, green),
     };
     return SizedBox.square(
-      dimension: 60,
+      dimension: 44,
       child: Stack(
         alignment: Alignment.center,
         children: [
           Container(
-            width: 60,
-            height: 60,
+            width: 44,
+            height: 44,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
               color: color.withValues(alpha: .12),
             ),
-            child: Icon(icon, color: color, size: 28),
+            child: Icon(icon, color: color, size: 23),
           ),
         ],
       ),
@@ -469,6 +833,7 @@ class _AccountChip extends StatelessWidget {
               children: [
                 Text(
                   name ?? email,
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.titleMedium?.copyWith(fontSize: 14),
                 ),
@@ -476,6 +841,7 @@ class _AccountChip extends StatelessWidget {
                   const SizedBox(height: 2),
                   Text(
                     email,
+                    maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.bodySmall,
                   ),

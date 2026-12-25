@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 
 import 'sync_repository.dart';
 import 'backup_encryption.dart';
+import 'sync_scope.dart';
 
 class DriveSyncException implements Exception {
   const DriveSyncException(this.message);
@@ -45,8 +46,12 @@ class MirrorFile {
     this.newest,
     this.encryption,
     this.encryptionAt,
+    this.scope,
+    this.owner,
+    this.deviceName,
   });
   final String id, mirrorId;
+  final String? scope, owner, deviceName;
 
   /// Which upload of its phone it holds; it only grows, so a file whose
   /// number is higher than the one last merged has changed.
@@ -107,7 +112,12 @@ abstract interface class ChangeFeed {
 /// create whose response was lost returns 409: the file exists, so its
 /// content is replaced instead. Every upload is checked against Drive's MD5
 /// before it counts.
-class DriveClient implements MirrorTransport, ChangeFeed {
+abstract interface class SyncProofTransport {
+  Future<List<SyncEntitlement>> listSyncProofs();
+  Future<String> publishSyncProof(SyncEntitlement proof, {String? fileId});
+}
+
+class DriveClient implements MirrorTransport, ChangeFeed, SyncProofTransport {
   /// With [refreshToken], a request Drive refuses with 401 (the token
   /// expired while this client was kept for reuse) gets a new token and is
   /// sent once more; a 401 changes nothing on Drive, so that's safe.
@@ -120,6 +130,7 @@ class DriveClient implements MirrorTransport, ChangeFeed {
 
        _client = client ?? http.Client();
   String _token;
+  String? _expectedSubject;
   Future<String>? _renewal;
   String? _lastRejected;
   String? _failedRenewalToken;
@@ -164,7 +175,21 @@ class DriveClient implements MirrorTransport, ChangeFeed {
         const Duration(seconds: 45),
       );
       try {
-        _token = await renewal;
+        final replacement = await renewal;
+        if (_expectedSubject case final expected?) {
+          final checked = await _client
+              .get(
+                Uri.https('www.googleapis.com', '/oauth2/v3/userinfo'),
+                headers: {'Authorization': 'Bearer $replacement'},
+              )
+              .timeout(const Duration(seconds: 30));
+          if (_json(checked)['sub'] != expected) {
+            throw const DriveSyncException(
+              'Reconnect your Google account to resume sync.',
+            );
+          }
+        }
+        _token = replacement;
       } catch (error) {
         _failedRenewalToken = usedToken;
         _renewalError = error;
@@ -189,6 +214,16 @@ class DriveClient implements MirrorTransport, ChangeFeed {
           .timeout(const Duration(seconds: 30)),
     ),
   );
+
+  Future<void> verifySubject(String subject) async {
+    if (_expectedSubject == subject) return;
+    if ((await account())['sub'] != subject) {
+      throw const DriveSyncException(
+        'Reconnect your Google account to resume sync.',
+      );
+    }
+    _expectedSubject = subject;
+  }
 
   /// IDs asked for ahead: each day and month makes a new file, and one
   /// request then covers several of them.
@@ -242,7 +277,14 @@ class DriveClient implements MirrorTransport, ChangeFeed {
     final encrypted = backupBatchEncryption(batch.payload) != null;
     final mime = encrypted ? 'application/octet-stream' : 'application/gzip';
     final properties = {
-      'format': sectionFileFormat,
+      'format': batch.scope == null
+          ? sectionFileFormat
+          : scopedSectionFileFormat,
+      if (batch.scope != null) 'scope': batch.scope,
+      if (batch.owner != null) 'owner': batch.owner,
+      if (batch.deviceName != null &&
+          utf8.encode(batch.deviceName!).length <= 80)
+        'device': batch.deviceName,
       'mirrorId': batch.mirrorId,
       'sequence': '${batch.sequence}',
       'section': batch.section,
@@ -301,9 +343,15 @@ class DriveClient implements MirrorTransport, ChangeFeed {
   Future<List<MirrorFile>> listFiles({DateTime? modifiedAfter}) async {
     final files = <MirrorFile>[];
     String? pageToken;
-    final formats = [sectionFileFormat, deviceFileFormat, legacyBatchFormat]
-        .map((f) => "appProperties has { key='format' and value='$f' }")
-        .join(' or ');
+    final formats =
+        [
+              sectionFileFormat,
+              scopedSectionFileFormat,
+              deviceFileFormat,
+              legacyBatchFormat,
+            ]
+            .map((f) => "appProperties has { key='format' and value='$f' }")
+            .join(' or ');
     final since = modifiedAfter == null
         ? ''
         : " and modifiedTime > '${modifiedAfter.toUtc().toIso8601String()}'";
@@ -340,10 +388,18 @@ class DriveClient implements MirrorTransport, ChangeFeed {
     final properties = file['appProperties'] as Map? ?? const {};
     final format = properties['format'];
     if (format != sectionFileFormat &&
+        format != scopedSectionFileFormat &&
         format != deviceFileFormat &&
         format != legacyBatchFormat) {
       return null;
     }
+    final scoped = format == scopedSectionFileFormat;
+    final scope = properties['scope'], owner = properties['owner'];
+    if (scoped &&
+        (!validSyncScope(scope is String ? scope : null) ||
+            !validSyncOwner(owner is String ? owner : null) ||
+            properties['section'] is! String))
+      return null;
     final mirrorId = properties['mirrorId'];
     final sequence = int.tryParse('${properties['sequence']}');
     final modified = DateTime.tryParse('${file['modifiedTime']}');
@@ -356,14 +412,101 @@ class DriveClient implements MirrorTransport, ChangeFeed {
       sequence: sequence,
       modified: modified,
       isDeviceFile: format == deviceFileFormat,
-      section: format == sectionFileFormat
+      section: format == sectionFileFormat || scoped
           ? properties['section'] as String?
+          : null,
+      scope: scoped ? scope as String : null,
+      owner: scoped ? owner as String : null,
+      deviceName: properties['device'] is String
+          ? properties['device'] as String
           : null,
       rows: int.tryParse('${properties['rows']}'),
       newest: int.tryParse('${properties['newest']}'),
       encryption: properties['enc'] as String?,
       encryptionAt: int.tryParse('${properties['encAt']}'),
     );
+  }
+
+  @override
+  Future<List<SyncEntitlement>> listSyncProofs() async {
+    final proofs = <SyncEntitlement>[];
+    String? token;
+    do {
+      final page = token;
+      final data = _json(
+        await _authorized(
+          () => _client
+              .get(
+                Uri.https('www.googleapis.com', '/drive/v3/files', {
+                  'spaces': 'appDataFolder',
+                  'q':
+                      "appProperties has { key='format' and value='$syncProofFormat' } and trashed = false",
+                  'fields': 'nextPageToken,files(appProperties)',
+                  'pageSize': '1000',
+                  'pageToken': ?page,
+                }),
+                headers: _headers,
+              )
+              .timeout(const Duration(seconds: 30)),
+        ),
+      );
+      for (final file in data['files'] as List? ?? const []) {
+        if (file is Map && file['appProperties'] is Map) {
+          final proof = SyncEntitlement.fromProperties(
+            file['appProperties'] as Map,
+          );
+          if (proof != null) proofs.add(proof);
+        }
+      }
+      token = data['nextPageToken'] as String?;
+    } while (token != null);
+    return proofs;
+  }
+
+  @override
+  Future<String> publishSyncProof(
+    SyncEntitlement proof, {
+    String? fileId,
+  }) async {
+    if (!validSyncOwner(proof.owner) || !validSyncOwner(proof.publisher))
+      throw ArgumentError('Invalid sync proof.');
+    var id = fileId ?? await newFileId();
+    Future<http.Response> send(bool replace) {
+      final uri = Uri.https(
+        'www.googleapis.com',
+        replace ? '/drive/v3/files/$id' : '/drive/v3/files',
+        {'fields': 'id,appProperties'},
+      );
+      final body = jsonEncode({
+        if (!replace) ...{
+          'id': id,
+          'name': 'simple-money-pro-sync',
+          'parents': ['appDataFolder'],
+        },
+        'appProperties': proof.properties,
+      });
+      final headers = {..._headers, 'Content-Type': 'application/json'};
+      return (replace
+              ? _client.patch(uri, headers: headers, body: body)
+              : _client.post(uri, headers: headers, body: body))
+          .timeout(const Duration(seconds: 30));
+    }
+
+    var response = await _authorized(() => send(fileId != null));
+    if (response.statusCode == 404) {
+      id = await newFileId();
+      response = await _authorized(() => send(false));
+    }
+    if (response.statusCode == 409)
+      response = await _authorized(() => send(true));
+    final saved = _json(response);
+    final properties = saved['appProperties'];
+    if (saved['id'] != id ||
+        properties is! Map ||
+        proof.properties.entries.any((e) => properties[e.key] != e.value)) {
+      throw const DriveSyncException('Could not verify the Pro sync record.');
+    }
+    return id;
   }
 
   @override

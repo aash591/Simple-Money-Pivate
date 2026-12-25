@@ -438,8 +438,22 @@ void main() {
         tester.getSize(find.widgetWithText(GlassButton, 'Sync now')).height,
         48,
       );
+      await tester.scrollUntilVisible(
+        find.text('Turn off sync'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.ensureVisible(find.text('Turn off sync'));
+      await tester.pumpAndSettle();
       expect(find.text('Turn off sync'), findsOneWidget);
       expect(find.text('Sign out'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Sync now'),
+        -200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.ensureVisible(find.text('Sync now'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Sync now'));
       await tester.pump();
       expect(controller.manualSyncing, isTrue);

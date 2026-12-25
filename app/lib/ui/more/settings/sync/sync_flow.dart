@@ -32,6 +32,19 @@ Future<bool> _finishRestore(
   SyncBackup? backup,
 ) async {
   if (!context.mounted) return false;
+  final confirmAccount = sync.status?.accountChangePending == true;
+  if (confirmAccount) {
+    final accepted = await showConfirmationAlert(
+      context,
+      title: 'Use this Google Drive account?',
+      message:
+          'This device already contains data. If you keep it, your records will be backed up to ${sync.status?.email ?? 'the newly connected Google account'}. Your previous account’s backups remain unchanged.',
+      confirmLabel: 'Use this account',
+      cancelLabel: 'Not now',
+      destructive: false,
+    );
+    if (!accepted || !context.mounted) return false;
+  }
   if (sync.pinRequired != null) {
     final unlocked = await showBackupPinFlow(
       context,
@@ -57,14 +70,19 @@ Future<bool> _finishRestore(
               destructive: false,
             ));
     if (!useSynced) {
-      await sync.skipRestore();
-    } else if (await sync.restore(selectedBackup) && context.mounted) {
+      await sync.skipRestore(confirmAccount: confirmAccount);
+    } else if (await sync.restore(
+          selectedBackup,
+          confirmAccount: confirmAccount,
+        ) &&
+        context.mounted) {
       showAppToast(context, 'Your data is back', icon: Icons.check_rounded);
     }
   } else if (sync.status?.enabled == true &&
       sync.actionError == null &&
       context.mounted) {
-    if (sync.uploadsHeld) await sync.skipRestore();
+    if (sync.uploadsHeld)
+      await sync.skipRestore(confirmAccount: confirmAccount);
     if (!context.mounted) return false;
     showAppToast(context, 'Sync is on', icon: Icons.cloud_done_outlined);
   }

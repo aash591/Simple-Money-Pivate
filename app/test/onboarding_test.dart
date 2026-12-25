@@ -155,12 +155,7 @@ void main() {
     await tester.tap(find.text('Get started'));
     await waitFor(tester, () => shows('Sync and back up'));
     expect(find.text('Continue with Google'), findsOneWidget);
-    expect(
-      shows(
-        'sync devices online through Google Drive with the same Google account',
-      ),
-      isTrue,
-    );
+    expect(shows('Free keeps Android devices separate'), isTrue);
     expect(shows('No Simple Money account needed'), isTrue);
     // Says where the backup lives, before asking to sign in.
     expect(shows('private, hidden app data folder'), isTrue);

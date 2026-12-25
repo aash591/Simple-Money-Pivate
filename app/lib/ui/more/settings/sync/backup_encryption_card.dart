@@ -22,6 +22,7 @@ class BackupEncryptionCard extends StatelessWidget {
         sync.restoring ||
         sync.managingData ||
         sync.changingEncryption ||
+        sync.changingScope ||
         sync.uploadsHeld;
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
@@ -54,7 +55,7 @@ class BackupEncryptionCard extends StatelessWidget {
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    'Your other phone locks synced data with a PIN. Enter it '
+                    'Another device in this sync scope locks data with a PIN. Enter it '
                     'to get its changes here again. This phone\'s changes '
                     'still go up meanwhile.',
                     style: theme.textTheme.bodyMedium,
@@ -121,7 +122,10 @@ class BackupEncryptionCard extends StatelessWidget {
           ),
           if (enabled)
             TextButton(
-              onPressed: sync.changingEncryption || sync.restoring
+              onPressed:
+                  sync.changingEncryption ||
+                      sync.changingScope ||
+                      sync.restoring
                   ? null
                   : () async {
                       if (sync.uploadsHeld) {

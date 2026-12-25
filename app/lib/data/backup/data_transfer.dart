@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 import '../db/app_database.dart';
 import 'sync_restore.dart';
 import 'sync_schema.dart';
+import 'sync_scope.dart';
 
 const _exportFormat = 'simple-money-export';
 
@@ -26,7 +27,7 @@ Future<Uint8List> exportLedger(AppDatabase db) async {
       const JsonEncoder.withIndent(' ').convert({
         'format': _exportFormat,
         'formatVersion': 1,
-        'schemaVersion': db.schemaVersion,
+        'schemaVersion': ledgerSchemaVersion,
         'exportedAt': DateTime.now().toUtc().toIso8601String(),
         'tables': tables,
       }),

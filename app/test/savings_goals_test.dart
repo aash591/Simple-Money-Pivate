@@ -482,6 +482,10 @@ void main() {
       );
       await old.customStatement('DROP VIEW savings_goal_links');
       await old.customStatement('DROP TABLE savings_goals');
+      await old.customStatement('DROP TABLE scoped_sync_state');
+      await old.customStatement('DROP TABLE scoped_sync_files');
+      await old.customStatement('DROP TABLE scoped_retired_writers');
+      await old.customStatement('DROP TABLE scoped_recovery_copies');
       await old.customStatement('PRAGMA user_version=58');
       await old.close();
       final upgraded = AppDatabase(NativeDatabase(path), false);
@@ -493,7 +497,7 @@ void main() {
       expect(
         (await upgraded.customSelect('PRAGMA user_version').getSingle())
             .read<int>('user_version'),
-        59,
+        60,
       );
       final goalRepo = SavingsGoalRepository(upgraded);
       await goalRepo.save(draft(account: id), now: now);
@@ -707,11 +711,15 @@ void main() {
         scrollable: find.byType(Scrollable).first,
       );
       await tester.enterText(find.byKey(const Key('goal-saved')), '300');
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
       await tester.scrollUntilVisible(
         find.byKey(const Key('save-savings-goal')),
         150,
         scrollable: find.byType(Scrollable).first,
       );
+      await tester.ensureVisible(find.byKey(const Key('save-savings-goal')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('save-savings-goal')));
       await waitFor('New goal');
       final goalCard = find.descendant(

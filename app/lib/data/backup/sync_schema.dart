@@ -124,6 +124,7 @@ Future<void> createSyncSchema(GeneratedDatabase db) async {
   await upgradeSyncSchemaToV50(db);
   await upgradeSyncSchemaToV51(db);
   await seedSyncOutbox(db);
+  await createScopedSyncState(db);
 }
 
 /// The tables whose every add, edit and delete is kept in More > Activity
@@ -514,4 +515,61 @@ Future<void> seedSyncOutbox(
           WHERE m.table_name = '$table' AND m.record_key = $key), 0)
       FROM $table''');
   }
+}
+
+/// v60 is local-only. Scope policy, receipt timestamps and writer state must
+/// never be carried inside a ledger snapshot or a user export.
+Future<void> createScopedSyncState(GeneratedDatabase db) async {
+  await db.customStatement('''CREATE TABLE IF NOT EXISTS scoped_sync_state (
+    id INTEGER PRIMARY KEY CHECK(id=1),
+    initialized INTEGER NOT NULL DEFAULT 0,
+    web INTEGER NOT NULL DEFAULT 0,
+    owner TEXT, scope TEXT, publisher TEXT,
+    consent INTEGER NOT NULL DEFAULT 0,
+    proof_expires INTEGER NOT NULL DEFAULT 0,
+    last_checked INTEGER NOT NULL DEFAULT 0,
+    publish_allowed INTEGER NOT NULL DEFAULT 0,
+    published_at INTEGER NOT NULL DEFAULT 0,
+    publish_active INTEGER NOT NULL DEFAULT 0,
+    proof_file_id TEXT,
+    cross_mode INTEGER NOT NULL DEFAULT 0,
+    account_pending INTEGER NOT NULL DEFAULT 0,
+    peer_cross INTEGER NOT NULL DEFAULT 0
+  )''');
+  final columns = {
+    for (final row
+        in await db.customSelect('PRAGMA table_info(scoped_sync_state)').get())
+      row.read<String>('name'),
+  };
+  if (!columns.contains('account_pending')) {
+    await db.customStatement(
+      'ALTER TABLE scoped_sync_state ADD COLUMN account_pending INTEGER NOT NULL DEFAULT 0',
+    );
+  }
+  if (!columns.contains('peer_cross')) {
+    await db.customStatement(
+      'ALTER TABLE scoped_sync_state ADD COLUMN peer_cross INTEGER NOT NULL DEFAULT 0',
+    );
+  }
+
+  await db.customStatement(
+    'INSERT OR IGNORE INTO scoped_sync_state(id) VALUES(1)',
+  );
+  // Separate file IDs: a stale v3 browser tab must never replace a v4
+  // section with old metadata, even while both share SQLite.
+  await db.customStatement('''CREATE TABLE IF NOT EXISTS scoped_sync_files (
+    section TEXT PRIMARY KEY, file_id TEXT NOT NULL,
+    created INTEGER NOT NULL DEFAULT 0, sequence INTEGER NOT NULL DEFAULT 0
+  ) WITHOUT ROWID''');
+  await db.customStatement(
+    '''CREATE TABLE IF NOT EXISTS scoped_retired_writers (
+    owner TEXT NOT NULL, mirror TEXT NOT NULL, PRIMARY KEY(owner,mirror)
+  ) WITHOUT ROWID''',
+  );
+  await db.customStatement(
+    '''CREATE TABLE IF NOT EXISTS scoped_recovery_copies (
+    id TEXT PRIMARY KEY, created_at INTEGER NOT NULL, transactions INTEGER NOT NULL,
+    payload BLOB NOT NULL, versions TEXT NOT NULL, bases TEXT NOT NULL
+  ) WITHOUT ROWID''',
+  );
 }

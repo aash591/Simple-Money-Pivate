@@ -11,7 +11,7 @@ class BackupWelcomeContent extends StatelessWidget {
   Widget build(BuildContext context) => const OnboardingStage(
     art: SetupArtwork(SetupArt.backup),
     title: 'Sync and back up',
-    description: 'Optionally sync devices online through Google Drive with the same Google account, back up and restore your data. No Simple Money account needed.',
+    description: 'Back up and restore with Google Drive. Free keeps Android devices separate; web browsers using the same Google account sync together. Pro syncs all devices. No Simple Money account needed.',
     children: [
       SizedBox(height: 18),
       OnboardingInfoCard([

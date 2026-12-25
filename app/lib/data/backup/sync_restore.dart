@@ -10,6 +10,7 @@ import 'drive_client.dart';
 import 'backup_encryption.dart';
 import 'sync_schema.dart';
 import 'sync_sections.dart';
+import 'sync_scope.dart';
 
 /// The `format` inside a section file, and inside the single file the
 /// previous version keeps (see SyncRepository.buildSection).
@@ -32,8 +33,10 @@ class SyncBackup {
     this.fromDrive = false,
     this.counts,
     this.files = const [],
+    this.sourceOwner,
   });
   final String mirrorId;
+  final String? sourceOwner;
   final DateTime updatedAt;
   final int schemaVersion;
   final BackupEncryption? encryption;
@@ -76,6 +79,21 @@ class SyncBackup {
           count('recurring_payments') +
           count('savings_goals') >
       0;
+}
+
+class SyncBackupChoice {
+  const SyncBackupChoice({
+    required this.mirrorId,
+    required this.label,
+    required this.updatedAt,
+    required this.scopeLabel,
+    this.transactions,
+    this.local = false,
+  });
+  final String mirrorId, label, scopeLabel;
+  final DateTime updatedAt;
+  final int? transactions;
+  final bool local;
 }
 
 /// One other phone's files on Drive: its section files (the newest of each
@@ -148,9 +166,18 @@ Future<SyncBackup?> findLatestBackup(
   MirrorTransport transport, {
   String? excludeMirrorId,
   BackupKeyLookup? keyLookup,
+  bool Function(MirrorFile)? include,
+  String? selectedMirrorId,
 }) async {
+  final listed = await transport.listFiles();
   for (final phone in drivePhones(
-    await transport.listFiles(),
+    listed
+        .where(
+          (f) =>
+              (include == null || include(f)) &&
+              (selectedMirrorId == null || f.mirrorId == selectedMirrorId),
+        )
+        .toList(),
     excludeMirrorId: excludeMirrorId,
   )) {
     if (phone.sections.isNotEmpty) {
@@ -171,7 +198,21 @@ Future<SyncBackup?> findLatestBackup(
         counts: counts,
       );
       if (!probe.hasLedgerData) continue;
-      final sample = await readFile(transport, files.first, keyLookup);
+      // An interrupted re-encryption can leave mixed-format sections.
+      // Probe a protected section first; never suggest a plaintext restore
+      // merely because the first table was not uploaded with its PIN yet.
+      final protected =
+          files
+              .where((f) => f.encryption != null && f.encryption != 'off')
+              .toList()
+            ..sort(
+              (a, b) => (b.encryptionAt ?? 0).compareTo(a.encryptionAt ?? 0),
+            );
+      final sample = await readFile(
+        transport,
+        protected.firstOrNull ?? files.first,
+        keyLookup,
+      );
       return SyncBackup(
         mirrorId: phone.mirrorId,
         updatedAt: phone.updated,
@@ -207,9 +248,15 @@ Future<SyncBackup> readFile(
     await decryptBackupBatch(payload, file.mirrorId, file.sequence, keyLookup),
   );
   if (data['format'] !=
-          (file.section != null
+          (file.scope != null
+              ? scopedSectionSnapshotFormat
+              : file.section != null
               ? sectionSnapshotFormat
               : deviceSnapshotFormat) ||
+      (file.scope != null &&
+          (data['scope'] != file.scope ||
+              data['owner'] != file.owner ||
+              data['formatVersion'] != 4)) ||
       data['mirrorId'] != file.mirrorId ||
       data['sequence'] != file.sequence ||
       (file.section != null && data['section'] != file.section)) {

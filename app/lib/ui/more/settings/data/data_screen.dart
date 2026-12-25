@@ -111,7 +111,7 @@ class _DataScreenState extends State<DataScreen> {
     if (!await showDeleteConfirmation(
       context,
       title: 'Delete data on this phone?',
-      message: 'Deletes all accounts, transactions and budgets on this phone. Categories reset. Sync turns off; your Google Drive copy stays.',
+      message: 'Deletes all accounts, transactions, budgets and local recovery copies on this device. Categories reset. Sync turns off; your Google Drive copy stays.',
     )) {
       return;
     }
@@ -124,8 +124,8 @@ class _DataScreenState extends State<DataScreen> {
   Future<void> _eraseDrive(SyncController sync) async {
     if (!await showDeleteConfirmation(
       context,
-      title: 'Delete your Google Drive data?',
-      message: 'Deletes your SimpleMoney data in Google Drive and turns off sync. Data on this phone stays.',
+      title: 'Delete this sync scope’s backups?',
+      message: 'Deletes backups in this device’s own sync scope (all web browsers if using web). Other device scopes and older backups stay. Sync turns off; data on this device stays.',
     )) {
       return;
     }
@@ -190,7 +190,7 @@ class _DataScreenState extends State<DataScreen> {
                   ),
                   MenuRow(
                     icon: Icons.cloud_off_rounded,
-                    title: 'Delete data from Google Drive',
+                    title: 'Delete this scope’s Drive backups',
                     subtitle: driveReady
                         ? 'Also turns sync off'
                         : 'Sign in to sync to use this',

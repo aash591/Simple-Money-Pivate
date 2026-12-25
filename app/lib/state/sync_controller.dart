@@ -16,6 +16,7 @@ import '../data/backup/sync_engine.dart';
 import '../data/backup/sync_repository.dart';
 import '../data/backup/sync_notifications.dart';
 import '../data/backup/sync_restore.dart';
+import 'pro_controller.dart';
 
 class SyncController extends ChangeNotifier with WidgetsBindingObserver {
   SyncController(this.repository, {SyncEngine? engine})
@@ -33,6 +34,9 @@ class SyncController extends ChangeNotifier with WidgetsBindingObserver {
   String? actionError;
   bool connecting = false;
   bool changingEncryption = false;
+  bool changingScope = false;
+  String? scopeError;
+  String? _selectedBackupMirror;
   BackupEncryption? pinRequired;
   BackupEncryption? _restoreEncryption;
   bool get uploadsHeld => _uploadsHeld || status?.restorePending == true;
@@ -208,6 +212,7 @@ class SyncController extends ChangeNotifier with WidgetsBindingObserver {
       restoring ||
       managingData ||
       changingEncryption ||
+      changingScope ||
       uploadsHeld ||
       !supported;
 
@@ -440,7 +445,8 @@ class SyncController extends ChangeNotifier with WidgetsBindingObserver {
       engine.close();
       // A new link, or a phone with nothing entered yet, first checks Drive
       // for data to restore; nothing uploads until that is settled.
-      _uploadsHeld = needsRestore;
+      _uploadsHeld =
+          needsRestore || (await repository.status()).accountChangePending;
       if (!_uploadsHeld) await _background.enable().catchError((Object _) {});
       await refresh();
       await _startMonitoring();
@@ -462,7 +468,10 @@ class SyncController extends ChangeNotifier with WidgetsBindingObserver {
     if (_uploadsHeld) {
       final backup = await findBackup(requirePin: true);
       if (backup != null) return backup;
-      if (actionError != null || pinRequired != null) return null;
+      if (actionError != null ||
+          pinRequired != null ||
+          status?.accountChangePending == true)
+        return null;
       await skipRestore();
       return null;
     }
@@ -472,14 +481,21 @@ class SyncController extends ChangeNotifier with WidgetsBindingObserver {
 
   /// The newest backup from another installation, or null when there is none
   /// or Drive could not be checked (then [actionError] says why).
-  Future<SyncBackup?> findBackup({bool requirePin = false}) async {
+  Future<SyncBackup?> findBackup({
+    bool requirePin = false,
+    String? selectedMirrorId,
+  }) async {
     if (restoring || !supported) return null;
     restoring = true;
+    _selectedBackupMirror = selectedMirrorId;
     actionError = null;
     _notify();
     try {
       await _check;
-      final backup = await engine.findBackup(requirePin: requirePin);
+      final backup = await engine.findBackup(
+        requirePin: requirePin,
+        selectedMirrorId: selectedMirrorId,
+      );
       pinRequired = null;
       _restoreEncryption = backup?.encryption;
       return backup;
@@ -501,14 +517,14 @@ class SyncController extends ChangeNotifier with WidgetsBindingObserver {
 
   /// Replaces this device's data with [backup], then uploads it as this
   /// device's own mirror.
-  Future<bool> restore(SyncBackup backup) async {
+  Future<bool> restore(SyncBackup backup, {bool confirmAccount = false}) async {
     if (restoring) return false;
     restoring = true;
     actionError = null;
     _notify();
     try {
       await _check;
-      await engine.restore(backup);
+      await engine.restore(backup, confirmAccount: confirmAccount);
       onRestored?.call();
       return true;
     } catch (error) {
@@ -520,7 +536,7 @@ class SyncController extends ChangeNotifier with WidgetsBindingObserver {
     } finally {
       restoring = false;
       if (actionError == null) {
-        await skipRestore();
+        await skipRestore(confirmAccount: confirmAccount);
       } else {
         await refresh();
         _notify();
@@ -530,9 +546,80 @@ class SyncController extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<SyncBackup?> unlockBackup(String pin) async {
     final configuration = pinRequired;
-    if (configuration == null) return findBackup();
+    if (configuration == null)
+      return findBackup(selectedMirrorId: _selectedBackupMirror);
     await engine.unlockEncryption(pin, configuration);
-    return findBackup();
+    return findBackup(selectedMirrorId: _selectedBackupMirror);
+  }
+
+  Future<List<SyncBackupChoice>> deviceBackups() async {
+    await _check;
+    return engine.deviceBackups();
+  }
+
+  Future<void> deleteRecoveryCopy(String mirror) =>
+      repository.deleteRecoveryCopy(mirror);
+
+  void cancelBackupSelection() {
+    if (_selectedBackupMirror == null) return;
+    _selectedBackupMirror = null;
+    pinRequired = null;
+    _restoreEncryption = null;
+    actionError = null;
+    _notify();
+  }
+
+  Future<bool> enableAllDevices() async {
+    if (changingScope ||
+        connecting ||
+        restoring ||
+        managingData ||
+        changingEncryption ||
+        uploadsHeld)
+      return false;
+    changingScope = true;
+    scopeError = null;
+    _notify();
+    try {
+      await _check;
+      // Recheck Play only on the explicit link action; normal background
+      // sync relies on the last successful timestamp and Drive proof.
+      if (isAndroidPlatform) await ProController.instance.refresh();
+      final enabled = await engine.enableCombined();
+      await refresh();
+      if (!enabled) scopeError = 'No recent Pro sync verification found. On Android that owns Pro, link this Google Drive account.';
+      return enabled;
+    } catch (error) {
+      scopeError = describeError(
+        error,
+        'Could not verify Pro sync. Your own backup remains active.',
+      );
+      return false;
+    } finally {
+      changingScope = false;
+      _notify();
+      if (status?.combined == true) unawaited(_tick(force: true, full: true));
+    }
+  }
+
+  Future<void> keepSeparate() async {
+    if (changingScope ||
+        connecting ||
+        restoring ||
+        managingData ||
+        changingEncryption)
+      return;
+    changingScope = true;
+    _notify();
+    try {
+      await _check;
+      await engine.disableCombined();
+      await refresh();
+    } finally {
+      changingScope = false;
+      _notify();
+      unawaited(_tick(force: true, full: true));
+    }
   }
 
   Future<void> unlockUploads(String pin) async {
@@ -587,17 +674,20 @@ class SyncController extends ChangeNotifier with WidgetsBindingObserver {
     } finally {
       changingEncryption = false;
       _notify();
-      unawaited(_tick(force: true));
+      unawaited(_tick(force: true, full: true));
     }
   }
 
   /// Keeps this device's data and resumes uploading it.
-  Future<void> skipRestore() async {
+  Future<void> skipRestore({bool confirmAccount = false}) async {
     // A locked backup cannot be skipped into an unencrypted upload by mistake.
     if (pinRequired != null) {
       throw StateError('Unlock your backup before continuing.');
     }
-    await engine.resumeUploads(encryption: _restoreEncryption);
+    await engine.resumeUploads(
+      encryption: _restoreEncryption,
+      confirmAccount: confirmAccount,
+    );
     _restoreEncryption = null;
     _uploadsHeld = false;
     try {
@@ -690,6 +780,8 @@ class SyncController extends ChangeNotifier with WidgetsBindingObserver {
       pinRequired = null;
       _uploadsHeld = false;
       _restoreEncryption = null;
+      _selectedBackupMirror = null;
+      scopeError = null;
       actionError = null;
       await refresh();
     } catch (_) {

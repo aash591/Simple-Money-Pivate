@@ -9,6 +9,7 @@ import 'package:in_app_purchase_android/in_app_purchase_android.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data/monetization_config.dart';
+import '../data/backup/sync_scope.dart';
 import '../domain/holding.dart';
 
 import 'pro_offer.dart';
@@ -160,6 +161,11 @@ class ProController extends ChangeNotifier {
           (p) => p.productID == MonetizationConfig.subscriptionId,
         ),
       );
+      // Only an actual successful Play query can authorize Drive proof.
+      // Debug overrides and failed queries never mint or renew one.
+      if (!kDebugMode && isAndroidPlatform) {
+        await PlaySyncVerification.save(ownsLifetime || subscribed);
+      }
       notifyListeners();
       if (!wasAvailable) unawaited(loadPlans());
       return true;
@@ -274,6 +280,7 @@ class ProController extends ChangeNotifier {
       }
     }
     notifyListeners();
+    if (!kDebugMode && isAndroidPlatform) unawaited(refresh());
   }
 
   Future<void> _save({

@@ -22,6 +22,9 @@ List<MirrorFile> fakeListing(
             ? null
             : batch.section,
         rows: batch.rows,
+        scope: batch.scope,
+        owner: batch.owner,
+        deviceName: batch.deviceName,
         newest: batch.newest,
         encryption: legacy.contains(batch.fileId) || batch.section.isEmpty
             ? null

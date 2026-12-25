@@ -82,6 +82,12 @@ class _ProScreenState extends State<ProScreen>
       ),
     if (ProController.enforceLimits) ...[
       const ThanksPerk(
+        Icons.devices_rounded,
+        Color(0xff0f9d7a),
+        'All-device sync',
+        'Share one ledger across Android and web with a linked Google Drive account',
+      ),
+      const ThanksPerk(
         Icons.assessment_outlined,
         Color(0xff0f9d7a),
         'Financial reports',

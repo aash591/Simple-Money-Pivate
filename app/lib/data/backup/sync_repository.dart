@@ -14,6 +14,8 @@ import 'sync_activity.dart';
 import 'backup_encryption.dart';
 import 'sync_schema.dart';
 import 'sync_sections.dart';
+import 'sync_scope.dart';
+import 'data_transfer.dart';
 
 /// An upload lease's owner: this process's ID, then a random part. The app
 /// runs in one process, so a lease held by another process ID was left by
@@ -44,8 +46,15 @@ class SyncStatus {
     this.encryption,
     this.restorePending = false,
     this.peerEncryption,
+    this.scopeWeb = false,
+    this.combined = false,
+    this.combinedConsent = false,
+    this.proofExpires = 0,
+    this.accountChangePending = false,
   });
   final bool enabled, busy;
+  final bool scopeWeb, combined, combinedConsent, accountChangePending;
+  final int proofExpires;
   final bool restorePending;
   final BackupEncryption? encryption;
 
@@ -60,6 +69,11 @@ class SyncStatus {
   bool operator ==(Object other) =>
       other is SyncStatus &&
       enabled == other.enabled &&
+      scopeWeb == other.scopeWeb &&
+      combined == other.combined &&
+      combinedConsent == other.combinedConsent &&
+      proofExpires == other.proofExpires &&
+      accountChangePending == other.accountChangePending &&
       busy == other.busy &&
       encryption == other.encryption &&
       peerEncryption == other.peerEncryption &&
@@ -75,6 +89,11 @@ class SyncStatus {
   @override
   int get hashCode => Object.hash(
     enabled,
+    scopeWeb,
+    combined,
+    combinedConsent,
+    proofExpires,
+    accountChangePending,
     busy,
     encryption,
     peerEncryption,
@@ -105,8 +124,12 @@ class SyncBatch {
     this.newest = 0,
     this.encryption = 'off',
     this.encryptionAt = 0,
+    this.scope,
+    this.owner,
+    this.deviceName,
   });
   final String fileId, mirrorId, checksum;
+  final String? scope, owner, deviceName;
   final int sequence, revision;
   final Uint8List payload;
 
@@ -157,45 +180,189 @@ class SyncRepository {
   final AppDatabase db;
   int get _now => DateTime.now().millisecondsSinceEpoch;
 
-  Future<void> bindInstallation(
-    String installationId,
-  ) => db.transaction(() async {
-    final state = await db
-        .customSelect('SELECT installation_id FROM sync_state WHERE id = 1')
-        .getSingle();
-    final previous = state.readNullable<String>('installation_id');
-    if (previous == installationId) return;
-    if (previous != null) {
-      // An OS-restored database belongs to a different installation. Never let
-      // two devices append different batches to the same mirror sequence.
-      await db.customStatement('DELETE FROM sync_batch');
-      await db.customStatement('DELETE FROM sync_outbox');
-      await db.customStatement(
-        '''UPDATE sync_state SET enabled = 0, mirror_id = ?,
-        next_sequence = 1, last_synced = NULL, error = NULL, retry_at = 0,
-        failures = 0, lease = NULL, lease_until = 0, restore_pending = 1,
-        drive_file_id = NULL, list_cursor = NULL WHERE id = 1''',
-        [newSyncId()],
-      );
-      // The old phone may still be creating rows with the slot it came with.
-      await newDeviceSlot(db);
-      await _forgetPeers();
-      await db.customStatement('DELETE FROM sync_files');
-      await markSyncDirty(db);
-    }
+  Future<void> bindInstallation(String installationId, {bool web = kIsWeb}) =>
+      db.transaction(() async {
+        final state = await db
+            .customSelect('SELECT * FROM sync_state WHERE id=1')
+            .getSingle();
+        final scoped = await db
+            .customSelect('SELECT * FROM scoped_sync_state WHERE id=1')
+            .getSingle();
+        final previous = state.readNullable<String>('installation_id');
+        final initialized = scoped.read<int>('initialized') == 1;
+        final changed =
+            previous != null &&
+            (previous != installationId ||
+                scoped.read<int>('web') != (web ? 1 : 0) && initialized);
+        if (initialized && !changed && previous == installationId) return;
+        if (state.read<int>('lease_until') > _now) {
+          throw StateError('An upload is finishing. Try again shortly.');
+        }
+        // The legacy mirror remains intact on Drive. Never re-label a v3
+        // file or reuse its IDs. All rows, tombstones and queued edits remain
+        // locally and are re-seeded in a new writer.
+        await db.customStatement('DELETE FROM sync_batch');
+        await db.customStatement('DELETE FROM scoped_sync_files');
+        await db.customStatement('DELETE FROM sync_files');
+        await db.customStatement(
+          '''UPDATE sync_state SET mirror_id=?, next_sequence=1,
+          last_synced=NULL,error=NULL,retry_at=0,failures=0,lease=NULL,lease_until=0,
+          drive_file_id=NULL,list_cursor=NULL,installation_id=?,
+          enabled=CASE WHEN ? THEN 0 ELSE enabled END,
+          restore_pending=CASE WHEN ? THEN 1 ELSE restore_pending END WHERE id=1''',
+          [newSyncId(), installationId, changed ? 1 : 0, changed ? 1 : 0],
+        );
+        if (changed) {
+          await newDeviceSlot(db);
+          await db.customStatement('DELETE FROM scoped_retired_writers');
+        }
+        await _forgetPeers();
+        await markSyncDirty(db);
+        final subject = state.readNullable<String>('subject');
+        await db.customStatement(
+          'UPDATE scoped_sync_state SET initialized=1,web=? WHERE id=1',
+          [web ? 1 : 0],
+        );
+        await _resetScope(
+          subject != null && !subject.startsWith(_signedOutPrefix)
+              ? subject
+              : null,
+          installationId,
+          web,
+        );
+      });
+
+  Future<void> _resetScope(
+    String? subject,
+    String installation,
+    bool web,
+  ) async {
+    final owner = subject == null ? null : syncOwner(subject);
     await db.customStatement(
-      'UPDATE sync_state SET installation_id = ? WHERE id = 1',
-      [installationId],
+      '''UPDATE scoped_sync_state SET owner=?, scope=?, publisher=?,
+      consent=0,proof_expires=0,last_checked=0,publish_allowed=0,published_at=0,
+      publish_active=0,proof_file_id=NULL,cross_mode=0,account_pending=0,peer_cross=0 WHERE id=1''',
+      [
+        owner,
+        owner == null ? null : syncScope(owner, installation, web: web),
+        owner == null ? null : syncPublisher(owner, installation),
+      ],
     );
+  }
+
+  Future<SyncScopeAccess?> scopeAccess() async {
+    final row = await db
+        .customSelect('SELECT * FROM scoped_sync_state WHERE id=1')
+        .getSingle();
+    final owner = row.readNullable<String>('owner'),
+        scope = row.readNullable<String>('scope'),
+        publisher = row.readNullable<String>('publisher');
+    if (owner == null || scope == null || publisher == null) return null;
+    return SyncScopeAccess(
+      owner: owner,
+      scope: scope,
+      publisher: publisher,
+      web: row.read<int>('web') == 1,
+      consent: row.read<int>('consent') == 1,
+      expiresAt: row.read<int>('proof_expires'),
+      lastChecked: row.read<int>('last_checked'),
+      publishAllowed: row.read<int>('publish_allowed') == 1,
+      publishedAt: row.read<int>('published_at'),
+      publishActive: row.read<int>('publish_active') == 1,
+      proofFileId: row.readNullable<String>('proof_file_id'),
+      crossMode: row.read<int>('cross_mode') == 1,
+    );
+  }
+
+  Future<bool> get scoped async =>
+      (await db
+              .customSelect(
+                'SELECT initialized FROM scoped_sync_state WHERE id=1',
+              )
+              .getSingle())
+          .read<int>('initialized') ==
+      1;
+  Future<String> _fileTable() async =>
+      await scoped ? 'scoped_sync_files' : 'sync_files';
+
+  /// Mode changes make a new full listing necessary. Keep already merged
+  /// versions and all pending edits; do not reverse-split or clear the ledger.
+  Future<void> reconcileScope(int now) => db.transaction(() async {
+    final access = await scopeAccess();
+    if (access == null) return;
+    final combined = access.combined(now);
+    if (combined == access.crossMode) return;
+    await db.customStatement(
+      'UPDATE scoped_sync_state SET cross_mode=?,peer_cross=0 WHERE id=1',
+      [combined ? 1 : 0],
+    );
+    await db.customStatement(
+      '''UPDATE sync_state SET list_cursor=NULL,changes_token=NULL,
+      peer_encryption=NULL,peer_encryption_at=0 WHERE id=1''',
+    );
+    // Back up the data already present when combined sync stops. Never
+    // split or remove records that previously merged with consent.
+    if (!combined) await markSyncDirty(db);
   });
+
+  Future<void> saveProofExpiry(int expiry, int checkedAt) =>
+      db.transaction(() async {
+        // A slower network response must not replace a newer proof observation.
+        await db.customStatement(
+          'UPDATE scoped_sync_state SET proof_expires=?,last_checked=? WHERE id=1 AND last_checked<=?',
+          [expiry, checkedAt, checkedAt],
+        );
+        await reconcileScope(checkedAt);
+      });
+
+  Future<void> authorizeScope({
+    required bool consent,
+    required bool publish,
+    int? now,
+  }) => db.transaction(() async {
+    await db.customStatement(
+      'UPDATE scoped_sync_state SET consent=?,publish_allowed=? WHERE id=1',
+      [consent ? 1 : 0, publish ? 1 : 0],
+    );
+    await reconcileScope(now ?? _now);
+  });
+
+  Future<void> savePublishedProof(
+    String fileId,
+    PlaySyncVerification verification,
+  ) => db.customStatement(
+    '''UPDATE scoped_sync_state SET proof_file_id=?,published_at=?,publish_active=?
+        WHERE id=1 AND published_at<=?''',
+    [fileId, verification.at, verification.owned ? 1 : 0, verification.at],
+  );
+
+  Future<String?> deviceName() async =>
+      (await db
+              .customSelect('SELECT device_name FROM sync_state WHERE id=1')
+              .getSingle())
+          .readNullable<String>('device_name');
 
   Future<SyncStatus> status() async {
     final row = await db.customSelect('''SELECT *,
       (SELECT COUNT(*) FROM sync_outbox) AS pending
       FROM sync_state WHERE id = 1''').getSingle();
     final last = row.readNullable<int>('last_synced');
+    final access = await scopeAccess();
+    final accountPending =
+        (await db
+                .customSelect(
+                  'SELECT account_pending FROM scoped_sync_state WHERE id=1',
+                )
+                .getSingle())
+            .read<int>('account_pending') ==
+        1;
     return SyncStatus(
       enabled: row.read<int>('enabled') == 1,
+      scopeWeb: access?.web ?? false,
+      combined: access?.combined(_now) ?? false,
+      combinedConsent: access?.consent ?? false,
+      proofExpires: access?.expiresAt ?? 0,
+      accountChangePending: accountPending,
       pending: row.read<int>('pending'),
       email: row.readNullable<String>('email'),
       displayName: row.readNullable<String>('display_name'),
@@ -223,8 +390,8 @@ class SyncRepository {
           .readNullable<String>('subject');
 
   Future<void> holdUploads(bool hold) => db.customStatement(
-    'UPDATE sync_state SET restore_pending = ? WHERE id = 1',
-    [hold ? 1 : 0],
+    'UPDATE sync_state SET restore_pending = ? WHERE id = 1 AND (?=1 OR NOT EXISTS(SELECT 1 FROM scoped_sync_state WHERE account_pending=1))',
+    [hold ? 1 : 0, hold ? 1 : 0],
   );
 
   /// Sets this phone's encryption to [configuration] (null: off) and uploads
@@ -251,6 +418,9 @@ class SyncRepository {
       'peer_encryption = NULL, peer_encryption_at = 0 WHERE id = 1',
       [configuration?.encoded, at ?? _now],
     );
+    await db.customStatement(
+      'UPDATE scoped_sync_state SET peer_cross=0 WHERE id=1',
+    );
     await _reupload();
   });
 
@@ -268,49 +438,79 @@ class SyncRepository {
   );
 
   /// The other phones' newer choice of encryption this phone can't use yet.
-  Future<({BackupEncryption config, int at})?> peerEncryption() async {
+  Future<({BackupEncryption config, int at, bool cross})?>
+  peerEncryption() async {
     final row = await db
         .customSelect(
-          'SELECT peer_encryption, peer_encryption_at FROM sync_state '
-          'WHERE id = 1',
+          'SELECT peer_encryption,peer_encryption_at FROM sync_state WHERE id=1',
         )
         .getSingle();
     final config = _encryption(row.readNullable<String>('peer_encryption'));
-    return config == null
-        ? null
-        : (config: config, at: row.read<int>('peer_encryption_at'));
+    if (config == null) return null;
+    final cross =
+        (await db
+                .customSelect(
+                  'SELECT peer_cross FROM scoped_sync_state WHERE id=1',
+                )
+                .getSingle())
+            .read<int>('peer_cross') ==
+        1;
+    return (
+      config: config,
+      at: row.read<int>('peer_encryption_at'),
+      cross: cross,
+    );
   }
 
-  Future<void> setPeerEncryption(BackupEncryption? config, {int at = 0}) =>
-      db.customStatement(
-        'UPDATE sync_state SET peer_encryption = ?, peer_encryption_at = ? '
-        'WHERE id = 1',
-        [config?.encoded, at],
-      );
+  Future<void> setPeerEncryption(
+    BackupEncryption? config, {
+    int at = 0,
+    bool cross = false,
+  }) => db.transaction(() async {
+    await db.customStatement(
+      'UPDATE sync_state SET peer_encryption=?,peer_encryption_at=? WHERE id=1',
+      [config?.encoded, at],
+    );
+    await db.customStatement(
+      'UPDATE scoped_sync_state SET peer_cross=? WHERE id=1',
+      [config != null && cross ? 1 : 0],
+    );
+  });
 
-  Future<void> resumeUploads(String owner, BackupEncryption? configuration) =>
-      db.transaction(() async {
-        final row = await db
-            .customSelect(
-              'SELECT lease, encryption_config FROM sync_state WHERE id = 1',
-            )
-            .getSingle();
-        if (row.readNullable<String>('lease') != owner) {
-          throw StateError('Sync is busy. Try again.');
-        }
-        if (configuration != null &&
-            row.readNullable<String>('encryption_config') !=
-                configuration.encoded) {
-          await db.customStatement(
-            'UPDATE sync_state SET encryption_config = ? WHERE id = 1',
-            [configuration.encoded],
-          );
-          await _reupload();
-        }
-        await db.customStatement(
-          'UPDATE sync_state SET restore_pending = 0 WHERE id = 1',
-        );
-      });
+  Future<void> resumeUploads(
+    String owner,
+    BackupEncryption? configuration, {
+    bool confirmAccount = false,
+  }) => db.transaction(() async {
+    final row = await db
+        .customSelect(
+          'SELECT lease, encryption_config FROM sync_state WHERE id = 1',
+        )
+        .getSingle();
+    if (row.readNullable<String>('lease') != owner) {
+      throw StateError('Sync is busy. Try again.');
+    }
+    if ((await status()).accountChangePending && !confirmAccount) {
+      throw StateError(
+        'Confirm the new Google Drive account before uploading.',
+      );
+    }
+    if (configuration != null &&
+        row.readNullable<String>('encryption_config') !=
+            configuration.encoded) {
+      await db.customStatement(
+        'UPDATE sync_state SET encryption_config = ? WHERE id = 1',
+        [configuration.encoded],
+      );
+      await _reupload();
+    }
+    await db.customStatement(
+      'UPDATE sync_state SET restore_pending = 0 WHERE id = 1',
+    );
+    await db.customStatement(
+      'UPDATE scoped_sync_state SET account_pending=0 WHERE id=1',
+    );
+  });
 
   Future<String> mirrorId() async =>
       (await db
@@ -379,23 +579,70 @@ class SyncRepository {
       state.read<String>('mirror_id'),
     );
     if (linked) {
+      // A different Drive account must not silently downgrade the existing
+      // ledger's protection. The new account needs the PIN/key explicitly.
+      final keepProtected =
+          await scoped &&
+          state.readNullable<String>('encryption_config') != null &&
+          await hasLedgerData();
       await db.customStatement('DELETE FROM sync_batch');
       await db.customStatement('DELETE FROM sync_outbox');
       await db.customStatement(
         '''UPDATE sync_state SET mirror_id = ?,
-        next_sequence = 1, last_synced = NULL, encryption_config = NULL,
+        next_sequence = 1, last_synced = NULL,
+        encryption_config = CASE WHEN ? THEN encryption_config ELSE NULL END,
+        encryption_at = CASE WHEN ? THEN max(encryption_at,?) ELSE 0 END,
         drive_file_id = NULL, list_cursor = NULL WHERE id = 1''',
-        [newSyncId()],
+        [newSyncId(), keepProtected ? 1 : 0, keepProtected ? 1 : 0, _now],
       );
       await _forgetPeers();
-      await db.customStatement('DELETE FROM sync_files');
+      await db.customStatement('DELETE FROM ${await _fileTable()}');
       await markSyncDirty(db);
+    }
+    var accountPending = false;
+    if (await scoped) {
+      final access = await scopeAccess();
+      final existingPending =
+          (await db
+                  .customSelect(
+                    'SELECT account_pending FROM scoped_sync_state WHERE id=1',
+                  )
+                  .getSingle())
+              .read<int>('account_pending') ==
+          1;
+      accountPending =
+          ((access != null && access.owner != syncOwner(subject)) ||
+              (access == null &&
+                  linked &&
+                  state.readNullable<String>('subject') != null)) &&
+          await hasLedgerData();
+      if (access?.owner == syncOwner(subject) && existingPending)
+        accountPending = true;
+      final scopeRow = await db
+          .customSelect('SELECT web FROM scoped_sync_state WHERE id=1')
+          .getSingle();
+      if (linked || access?.owner != syncOwner(subject))
+        await _resetScope(
+          subject,
+          state.read<String>('installation_id'),
+          scopeRow.read<int>('web') == 1,
+        );
+      if (accountPending)
+        await db.customStatement(
+          'UPDATE scoped_sync_state SET account_pending=1 WHERE id=1',
+        );
     }
     await db.customStatement(
       '''UPDATE sync_state SET enabled = 1, email = ?, subject = ?,
       display_name = ?, picture_url = ?, error = NULL, failures = 0,
       retry_at = 0, restore_pending = ? WHERE id = 1''',
-      [email, subject, displayName, pictureUrl, holdUploads ? 1 : 0],
+      [
+        email,
+        subject,
+        displayName,
+        pictureUrl,
+        holdUploads || accountPending ? 1 : 0,
+      ],
     );
     await logActivity(SyncActivityKind.connected, message: email);
     return linked;
@@ -592,6 +839,177 @@ class SyncRepository {
     await _reupload();
   });
 
+  /// Protect unsent data before a deliberate replacement. This remains in
+  /// the private database, never in a Drive file, outbox or ordinary export.
+  Future<void> preserveUnsentRecovery() async {
+    if (!await scoped ||
+        !await hasLedgerData() ||
+        (await status()).pending == 0)
+      return;
+    final payload = await exportLedger(db);
+    final versions = <String, Map<String, String>>{};
+    for (final row
+        in await db
+            .customSelect(
+              'SELECT table_name,record_key,CAST(hlc AS TEXT) AS version FROM sync_row_meta',
+            )
+            .get()) {
+      (versions[row.read<String>('table_name')] ??= {})[row.read<String>(
+        'record_key',
+      )] = row.read<String>(
+        'version',
+      );
+    }
+    final bases = <String, List<Object>>{};
+    for (final account
+        in await db.customSelect('SELECT id FROM accounts').get()) {
+      final id = account.read<int>('id'),
+          base = await _exactAccountBase(account.read<int>('id'));
+      if (base != null) bases['$id'] = [base.$1, base.$2];
+    }
+    final count =
+        (await db
+                .customSelect('SELECT count(*) AS n FROM transactions')
+                .getSingle())
+            .read<int>('n');
+    await db.customStatement(
+      'INSERT INTO scoped_recovery_copies(id,created_at,transactions,payload,versions,bases) VALUES(?,?,?,?,?,?)',
+      [
+        newSyncId(),
+        _now,
+        count,
+        payload,
+        jsonEncode(versions),
+        jsonEncode(bases),
+      ],
+    );
+  }
+
+  Future<List<SyncBackupChoice>> recoveryCopies() async => [
+    for (final row
+        in await db
+            .customSelect(
+              'SELECT id,created_at,transactions FROM scoped_recovery_copies ORDER BY created_at DESC',
+            )
+            .get())
+      SyncBackupChoice(
+        mirrorId: 'recovery:${row.read<String>('id')}',
+        label: 'Before restore',
+        updatedAt: DateTime.fromMillisecondsSinceEpoch(
+          row.read<int>('created_at'),
+        ),
+        scopeLabel: 'On this device only',
+        transactions: row.read<int>('transactions'),
+        local: true,
+      ),
+  ];
+
+  Future<SyncBackup?> recoveryCopy(String mirror) async {
+    if (!mirror.startsWith('recovery:')) return null;
+    final row = await db
+        .customSelect(
+          'SELECT * FROM scoped_recovery_copies WHERE id=?',
+          variables: [Variable(mirror.substring('recovery:'.length))],
+        )
+        .getSingleOrNull();
+    if (row == null) return null;
+    final backup = parseLedgerExport(row.read<Uint8List>('payload'));
+    final rawVersions = jsonDecode(row.read<String>('versions')) as Map;
+    final rawBases = jsonDecode(row.read<String>('bases')) as Map;
+    return SyncBackup(
+      mirrorId: mirror,
+      updatedAt: DateTime.fromMillisecondsSinceEpoch(
+        row.read<int>('created_at'),
+      ),
+      schemaVersion: backup.schemaVersion,
+      tables: backup.tables,
+      versions: {
+        for (final entry in rawVersions.entries)
+          entry.key as String: {
+            for (final v in (entry.value as Map).entries)
+              v.key as String: int.parse(v.value as String),
+          },
+      },
+      bases: {
+        for (final entry in rawBases.entries)
+          int.parse(entry.key as String): (
+            (entry.value as List)[0] as int,
+            int.parse((entry.value as List)[1] as String),
+          ),
+      },
+    );
+  }
+
+  Future<void> deleteRecoveryCopy(String mirror) async {
+    if (!mirror.startsWith('recovery:'))
+      throw ArgumentError('Not a local recovery copy.');
+    await db.customStatement('DELETE FROM scoped_recovery_copies WHERE id=?', [
+      mirror.substring('recovery:'.length),
+    ]);
+  }
+
+  Future<void> eraseRecoveryCopies() =>
+      db.customStatement('DELETE FROM scoped_recovery_copies');
+
+  /// During an atomic mixed-format restore keep protection if any section
+  /// was successfully decrypted using its saved key. Never republish it
+  /// as plaintext just because the probe section was unencrypted.
+  Future<void> protectRestoredData(
+    String owner,
+    BackupEncryption configuration,
+  ) async {
+    final row = await db
+        .customSelect(
+          'SELECT lease,encryption_config FROM sync_state WHERE id=1',
+        )
+        .getSingle();
+    if (row.readNullable<String>('lease') != owner)
+      throw StateError('Restore lease changed.');
+    if (row.readNullable<String>('encryption_config') == null) {
+      await db.customStatement(
+        'UPDATE sync_state SET encryption_config=?,encryption_at=? WHERE id=1',
+        [configuration.encoded, _now],
+      );
+    }
+  }
+
+  Future<Set<String>> retiredWriters() async {
+    final access = await scopeAccess();
+    if (access == null) return {};
+    return {
+      for (final row
+          in await db
+              .customSelect(
+                'SELECT mirror FROM scoped_retired_writers WHERE owner=?',
+                variables: [Variable(access.owner)],
+              )
+              .get())
+        row.read<String>('mirror'),
+    };
+  }
+
+  /// Explicit restore starts a fresh scoped writer. Preserve the previous
+  /// Drive copy untouched, including any sections not in the restored data.
+  /// Retired writer is still visible to explicit restore, not auto-remerged.
+  Future<void> rotateScopedRestore({bool ignorePrior = true}) =>
+      db.transaction(() async {
+        final access = await scopeAccess();
+        if (access == null) return;
+        final prior = await mirrorId();
+        if (ignorePrior)
+          await db.customStatement(
+            'INSERT OR IGNORE INTO scoped_retired_writers(owner,mirror) VALUES(?,?)',
+            [access.owner, prior],
+          );
+        await db.customStatement('DELETE FROM scoped_sync_files');
+        await db.customStatement(
+          '''UPDATE sync_state SET mirror_id=?,next_sequence=1,
+      list_cursor=NULL,changes_token=NULL,drive_file_id=NULL WHERE id=1''',
+          [newSyncId()],
+        );
+        await _reupload();
+      });
+
   /// Uploads this phone's file again in full, e.g. after it was deleted from
   /// Drive. Each upload holds everything, so this only queues one.
   Future<void> restartMirror() => db.transaction(_reupload);
@@ -621,7 +1039,7 @@ class SyncRepository {
   /// Forgets this phone's files on Drive (they were deleted): the next
   /// upload makes them again.
   Future<void> forgetFiles() => db.transaction(() async {
-    await db.customStatement('DELETE FROM sync_files');
+    await db.customStatement('DELETE FROM ${await _fileTable()}');
     await db.customStatement(
       'UPDATE sync_state SET list_cursor = NULL WHERE id = 1',
     );
@@ -758,7 +1176,7 @@ class SyncRepository {
     final retire = <String, String>{};
     for (final file
         in await db
-            .customSelect('SELECT section, file_id FROM sync_files')
+            .customSelect('SELECT section, file_id FROM ${await _fileTable()}')
             .get()) {
       final section = file.read<String>('section');
       final day = sectionDay(section);
@@ -905,16 +1323,19 @@ class SyncRepository {
         ]);
       }
     }
+    final access = await scopeAccess();
     final fields = {
-      'format': sectionSnapshotFormat,
-      'formatVersion': 3,
+      'format': access == null
+          ? sectionSnapshotFormat
+          : scopedSectionSnapshotFormat,
+      'formatVersion': access == null ? 3 : 4,
+      if (access != null) 'scope': access.scope,
+      if (access != null) 'owner': access.owner,
       // v59 adds only the standalone goals section. Its schema is 59;
       // unchanged section payloads remain precisely v58-compatible so v58
       // devices can ignore that unknown section and continue ordinary sync.
       // A future schema version must make its own compatibility decision.
-      'schemaVersion': db.schemaVersion == 59 && table != 'savings_goals'
-          ? 58
-          : db.schemaVersion,
+      'schemaVersion': table != 'savings_goals' ? 58 : ledgerSchemaVersion,
       'mirrorId': state.read<String>('mirror_id'),
       'section': section,
       'sequence': sequence,
@@ -945,7 +1366,7 @@ class SyncRepository {
   Future<({String id, bool created})?> sectionFile(String section) async {
     final row = await db
         .customSelect(
-          'SELECT file_id, created FROM sync_files WHERE section = ?',
+          'SELECT file_id, created FROM ${await _fileTable()} WHERE section = ?',
           variables: [Variable(section)],
         )
         .getSingleOrNull();
@@ -958,26 +1379,36 @@ class SyncRepository {
   }
 
   /// Saves the ID [section]'s file will be created with, before creating it.
-  Future<void> reserveFile(String section, String fileId) => db.customStatement(
-    'INSERT OR REPLACE INTO sync_files (section, file_id) VALUES (?, ?)',
+  Future<void> reserveFile(
+    String section,
+    String fileId,
+  ) async => db.customStatement(
+    'INSERT OR REPLACE INTO ${await _fileTable()} (section, file_id) VALUES (?, ?)',
     [section, fileId],
   );
 
   /// [section]'s file now holds upload [sequence].
-  Future<void> fileUploaded(String section, String fileId, int sequence) =>
-      db.customStatement(
-        'INSERT OR REPLACE INTO sync_files VALUES (?, ?, 1, ?)',
-        [section, fileId, sequence],
-      );
+  Future<void> fileUploaded(
+    String section,
+    String fileId,
+    int sequence,
+  ) async => db.customStatement(
+    'INSERT OR REPLACE INTO ${await _fileTable()} VALUES (?, ?, 1, ?)',
+    [section, fileId, sequence],
+  );
 
   /// [section]'s file is gone from Drive (or was deleted on purpose).
-  Future<void> forgetFile(String section) =>
-      db.customStatement('DELETE FROM sync_files WHERE section = ?', [section]);
+  Future<void> forgetFile(String section) async => db.customStatement(
+    'DELETE FROM ${await _fileTable()} WHERE section = ?',
+    [section],
+  );
 
   /// The IDs of this phone's files on Drive.
   Future<Set<String>> ownFileIds() async => {
     for (final row
-        in await db.customSelect('SELECT file_id FROM sync_files').get())
+        in await db
+            .customSelect('SELECT file_id FROM ${await _fileTable()}')
+            .get())
       row.read<String>('file_id'),
   };
 
@@ -986,7 +1417,7 @@ class SyncRepository {
   /// then are the files an older version of it uploaded safe to delete.
   Future<bool> hasSectionFiles() async =>
       (await db.customSelect('''SELECT
-            EXISTS(SELECT 1 FROM sync_files WHERE created = 1)
+            EXISTS(SELECT 1 FROM ${await _fileTable()} WHERE created = 1)
             AND NOT EXISTS(SELECT 1 FROM sync_outbox WHERE table_name = '')
             AS done''').getSingle()).read<int>('done') ==
       1;

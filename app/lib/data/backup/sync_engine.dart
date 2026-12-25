@@ -12,6 +12,7 @@ import 'sync_repository.dart';
 import 'sync_notifications.dart';
 import 'sync_restore.dart';
 import 'sync_sections.dart';
+import 'sync_scope.dart';
 
 typedef OpenMirrorTransport = Future<MirrorTransport> Function(String email);
 
@@ -21,9 +22,17 @@ class SyncEngine {
     OpenMirrorTransport? openTransport,
     BackupKeyStore? keyStore,
     this.progress,
-  }) : _openTransport = openTransport ?? _googleTransport,
+    Future<PlaySyncVerification?> Function()? verification,
+    int Function()? now,
+  }) : _verification = verification ?? PlaySyncVerification.read,
+       _now = now ?? (() => DateTime.now().millisecondsSinceEpoch),
+       _allowUnbound = openTransport != null,
+       _openTransport = openTransport ?? _googleTransport,
        keyStore = keyStore ?? const SecureBackupKeyStore();
   final BackupKeyStore keyStore;
+  final Future<PlaySyncVerification?> Function() _verification;
+  final int Function() _now;
+  final bool _allowUnbound;
 
   /// Told how each upload goes, e.g. to show it as a notification.
   final UploadProgress? progress;
@@ -91,6 +100,7 @@ class SyncEngine {
     final shared = await _sharedTransport(email);
     shared.users++;
     try {
+      await _verifyTransport(shared.transport);
       return await use(shared.transport);
     } catch (_) {
       _retire(shared);
@@ -101,6 +111,223 @@ class SyncEngine {
     }
   }
 
+  Future<void> _verifyTransport(MirrorTransport transport) async {
+    final access = await repository.scopeAccess();
+    final subject = await repository.subject();
+    if (access == null) {
+      if (!_allowUnbound)
+        throw const DriveSyncException(
+          'Reconnect Google Drive to prepare this device.',
+        );
+      return;
+    }
+    if (subject == null || access.owner != syncOwner(subject)) {
+      throw const DriveSyncException(
+        'Sync account changed. Reconnect Google Drive.',
+      );
+    }
+    if (transport is DriveClient) await transport.verifySubject(subject);
+  }
+
+  static const proofCheckEvery = Duration(minutes: 10);
+  static const proofPublishEvery = Duration(hours: 12);
+
+  /// Check proof occasionally, not on each upload. A failed check retains
+  /// only a previously verified proof until its original expiry.
+  Future<void> _refreshProof(
+    MirrorTransport transport,
+    String subject,
+    String mirror, {
+    bool force = false,
+  }) async {
+    await _guardLink(subject, mirror, () => repository.reconcileScope(_now()));
+    final access = await repository.scopeAccess();
+    if (access == null || transport is! SyncProofTransport) return;
+    final proofTransport = transport as SyncProofTransport;
+    final checked = _now();
+    if (!force && checked - access.lastChecked < proofCheckEvery.inMilliseconds)
+      return;
+    try {
+      if (access.publishAllowed && !access.web) {
+        final lease = newLeaseOwner();
+        // Serializes publisher writes across foreground and WorkManager.
+        // An existing upload wins; retry publication on the next proof check.
+        if (await repository.acquire(lease, force: true)) {
+          try {
+            final current = await repository.scopeAccess();
+            final verification = await _verification();
+            if (current != null &&
+                current.publishAllowed &&
+                current.owner == access.owner &&
+                verification != null &&
+                verification.recent(checked) &&
+                (verification.owned || current.publishedAt > 0) &&
+                verification.at > current.publishedAt &&
+                (verification.owned != current.publishActive ||
+                    verification.at - current.publishedAt >=
+                        proofPublishEvery.inMilliseconds)) {
+              await _guardLink(subject, mirror, () async {});
+              final id = await proofTransport.publishSyncProof(
+                SyncEntitlement(
+                  owner: current.owner,
+                  publisher: current.publisher,
+                  verifiedAt: verification.at,
+                  active: verification.owned,
+                ),
+                fileId: current.proofFileId,
+              );
+              await _guardLink(
+                subject,
+                mirror,
+                () => repository.savePublishedProof(id, verification),
+              );
+            }
+          } finally {
+            await repository.release(lease);
+          }
+        }
+      }
+      final proofs = await proofTransport.listSyncProofs();
+      final expiry = SyncEntitlement.latestExpiry(
+        proofs,
+        access.owner,
+        checked,
+      );
+      await _guardLink(
+        subject,
+        mirror,
+        () => repository.saveProofExpiry(expiry, checked),
+      );
+    } catch (_) {
+      // A temporary entitlement read error does not block same-scope reads
+      // or uploads, and cannot renew a cached expiry.
+      await _guardLink(
+        subject,
+        mirror,
+        () => repository.reconcileScope(_now()),
+      );
+    }
+  }
+
+  Future<bool> enableCombined() async {
+    final status = await repository.status();
+    final subject = await repository.subject(),
+        mirror = await repository.mirrorId();
+    final access = await repository.scopeAccess();
+    if (!status.enabled ||
+        status.restorePending ||
+        subject == null ||
+        access == null)
+      return false;
+    final verification = access.web ? null : await _verification();
+    final publish =
+        access.publishAllowed ||
+        (verification != null &&
+            verification.owned &&
+            verification.recent(_now()));
+    return _withTransport(status.email!, (transport) async {
+      await _guardLink(
+        subject,
+        mirror,
+        () => repository.authorizeScope(
+          consent: access.consent,
+          publish: publish,
+          now: _now(),
+        ),
+      );
+      await _refreshProof(transport, subject, mirror, force: true);
+      return _guardLink(subject, mirror, () async {
+        final current = await repository.scopeAccess();
+        if (current == null || !current.proofValid(_now())) return false;
+        await repository.authorizeScope(
+          consent: true,
+          publish: publish,
+          now: _now(),
+        );
+        return true;
+      });
+    });
+  }
+
+  Future<void> checkCombined() async {
+    final status = await repository.status();
+    final subject = await repository.subject(),
+        mirror = await repository.mirrorId();
+    if (!status.enabled || status.restorePending || subject == null) return;
+    await _withTransport(
+      status.email!,
+      (transport) => _refreshProof(transport, subject, mirror, force: true),
+    );
+  }
+
+  Future<void> disableCombined() async {
+    final access = await repository.scopeAccess();
+    await repository.authorizeScope(
+      consent: false,
+      publish: access?.publishAllowed ?? false,
+      now: _now(),
+    );
+  }
+
+  bool _restorable(MirrorFile file, SyncScopeAccess? access) => access == null
+      ? file.scope == null
+      : file.scope == null || file.owner == access.owner;
+
+  Future<List<SyncBackupChoice>> deviceBackups() async {
+    final status = await repository.status();
+    final local = await repository.recoveryCopies();
+    if (!status.enabled) return local;
+    final access = await repository.scopeAccess();
+    try {
+      return await _withTransport(status.email!, (transport) async {
+        final files = (await transport.listFiles())
+            .where((f) => _restorable(f, access))
+            .toList();
+        return [
+          ...local,
+          for (final phone in drivePhones(files))
+            if (phone.sections.isNotEmpty ||
+                phone.single != null ||
+                phone.legacy.isNotEmpty)
+              _backupChoice(phone, access),
+        ];
+      });
+    } catch (_) {
+      if (local.isNotEmpty)
+        return local; // available offline, never hide recovery
+      rethrow;
+    }
+  }
+
+  SyncBackupChoice _backupChoice(DrivePhone phone, SyncScopeAccess? access) {
+    final sample =
+        phone.sections.values.firstOrNull ?? phone.single ?? phone.legacy.first;
+    final sections = phone.sections.values
+        .where(
+          (f) =>
+              f.section?.startsWith('transactions/') == true &&
+              !f.section!.contains('/deleted/'),
+        )
+        .toList();
+    final count = sections.isEmpty
+        ? null
+        : sections.fold<int>(0, (n, f) => n + (f.rows ?? 0));
+    final label = sample.scope == null
+        ? 'Older backup'
+        : sample.scope == access?.scope
+        ? 'Current sync scope'
+        : sample.scope!.startsWith('w:')
+        ? 'Web browsers'
+        : 'Another device';
+    return SyncBackupChoice(
+      mirrorId: phone.mirrorId,
+      label: sample.deviceName ?? label,
+      updatedAt: phone.updated,
+      scopeLabel: label,
+      transactions: count,
+    );
+  }
+
   /// Closes the kept connection (e.g. when a background run ends).
   void close() {
     _openings++;
@@ -109,15 +336,31 @@ class SyncEngine {
   }
 
   /// The newest backup on the connected account from another installation.
-  Future<SyncBackup?> findBackup({bool requirePin = false}) async {
+  Future<SyncBackup?> findBackup({
+    bool requirePin = false,
+    String? selectedMirrorId,
+  }) async {
+    if (selectedMirrorId?.startsWith('recovery:') == true)
+      return repository.recoveryCopy(selectedMirrorId!);
     final status = await repository.status();
     if (!status.enabled) return null;
     final subject = await repository.subject();
     final keys = <String, BackupKey>{};
+    final access = await repository.scopeAccess();
+    final retired = await repository.retiredWriters();
     return _withTransport(status.email!, (transport) async {
-      return await findLatestBackup(
+      final backup = await findLatestBackup(
         transport,
-        excludeMirrorId: await repository.mirrorId(),
+        excludeMirrorId: selectedMirrorId == null
+            ? await repository.mirrorId()
+            : null,
+        selectedMirrorId: selectedMirrorId,
+        include: (file) => selectedMirrorId != null
+            ? _restorable(file, access)
+            : !retired.contains(file.mirrorId) &&
+                  (access == null
+                      ? file.scope == null
+                      : access.canRead(file.owner, file.scope, _now())),
         keyLookup: (configuration) async {
           if (requirePin || subject == null) return null;
           if (keys.containsKey(configuration.encoded)) {
@@ -127,6 +370,21 @@ class SyncEngine {
           if (key != null) keys[configuration.encoded] = key;
           return key;
         },
+      );
+      if (backup == null || access == null) return backup;
+      return SyncBackup(
+        mirrorId: backup.mirrorId,
+        updatedAt: backup.updatedAt,
+        schemaVersion: backup.schemaVersion,
+        tables: backup.tables,
+        encryption: backup.encryption,
+        versions: backup.versions,
+        bases: backup.bases,
+        device: backup.device,
+        fromDrive: backup.fromDrive,
+        counts: backup.counts,
+        files: backup.files,
+        sourceOwner: access.owner,
       );
     });
   }
@@ -165,6 +423,22 @@ class SyncEngine {
     return action();
   });
 
+  Future<T> _guardScoped<T>(
+    String subject,
+    String mirror,
+    SyncScopeAccess? expected,
+    bool cross,
+    Future<T> Function() action,
+  ) => _guardLink(subject, mirror, () async {
+    final current = await repository.scopeAccess();
+    if (current?.scope != expected?.scope ||
+        current?.owner != expected?.owner ||
+        (current?.combined(_now()) ?? false) != cross) {
+      throw const DriveSyncException('Sync scope changed. Try syncing again.');
+    }
+    return action();
+  });
+
   Future<int> pull({bool full = false}) async {
     final link = await repository.db.transaction(
       () async => (
@@ -177,9 +451,12 @@ class SyncEngine {
     final subject = link.subject;
     if (!status.enabled || status.restorePending || subject == null) return 0;
     final own = link.mirror;
-    Future<T> guard<T>(Future<T> Function() action) =>
-        _guardLink(subject, own, action);
     return _withTransport(status.email!, (transport) async {
+      await _refreshProof(transport, subject, own);
+      final access = await repository.scopeAccess();
+      final cross = access?.combined(_now()) ?? false;
+      Future<T> guard<T>(Future<T> Function() action) =>
+          _guardScoped(subject, own, access, cross, action);
       await guard(() async {});
       final listing = await repository.listState();
       final listAll =
@@ -188,7 +465,7 @@ class SyncEngine {
           DateTime.now().difference(listing.listedAt) > fullListingEvery;
       final feed = transport is ChangeFeed ? transport as ChangeFeed : null;
       final token = await repository.changesToken();
-      final List<MirrorFile> files;
+      List<MirrorFile> files;
       String? nextToken;
       if (feed != null && token != null && !listAll) {
         // What changed since the last check, shown the moment it's uploaded.
@@ -227,6 +504,18 @@ class SyncEngine {
         nextToken = recent?.$2 ?? start;
       }
       await guard(() async {});
+      // Apply scope policy before considering encryption, cleanup, peer
+      // versions, or any download. Legacy mirrors are explicit restores only.
+      final retired = await repository.retiredWriters();
+      files = files
+          .where(
+            (f) =>
+                !retired.contains(f.mirrorId) &&
+                (access == null
+                    ? f.scope == null
+                    : access.canRead(f.owner, f.scope, _now())),
+          )
+          .toList();
       DateTime? cursor;
       for (final file in files) {
         if (cursor == null || file.modified.isAfter(cursor)) {
@@ -236,7 +525,16 @@ class SyncEngine {
       if (listAll) await _cleanUpOwn(transport, files, own);
       // The newest encryption choice among the phones applies to all.
       try {
-        await _followEncryption(transport, files, own, subject);
+        await _followEncryption(
+          transport,
+          access == null
+              ? files
+              : files.where((f) => f.scope == access.scope).toList(),
+          own,
+          subject,
+          access,
+          cross,
+        );
       } on StateError {
         // Busy (an upload finishing): tried again on the next check.
       }
@@ -262,13 +560,50 @@ class SyncEngine {
 
       // What to download and merge, in the order it's merged.
       DriveSyncException? readError;
-      Future<SyncBackup?> readPeer(Future<SyncBackup?> Function() read) async {
+      Future<SyncBackup?> readPeer(
+        Future<SyncBackup?> Function() read, {
+        MirrorFile? file,
+      }) async {
+        final fromCross =
+            access != null &&
+            file?.scope != null &&
+            file!.scope != access.scope;
+        Future<void> requestPin(BackupEncryption configuration) async {
+          await guard(() async {
+            final waiting = await repository.peerEncryption();
+            if (waiting == null || waiting.config == configuration) {
+              await repository.setPeerEncryption(
+                configuration,
+                at: file?.encryptionAt ?? 0,
+                cross: fromCross,
+              );
+            }
+          });
+        }
+
         try {
-          return await read();
+          final data = await read();
+          // Never import a cross-scope encrypted record into a plaintext
+          // backup. The user can unlock and enable protection explicitly.
+          if (fromCross &&
+              data?.encryption != null &&
+              (await repository.status()).encryption == null) {
+            await requestPin(data!.encryption!);
+            return null;
+          }
+          return data;
+        } on BackupPinRequired catch (error) {
+          await requestPin(error.configuration);
+          return null;
         } on BackupEncryptionException {
-          return null; // The encryption flow requests the missing PIN.
+          readError ??= const DriveSyncException(
+            'An encrypted sync file could not be verified. Sync will retry.',
+          );
         } on DriveSyncException catch (error) {
-          if (error.message.startsWith('Update')) rethrow;
+          if (error.message.startsWith('Update') ||
+              error.message.startsWith('Sync scope changed') ||
+              error.message.startsWith('Sync account changed'))
+            rethrow;
           readError ??= error;
         } on FormatException {
           readError ??= const DriveSyncException(
@@ -305,7 +640,8 @@ class SyncEngine {
           reads.add((
             name: name,
             sequence: file.sequence,
-            read: () => readPeer(() => readFile(transport, file, lookup)),
+            read: () =>
+                readPeer(() => readFile(transport, file, lookup), file: file),
           ));
         }
         // A phone on the previous version: its single file.
@@ -315,7 +651,10 @@ class SyncEngine {
             reads.add((
               name: name,
               sequence: single.sequence,
-              read: () => readPeer(() => readFile(transport, single, lookup)),
+              read: () => readPeer(
+                () => readFile(transport, single, lookup),
+                file: single,
+              ),
             ));
           }
         }
@@ -400,41 +739,75 @@ class SyncEngine {
   /// Replaces the ledger with [backup]: an imported file, or synced data. A
   /// phone's section files are read one at a time, so a big ledger never
   /// has to fit in memory at once; then the next pull merges the others.
-  Future<void> restore(SyncBackup backup) => _owning((owner) async {
+  Future<void> restore(
+    SyncBackup backup, {
+    bool confirmAccount = false,
+  }) => _owning((owner) async {
+    if (backup.fromDrive &&
+        (await repository.status()).accountChangePending &&
+        !confirmAccount)
+      throw StateError(
+        'Confirm the new Google Drive account before restoring.',
+      );
+    final subject = await repository.subject();
+    final access = await repository.scopeAccess();
+    if (backup.fromDrive &&
+        access != null &&
+        backup.sourceOwner != access.owner) {
+      throw const DriveSyncException(
+        'The backup belongs to another Google Drive account. Choose it again.',
+      );
+    }
     if (backup.encryption case final configuration?) {
-      final subject = await repository.subject();
       if (subject == null ||
           await keyStore.read(subject, configuration) == null) {
         throw BackupPinRequired(configuration);
       }
     }
-    await repository.replaceLedger(owner, backup);
-    if (backup.files.isNotEmpty) {
-      final status = await repository.status();
-      final subject = await repository.subject();
-      await _withTransport(status.email!, (transport) async {
-        await downloadAhead(
-          backup.files,
-          (file) => readFile(transport, file, (configuration) async {
-            if (subject == null) return null;
-            return keyStore.read(subject, configuration);
-          }),
-          (file, data) => repository
-              .mergeSnapshot(
+    // A network failure half way through a multi-section restore must not
+    // wipe local entries. Keep one SQLite transaction until every section
+    // is verified; download-ahead bounds the number of sections in memory.
+    await repository.db.transaction(() async {
+      await repository.preserveUnsentRecovery();
+      await repository.replaceLedger(owner, backup);
+      if (backup.files.isNotEmpty) {
+        final status = await repository.status();
+        await _withTransport(status.email!, (transport) async {
+          await downloadAhead(
+            backup.files,
+            (file) async {
+              if (!_restorable(file, access))
+                throw const DriveSyncException(
+                  'Backup scope changed. Try again.',
+                );
+              return readFile(transport, file, (configuration) async {
+                if (subject == null) return null;
+                return keyStore.read(subject, configuration);
+              });
+            },
+            (file, data) async {
+              if (data.schemaVersion > repository.db.schemaVersion) {
+                throw const DriveSyncException(
+                  'Update SimpleMoney to use this data.',
+                );
+              }
+              if (data.encryption case final config?) {
+                await repository.protectRestoredData(owner, config);
+              }
+              await repository.mergeSnapshot(
                 '${file.mirrorId}/${file.section}',
                 file.sequence,
                 data,
                 quiet: true,
-              )
-              .then((_) {}),
-        );
-      });
-    }
-    // An imported file replaces this phone's data only. Sync stays off
-    // until turned on again, then offers to keep it or use the synced data.
-    if (!backup.fromDrive && (await repository.status()).enabled) {
-      await repository.disconnect();
-    }
+              );
+            },
+          );
+        });
+      }
+      await repository.rotateScopedRestore();
+      if (!backup.fromDrive && (await repository.status()).enabled)
+        await repository.disconnect();
+    });
   });
 
   Future<void> unlockEncryption(
@@ -447,16 +820,21 @@ class SyncEngine {
     await keyStore.save(subject, key);
   }
 
-  Future<void> resumeUploads({BackupEncryption? encryption}) => _owning((
-    owner,
-  ) async {
+  Future<void> resumeUploads({
+    BackupEncryption? encryption,
+    bool confirmAccount = false,
+  }) => _owning((owner) async {
     if (encryption != null) {
       final subject = await repository.subject();
       if (subject == null || await keyStore.read(subject, encryption) == null) {
         throw BackupPinRequired(encryption);
       }
     }
-    await repository.resumeUploads(owner, encryption);
+    await repository.resumeUploads(
+      owner,
+      encryption,
+      confirmAccount: confirmAccount,
+    );
   });
 
   /// Turns encryption on for the account. When another phone already did,
@@ -488,12 +866,15 @@ class SyncEngine {
   /// can be read again, and this phone's go up with the same key.
   Future<void> joinEncryption(
     String pin, {
-    ({BackupEncryption config, int at})? peer,
+    ({BackupEncryption config, int at, bool cross})? peer,
   }) async {
     final chosen = peer ?? await repository.peerEncryption();
     if (chosen == null) {
       throw StateError('Your other phones don\'t use a PIN any more.');
     }
+    final subject = await repository.subject(),
+        mirror = await repository.mirrorId();
+    if (subject == null) throw StateError('Sign in to Google Drive first.');
     final BackupKey key;
     try {
       key = await chosen.config.unlock(pin);
@@ -502,12 +883,29 @@ class SyncEngine {
         'That isn\'t the PIN your other phone uses. Try again.',
       );
     }
-    final subject = await repository.subject();
-    if (subject == null) throw StateError('Sign in to Google Drive first.');
-    await keyStore.save(subject, key);
     await _owning(
-      (owner) =>
-          repository.changeEncryption(owner, chosen.config, at: chosen.at),
+      (owner) => _guardLink(subject, mirror, () async {
+        final current = await repository.peerEncryption();
+        if (current?.config != chosen.config ||
+            current?.cross != chosen.cross) {
+          throw StateError('The encrypted backup changed. Check it again.');
+        }
+        final access = await repository.scopeAccess();
+        if (chosen.cross && access?.combined(_now()) != true) {
+          throw StateError('All-device sync is not active.');
+        }
+        await keyStore.save(subject, key);
+        if (chosen.cross && (await repository.status()).encryption != null) {
+          // Unlock another scope's data without changing this scope's PIN.
+          await repository.setPeerEncryption(null);
+        } else {
+          await repository.changeEncryption(
+            owner,
+            chosen.config,
+            at: chosen.cross ? _now() : chosen.at,
+          );
+        }
+      }),
     );
   }
 
@@ -522,9 +920,11 @@ class SyncEngine {
     List<MirrorFile> files,
     String own,
     String subject,
+    SyncScopeAccess? access,
+    bool cross,
   ) async {
     Future<T> guard<T>(Future<T> Function() action) =>
-        _guardLink(subject, own, action);
+        _guardScoped(subject, own, access, cross, action);
     await guard(() async {});
     MirrorFile? newest;
     for (final file in files) {
@@ -553,7 +953,8 @@ class SyncEngine {
     if (theirs.$2 == mine.$2) {
       if (theirs.$1 > mine.$1)
         await guard(() => repository.setEncryptionAt(theirs.$1));
-      if (status.peerEncryption != null) {
+      if (status.peerEncryption != null &&
+          (await repository.peerEncryption())?.cross != true) {
         await guard(() => repository.setPeerEncryption(null));
       }
       return;
@@ -608,17 +1009,21 @@ class SyncEngine {
   /// The Drive copy is untouched, and sync turns off: left on, it would
   /// bring everything back from the other phones' files.
   Future<void> eraseDevice() => _owning((owner) async {
-    await repository.replaceLedger(
-      owner,
-      SyncBackup(
-        mirrorId: 'erase',
-        updatedAt: DateTime.now(),
-        schemaVersion: 0,
-        tables: const {},
-      ),
-      defaultCategories: true,
-    );
-    if ((await repository.status()).enabled) await repository.disconnect();
+    await repository.db.transaction(() async {
+      await repository.replaceLedger(
+        owner,
+        SyncBackup(
+          mirrorId: 'erase',
+          updatedAt: DateTime.now(),
+          schemaVersion: 0,
+          tables: const {},
+        ),
+        defaultCategories: true,
+      );
+      await repository.eraseRecoveryCopies();
+      await repository.rotateScopedRestore(ignorePrior: false);
+      if ((await repository.status()).enabled) await repository.disconnect();
+    });
   });
 
   /// Turns sync off, then deletes every SimpleMoney file from the account's
@@ -626,11 +1031,18 @@ class SyncEngine {
   Future<void> eraseDrive() async {
     final email = (await repository.status()).email;
     if (email == null) throw StateError('Sign in to Google Drive first.');
+    final access = await repository.scopeAccess();
     await _owning((owner) async {
       // Off before listing, so no upload can land after the wipe.
       await repository.disconnect();
       await _withTransport(email, (transport) async {
-        final files = await transport.listFiles();
+        final files = (await transport.listFiles())
+            .where(
+              (f) => access == null
+                  ? f.scope == null
+                  : f.owner == access.owner && f.scope == access.scope,
+            )
+            .toList();
         var next = 0;
         Future<void> worker() async {
           while (next < files.length) {
@@ -701,6 +1113,9 @@ class SyncEngine {
       shared = await _sharedTransport(current.email!);
       shared.users++;
       final transport = shared.transport;
+      await _verifyTransport(transport);
+      final access = await repository.scopeAccess();
+      final device = await repository.deviceName();
       // Edits made during an upload go up with the next. Bounded so a
       // background run ends.
       var reported = false;
@@ -736,7 +1151,15 @@ class SyncEngine {
                 return;
               }
               try {
-                await _uploadSection(transport, mirror, section, key, choice);
+                await _uploadSection(
+                  transport,
+                  mirror,
+                  section,
+                  key,
+                  choice,
+                  access,
+                  device,
+                );
               } catch (_) {
                 stop = true; // The others finish; nothing more starts.
                 rethrow;
@@ -806,6 +1229,8 @@ class SyncEngine {
     String section,
     BackupKey? key,
     (String, int) choice,
+    SyncScopeAccess? access,
+    String? device,
   ) async {
     for (var attempt = 0; ; attempt++) {
       var file = await repository.sectionFile(section);
@@ -835,6 +1260,9 @@ class SyncEngine {
             newest: built.newest,
             encryption: choice.$1,
             encryptionAt: choice.$2,
+            scope: access?.scope,
+            owner: access?.owner,
+            deviceName: device,
           ),
         );
       } on DriveFileMissing {

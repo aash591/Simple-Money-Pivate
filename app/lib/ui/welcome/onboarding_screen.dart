@@ -885,7 +885,7 @@ class _WelcomeContent extends StatelessWidget {
       if (driveSupported) ...[
         const SizedBox(height: 12),
         Text(
-          'Data is stored on your device. Optional online sync across devices via Google Drive uses the same Google account. No Simple Money account needed.',
+          'Data stays on your device. Free backs up Android separately; web browsers using the same Google account sync together. Pro syncs all devices. No Simple Money account needed.',
           style: Theme.of(context).textTheme.bodySmall?.copyWith(height: 1.4),
         ),
       ],
