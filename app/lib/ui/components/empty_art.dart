@@ -4,8 +4,10 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
+import '../../data/platform_info.dart' show isFlutterTest;
 import '../../state/appearance_controller.dart' show AppearanceScope;
-import '../theme/app_theme.dart' show AppChrome, usesAurora, usesGlass;
+import '../theme/app_theme.dart'
+    show AppChrome, usesAurora, usesGlass, coral, green;
 import 'dashed_outline.dart' show dashPath, paintCached;
 import 'glass_blur.dart';
 import 'glass_surface.dart' show glassCardFill;
@@ -186,38 +188,84 @@ class EmptyArtwork extends StatelessWidget {
 abstract final class _ArtCache {
   /// Room round the 100 × 100 box for the shadow and glow, in box units.
   static const margin = 32.0;
-  static const _maxImages = 64;
+  static const _maxImages = 80;
+  static const _maxBytes = 20 * 1024 * 1024;
+  static int _bytes = 0;
 
   /// Least recently used first.
   static final _images = <(EmptyArt, int, bool, int, bool), ui.Image>{};
 
-  static ui.Image image(_ArtPainter painter, int pixels) {
-    final key = (
-      painter.art,
-      painter.tint.toARGB32(),
-      painter.dark,
-      pixels,
-      painter.classic,
-    );
-    final hit = _images.remove(key);
-    if (hit != null) return _images[key] = hit;
+  static (EmptyArt, int, bool, int, bool) _key(
+    _ArtPainter painter,
+    int pixels,
+  ) => (
+    painter.art,
+    painter.tint.toARGB32(),
+    painter.dark,
+    pixels,
+    painter.classic,
+  );
 
+  static int _fullSize(int pixels) =>
+      (pixels * (100 + 2 * margin) / 100).ceil();
+
+  static ui.Picture _picture(_ArtPainter painter, int full) {
     const span = 100 + 2 * margin;
-    final full = (pixels * span / 100).ceil();
     final recorder = ui.PictureRecorder();
     final canvas = Canvas(recorder)
       ..scale(full / span)
       ..translate(margin, margin);
     painter._paintArt(canvas);
-    final picture = recorder.endRecording();
+    return recorder.endRecording();
+  }
+
+  static void _remember((EmptyArt, int, bool, int, bool) key, ui.Image image) {
+    _images[key] = image;
+    _bytes += image.width * image.height * 4;
+    while (_images.length > 1 &&
+        (_images.length > _maxImages || _bytes > _maxBytes)) {
+      final evicted = _images.remove(_images.keys.first)!;
+      _bytes -= evicted.width * evicted.height * 4;
+      evicted.dispose();
+    }
+  }
+
+  static ui.Image image(_ArtPainter painter, int pixels) {
+    final key = _key(painter, pixels);
+    final hit = _images.remove(key);
+    if (hit != null) return _images[key] = hit;
+    final full = _fullSize(pixels);
+    final picture = _picture(painter, full);
     final image = picture.toImageSync(full, full);
     picture.dispose();
-
-    _images[key] = image;
-    if (_images.length > _maxImages) {
-      _images.remove(_images.keys.first)!.dispose();
-    }
+    _remember(key, image);
     return image;
+  }
+
+  /// Actually finish the GPU raster before scheduling the next idle job;
+  /// toImageSync returns a deferred image whose first draw can still stall.
+  static Future<void> warm(
+    _ArtPainter painter,
+    int pixels,
+    bool Function() current,
+  ) async {
+    final key = _key(painter, pixels);
+    if (_images.containsKey(key) || !current()) return;
+    final full = _fullSize(pixels);
+    final picture = _picture(painter, full);
+    try {
+      final image = await picture.toImage(full, full);
+      // The menu may have opened or the look may have changed meanwhile.
+      if (_images.containsKey(key) || !current()) {
+        image.dispose();
+      } else {
+        _remember(key, image);
+      }
+    } catch (_) {
+      // The usual on-demand paint is still available if warmup fails.
+    } finally {
+      picture.dispose();
+    }
   }
 }
 
@@ -1528,59 +1576,97 @@ class _DashedNotchPainter extends CustomPainter {
       stroke != old.stroke || fill != old.fill || gradient != old.gradient;
 }
 
-/// The size menu rows draw their artwork at, so warmed bitmaps match.
-const menuArtSize = 36.8;
+/// The exact size and special tint used by menu artwork. Both painting and
+/// prewarming use these values to avoid a cache miss at first navigation.
+const menuArtSize = 30.0;
+const menuProTint = Color(0xfff2a900);
 
-/// Pieces the app shows soon after starting: the More page menu, and the
-/// empty transactions list.
-const _warmJobs = [
-  (EmptyArt.wallet, menuArtSize),
-  (EmptyArt.grid, menuArtSize),
-  (EmptyArt.swapCards, menuArtSize),
-  (EmptyArt.bank, menuArtSize),
-  (EmptyArt.calendar, menuArtSize),
-  (EmptyArt.upload, menuArtSize),
-  (EmptyArt.sparkles, menuArtSize),
-  (EmptyArt.gear, menuArtSize),
-  (EmptyArt.history, menuArtSize),
-  (EmptyArt.help, menuArtSize),
-  (EmptyArt.info, menuArtSize),
-  (EmptyArt.premium, menuArtSize),
-  (EmptyArt.receipt, 96.0),
-  (EmptyArt.search, 96.0),
+/// The More and Settings icons are warmed first, followed by the artwork of
+/// deeper menus. The cache key includes size, accent, brightness and style.
+const _priorityMenuArt = [
+  EmptyArt.premium,
+  EmptyArt.wallet,
+  EmptyArt.grid,
+  EmptyArt.calendar,
+  EmptyArt.handshake,
+  EmptyArt.bank,
+  EmptyArt.chart,
+  EmptyArt.chat,
+  EmptyArt.download,
+  EmptyArt.sparkles,
+  EmptyArt.check,
+  EmptyArt.gear,
+  EmptyArt.history,
+  EmptyArt.help,
+  EmptyArt.palette,
+  EmptyArt.currency,
+  EmptyArt.qr,
+  EmptyArt.bell,
+  EmptyArt.vibration,
+  EmptyArt.cloud,
+  EmptyArt.folder,
+  EmptyArt.lock,
+  EmptyArt.info,
 ];
 
-final _warmed = <(int, bool, double)>{};
-
-/// Draws the artwork shown most into the cache ahead of time, lazily: it
-/// starts after the first frame and draws one piece after each frame the
-/// app draws anyway, so it never adds work to a frame. Runs once per accent,
-/// brightness and pixel ratio; pieces already drawn are skipped.
-void warmEmptyArt(BuildContext context) {
+/// Draw a single lazily scheduled bitmap per idle task. Unlike a post-frame
+/// callback this does not run in the middle of the page transition or scroll
+/// animation. A stale theme job stops without occupying the new theme's cache.
+Future<void> warmEmptyArt(
+  BuildContext context, {
+  required bool Function() current,
+}) async {
   if (!usesGlass(context)) return;
   final theme = Theme.of(context);
   final tint = theme.colorScheme.primary;
   final dark = theme.brightness == Brightness.dark;
   final ratio = MediaQuery.maybeDevicePixelRatioOf(context) ?? 1;
-  if (!_warmed.add((tint.toARGB32(), dark, ratio))) return;
-  // One piece after each frame the app draws anyway: no timers, no extra
-  // frames, and nothing at all while the app sits still.
-  var next = 0;
-  void step(Duration _) {
-    if (next >= _warmJobs.length) return;
-    final (art, size) = _warmJobs[next++];
-    _ArtCache.image(
-      _ArtPainter(art, tint, dark: dark, pixelRatio: ratio),
-      (size * ratio).ceil(),
+  final jobs = <(EmptyArt, double, Color)>[
+    if (usesAurora(context)) ...[
+      (EmptyArt.premium, menuArtSize, menuProTint),
+      for (final art in _priorityMenuArt) (art, menuArtSize, tint),
+      // The Security page uses 40dp GlassGlyphs, rather than menu tiles.
+      for (final art in [
+        EmptyArt.eyeOff,
+        EmptyArt.fingerprint,
+        EmptyArt.lock,
+        EmptyArt.phone,
+        EmptyArt.layers,
+        EmptyArt.history,
+      ])
+        (art, 40 * .92, tint),
+      // Fixed-tint variants used by nested data, sync and Pro menus.
+      (EmptyArt.phone, menuArtSize, coral),
+      (EmptyArt.cloudOff, menuArtSize, coral),
+      (EmptyArt.lock, 42 * .88, green),
+      (EmptyArt.sparkles, menuArtSize, const Color(0xff7c4dff)),
+      (EmptyArt.pie, menuArtSize, const Color(0xff0f9d7a)),
+      (EmptyArt.palette, menuArtSize, const Color(0xffe0457b)),
+      (EmptyArt.noAds, menuArtSize, const Color(0xffe8830c)),
+      (EmptyArt.star, menuArtSize, menuProTint),
+      for (final art in _byIcon.values.toSet().difference(
+        _priorityMenuArt.toSet(),
+      ))
+        (art, menuArtSize, tint),
+    ],
+    (EmptyArt.receipt, 96.0, tint),
+    (EmptyArt.search, 96.0, tint),
+  ];
+  for (final (art, size, color) in jobs) {
+    if (!current()) return;
+    final ready = await SchedulerBinding.instance.scheduleTask<Future<void>>(
+      () => _ArtCache.warm(
+        _ArtPainter(art, color, dark: dark, pixelRatio: ratio),
+        (size * ratio).ceil(),
+        current,
+      ),
+      Priority.idle,
     );
-    SchedulerBinding.instance.addPostFrameCallback(step);
+    await ready;
   }
-
-  SchedulerBinding.instance.addPostFrameCallback(step);
 }
 
-/// Warms the artwork cache for the current theme once the app is up; see
-/// [warmEmptyArt]. Wrap the app's content in it.
+/// Warms the artwork cache for the current theme after the first frame.
 class EmptyArtWarmup extends StatefulWidget {
   const EmptyArtWarmup({super.key, required this.child});
   final Widget child;
@@ -1590,10 +1676,28 @@ class EmptyArtWarmup extends StatefulWidget {
 }
 
 class _EmptyArtWarmupState extends State<EmptyArtWarmup> {
+  (int, Brightness, double, bool, bool)? _look;
+  int _generation = 0;
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    warmEmptyArt(context);
+    if (isFlutterTest) return;
+    final theme = Theme.of(context);
+    final look = (
+      theme.colorScheme.primary.toARGB32(),
+      theme.brightness,
+      MediaQuery.maybeDevicePixelRatioOf(context) ?? 1,
+      usesAurora(context),
+      usesGlass(context),
+    );
+    if (_look == look) return;
+    _look = look;
+    final generation = ++_generation;
+    bool current() => mounted && generation == _generation;
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      if (current()) warmEmptyArt(context, current: current);
+    });
   }
 
   @override

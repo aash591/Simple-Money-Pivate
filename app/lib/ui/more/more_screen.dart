@@ -18,6 +18,7 @@ import '../../state/home_layout.dart';
 import '../../state/upi_settings.dart';
 import '../components/common.dart';
 import '../components/menu_list.dart';
+import '../components/empty_art.dart' show menuProTint;
 import '../components/feature_page.dart';
 import '../components/status_bar_blur_scope.dart';
 import 'activity/activity_log_screen.dart';
@@ -166,7 +167,7 @@ class MoreScreen extends StatelessWidget {
 
   Widget _proRow(BuildContext context) => MenuRow(
     icon: Icons.workspace_premium_rounded,
-    tint: const Color(0xfff2a900),
+    tint: menuProTint,
     highlight: true,
     title: 'SimpleMoney Pro',
     onTap: () =>

@@ -11,9 +11,6 @@ const _tileSize = 36.0;
 const _rowPadding = 16.0;
 const _tileGap = 14.0;
 
-/// Aurora's glass artwork, a little smaller than the tile it sits in.
-const _artSize = 30.0;
-
 /// A card of [MenuRow]s under an optional small [label], with a divider
 /// between rows that starts where their text does.
 class MenuGroup extends StatelessWidget {
@@ -86,7 +83,7 @@ class MenuIconTile extends StatelessWidget {
       return SizedBox.square(
         dimension: _tileSize,
         child: Center(
-          child: EmptyArtwork(art, size: _artSize, tint: tint),
+          child: EmptyArtwork(art, size: menuArtSize, tint: tint),
         ),
       );
     }
