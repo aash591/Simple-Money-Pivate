@@ -754,19 +754,16 @@ void main() {
       expect(find.text('Change rate'), findsOneWidget);
       await tester.tap(find.text('Edit loan'));
       await tester.pumpAndSettle();
-      // Existing loans open directly on review, with recorded terms locked.
-      expect(find.text('Review your changes'), findsOneWidget);
+      // Only fields that can really change are shown, with no financial summary.
+      expect(find.text('Editable details'), findsOneWidget);
+      expect(find.text('Correct original setup'), findsNothing);
       expect(find.byTooltip('Change loan amount'), findsNothing);
       expect(find.byTooltip('Change interest'), findsNothing);
-      await tester.tap(find.byTooltip('Edit loan name'));
-      await tester.pumpAndSettle();
-      expect(find.text('Name your loan'), findsOneWidget);
+      expect(find.text('Loan terms'), findsNothing);
+      expect(find.text('Repayment account'), findsOneWidget);
+      expect(find.text('Reminders'), findsOneWidget);
       await tester.enterText(find.byType(TextField).first, 'Local bank');
-      await tester.tap(find.widgetWithText(GlassButton, 'Save'));
       await tester.pumpAndSettle();
-      expect(find.text('Review your changes'), findsOneWidget);
-      expect(find.text('View more details'), findsNothing);
-      expect(find.byTooltip('Change repay from'), findsOneWidget);
       await tester.tap(find.widgetWithText(GlassButton, 'Save changes'));
       await tester.pumpAndSettle();
       expect(find.byType(LoanDetailScreen), findsOneWidget);
@@ -855,6 +852,12 @@ void main() {
       await (FontLoader(
         'Roboto',
       )..addFont(Future.value(ByteData.sublistView(bytes)))).load();
+      for (final font in ['Manrope', 'Inter']) {
+        final data = await File('assets/fonts/$font.ttf').readAsBytes();
+        await (FontLoader(
+          font,
+        )..addFont(Future.value(ByteData.sublistView(data)))).load();
+      }
       final icons = await File(
         'build/unit_test_assets/fonts/MaterialIcons-Regular.otf',
       ).readAsBytes();
@@ -914,6 +917,14 @@ void main() {
     await capture('detail');
     await tester.tap(find.byTooltip('More options'));
     await capture('menu');
+    await tester.tap(find.text('Edit loan'));
+    await capture('edit-existing');
+    expect(find.text('Editable details'), findsOneWidget);
+    expect(find.text('Correct original setup'), findsNothing);
+    Navigator.of(tester.element(find.byType(LoanFlowScreen))).pop();
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('More options'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Change rate'));
     await capture('rate-sheet');
     await tester.tap(find.text('Cancel'));

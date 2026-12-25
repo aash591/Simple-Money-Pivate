@@ -280,6 +280,7 @@ class LoanRepository {
   /// Whether every answer that set up [loan] can still be rewritten: nothing
   /// has been recorded against it, so no payment depends on its terms.
   static bool canRestate(Loan loan) =>
+      !loan.closed &&
       loan.events.isEmpty &&
       loan.terms.tracked &&
       loan.terms.paidBefore == 0 &&
@@ -340,7 +341,7 @@ class LoanRepository {
     Loan loan, {
     required String lender,
     required String icon,
-    required int accountId,
+    required int? accountId,
     required bool remind,
     String? asset,
     String? assetIcon,
@@ -355,7 +356,7 @@ class LoanRepository {
       'assetIcon': ?assetIcon,
     });
     terms.validate();
-    await _account(accountId, terms);
+    if (accountId != null) await _account(accountId, terms);
     await database.customUpdate(
       'UPDATE loans SET payload = ?, account_id = ? WHERE id = ?',
       variables: [

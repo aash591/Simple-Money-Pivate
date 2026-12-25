@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 
@@ -77,6 +78,8 @@ class _LoanFlowScreenState extends State<LoanFlowScreen> {
   final _completed = <_Step>{};
   String _amount = '', _icon = 'bank';
   String? _assetIcon, _error;
+  String? _initialSetup;
+  int? _initialReceivedIn;
   int? _accountId, _receivedIn;
   bool _loadingReceivedAccount = false;
   String? _receivedAccountError;
@@ -110,6 +113,7 @@ class _LoanFlowScreenState extends State<LoanFlowScreen> {
   /// Editing a loan that already has payments recorded: its money answers
   /// shaped that history, so only its name, account and reminders can change.
   bool get _locked => _editing && !LoanRepository.canRestate(widget.editing!);
+  bool get _closed => widget.editing?.closed ?? false;
   List<Account> get _accounts => widget.store.accountStore.accounts
       .where(
         (a) =>
@@ -120,8 +124,9 @@ class _LoanFlowScreenState extends State<LoanFlowScreen> {
       .toList();
   Account? get _account =>
       _accounts.where((a) => a.id == _accountId).firstOrNull;
-  int get _digits => _account?.digits ?? 2;
-  String get _currency => _account?.currency ?? 'INR';
+  int get _digits => _account?.digits ?? widget.editing?.terms.digits ?? 2;
+  String get _currency =>
+      _account?.currency ?? widget.editing?.terms.currency ?? 'INR';
   int get _principal => parseAccountAmount(_amount, _digits) ?? 0;
   bool get _rateKnown => _interestKind != _InterestKind.unknown;
   double get _annualRate => switch (_interestKind) {
@@ -182,10 +187,13 @@ class _LoanFlowScreenState extends State<LoanFlowScreen> {
   @override
   void initState() {
     super.initState();
-    _accountId = widget.editing?.accountId ?? _accounts.firstOrNull?.id;
+    _accountId = _editing
+        ? widget.editing!.accountId
+        : _accounts.firstOrNull?.id;
     final loan = widget.editing;
     if (loan != null) {
       _prefill(loan);
+      if (!_locked) _initialSetup = _setupFingerprint();
       _step = _Step.review;
     }
   }
@@ -251,8 +259,8 @@ class _LoanFlowScreenState extends State<LoanFlowScreen> {
     if (t.chargesMinor > 0) _fees.text = minor(t.chargesMinor);
     _deducted = t.chargesDeducted;
     _completed.addAll(_Step.values);
-    if (loan.disbursalId case final id?) {
-      _loadReceivedAccount(id);
+    if (!_locked && loan.disbursalId != null) {
+      _loadReceivedAccount(loan.disbursalId!);
     }
   }
 
@@ -262,7 +270,11 @@ class _LoanFlowScreenState extends State<LoanFlowScreen> {
     _loadingReceivedAccount = true;
     try {
       final account = await widget.store.repository.transactionAccount(id);
-      if (mounted) setState(() => _receivedIn = account);
+      if (mounted)
+        setState(() {
+          _receivedIn = account;
+          _initialReceivedIn = account;
+        });
     } catch (_) {
       if (mounted) {
         setState(
@@ -293,7 +305,8 @@ class _LoanFlowScreenState extends State<LoanFlowScreen> {
   }
 
   LoanTerms _terms({bool validate = true}) {
-    if (_account == null) throw ArgumentError('Choose a repayment account.');
+    if (_account == null && (validate || !_editing))
+      throw ArgumentError('Choose a repayment account.');
     final terms = LoanTerms(
       lender: _name.text,
       kind: widget.editing?.terms.kind ?? LoanKind.other,
@@ -331,6 +344,22 @@ class _LoanFlowScreenState extends State<LoanFlowScreen> {
     if (validate) terms.validate();
     return terms;
   }
+
+  String _setupFingerprint() {
+    final data = _terms(validate: false).toJson()
+      ..remove('lender')
+      ..remove('icon')
+      ..remove('asset')
+      ..remove('assetIcon')
+      ..remove('remind');
+    return jsonEncode(data);
+  }
+
+  bool get _setupChanged =>
+      !_locked &&
+      _editing &&
+      (_setupFingerprint() != _initialSetup ||
+          _receivedIn != _initialReceivedIn);
 
   /// Why Continue can't go on yet — shown when it is tapped too early, and
   /// kept up to date while the answer is fixed. Null once the step is ready.
@@ -392,7 +421,8 @@ class _LoanFlowScreenState extends State<LoanFlowScreen> {
           }
         }
       case _Step.account:
-        if (_account == null) return 'Choose the account you repay from.';
+        if (_account == null && !(_locked && widget.editing!.accountId == null))
+          return 'Choose the account you repay from.';
       case _Step.review:
         break;
     }
@@ -542,19 +572,34 @@ class _LoanFlowScreenState extends State<LoanFlowScreen> {
 
   Future<void> _save() async {
     if (_loadingReceivedAccount || _receivedAccountError != null) return;
-    for (final step in _steps) {
+    final metadataOnly = _editing && (_locked || !_setupChanged);
+    for (final step in metadataOnly ? const [_Step.name] : _steps) {
       final missing = _missingFor(step);
       if (missing != null) {
         setState(() => _error = missing);
         return;
       }
     }
+    if (_editing &&
+        !metadataOnly &&
+        (widget.editing!.disbursalId != null ||
+            widget.editing!.chargesId != null)) {
+      final confirmed = await showConfirmationAlert(
+        context,
+        title: 'Update original loan setup?',
+        message: 'The linked opening transaction or fees may change. Recorded repayments are protected.',
+        confirmLabel: 'Update setup',
+        cancelLabel: 'Cancel',
+        destructive: false,
+      );
+      if (!mounted || !confirmed) return;
+    }
     setState(() {
       _saving = true;
       _error = null;
     });
     try {
-      if (_locked) {
+      if (metadataOnly) {
         await widget.store.save(
           () => widget.store.repository.edit(
             widget.editing!,
@@ -562,7 +607,7 @@ class _LoanFlowScreenState extends State<LoanFlowScreen> {
             icon: _icon,
             asset: _asset.text.trim().isEmpty ? null : _asset.text,
             assetIcon: _assetIcon,
-            accountId: _accountId!,
+            accountId: _accountId,
             remind: _remind,
           ),
         );
@@ -584,7 +629,7 @@ class _LoanFlowScreenState extends State<LoanFlowScreen> {
                 ),
         );
       }
-      if (_remind) await widget.store.reminders.requestPermission();
+      if (_remind && !_closed) await widget.store.reminders.requestPermission();
       if (!mounted) return;
       showAppToast(context, _editing ? 'Loan updated' : 'Loan added');
       Navigator.pop(context);
@@ -618,7 +663,10 @@ class _LoanFlowScreenState extends State<LoanFlowScreen> {
     if (result != null && mounted) setState(() => apply(result));
   }
 
-  Future<void> _pickAccount({bool received = false}) async {
+  Future<void> _pickAccount({
+    bool received = false,
+    bool sameCurrency = false,
+  }) async {
     final result = await showChoiceListSheet<int>(
       context,
       title: received ? 'Record money received' : 'Repayment account',
@@ -631,7 +679,9 @@ class _LoanFlowScreenState extends State<LoanFlowScreen> {
             label: 'Do not add money to an account',
           ),
         for (final a in _accounts.where(
-          (a) => !received || (a.currency == _currency && a.digits == _digits),
+          (a) =>
+              !(received || sameCurrency) ||
+              (a.currency == _currency && a.digits == _digits),
         ))
           ChoiceItem(
             value: a.id,
@@ -648,6 +698,14 @@ class _LoanFlowScreenState extends State<LoanFlowScreen> {
             ))?.id,
     );
     if (result == null || !mounted) return;
+    if ((_locked || sameCurrency) &&
+        !_accounts.any(
+          (a) =>
+              a.id == result && a.currency == _currency && a.digits == _digits,
+        )) {
+      showAppToast(context, 'Choose an account in the loan currency.');
+      return;
+    }
     setState(() {
       if (received) {
         _receivedIn = result == -1 ? null : result;
@@ -1069,39 +1127,39 @@ class _LoanFlowScreenState extends State<LoanFlowScreen> {
     _Step.history => _historyPage(),
     _Step.repayment => _repaymentPage(),
     _Step.account => _accountPage(),
-    _Step.review => _locked ? _lockedReview() : _reviewPage(),
+    _Step.review => _editing ? _editingReview() : _reviewPage(),
   };
-  Widget _namePage() => _body('Name your loan', [
-    TransactionDetailsCard(
-      rows: [
-        TransactionTextRow(
-          icon: Icons.account_balance_outlined,
-          label: 'Lender or loan name',
-          hintText: 'Type a name',
-          controller: _name,
-          maxLength: 40,
-          onChanged: (_) => setState(() {}),
-          leading: SheetIconTile(child: AppIcon(_icon, size: 30)),
-          onIconTap: () => _pickIcon(false),
-          iconTooltip: 'Change loan icon',
-        ),
-        TransactionTextRow(
-          icon: Icons.shopping_bag_outlined,
-          label: 'What it paid for',
-          hintText: 'Optional — a car, a phone',
-          controller: _asset,
-          maxLength: 40,
-          onChanged: (_) => setState(() {}),
-          leading: _assetIcon == null
-              ? null
-              : SheetIconTile(child: AppIcon(_assetIcon, size: 30)),
-          onIconTap: () => _pickIcon(true),
-          iconTooltip: 'Change item icon',
-        ),
-      ],
+  List<Widget> _nameRows() => [
+    TransactionTextRow(
+      icon: Icons.account_balance_outlined,
+      label: 'Lender or loan name',
+      hintText: 'Type a name',
+      controller: _name,
+      maxLength: 40,
+      onChanged: (_) => setState(() {}),
+      leading: SheetIconTile(child: AppIcon(_icon, size: 30)),
+      onIconTap: () => _pickIcon(false),
+      iconTooltip: 'Change loan icon',
     ),
+    TransactionTextRow(
+      icon: Icons.shopping_bag_outlined,
+      label: 'What it paid for',
+      hintText: 'Optional — a car, a phone',
+      controller: _asset,
+      maxLength: 40,
+      onChanged: (_) => setState(() {}),
+      leading: _assetIcon == null
+          ? null
+          : SheetIconTile(child: AppIcon(_assetIcon, size: 30)),
+      onIconTap: () => _pickIcon(true),
+      iconTooltip: 'Change item icon',
+    ),
+  ];
+
+  Widget _namePage() => _body('Name your loan', [
+    TransactionDetailsCard(rows: _nameRows()),
     const LoanNote('Tap an icon to change it.'),
-  ], caption: 'For example, “HDFC home loan” or “Loan from Ravi”.');
+  ], caption: 'For example, "HDFC home loan" or "Loan from Ravi".');
   Widget _amountPage() => _body('How much did you borrow?', [
     AmountDisplayCard(
       amount: AmountTyping.display(
@@ -1570,11 +1628,106 @@ class _LoanFlowScreenState extends State<LoanFlowScreen> {
     ],
   );
 
-  Widget _lockedReview() {
+  Widget _editingReview() {
     final loan = widget.editing!;
-    return _body('Review your changes', [
-      _overview(loan, loan.unpaidInterestAt(_today)),
-    ], caption: 'Only the name, account and reminders can change.');
+    Widget correction(
+      String name,
+      String value,
+      _Step step,
+      IconData icon, {
+      String? hint,
+    }) => Tooltip(
+      message: hint ?? 'Change ${name.toLowerCase()}',
+      child: _row(name, value, () => _editStep(step), icon: icon),
+    );
+    return _body('Editable details', [
+      _label('Loan identity'),
+      TransactionDetailsCard(rows: _nameRows()),
+      if (!_closed) ...[
+        _label('Future payments'),
+        TransactionDetailsCard(
+          rows: [
+            _row(
+              'Repayment account',
+              _account?.name ?? 'Not selected',
+              () => _pickAccount(sameCurrency: true),
+              icon: Icons.account_balance_wallet_outlined,
+            ),
+            if (loan.terms.mode.amortises ||
+                loan.terms.maturityDate != null ||
+                loan.terms.interestReminderDate != null ||
+                (!_locked &&
+                    (_fixed == true ||
+                        _finalDue != null ||
+                        _interestReminder != null)))
+              AppToggleTile(
+                secondary: const SheetIconTile(
+                  icon: Icons.notifications_outlined,
+                ),
+                title: const Text('Reminders'),
+                subtitle: const Text('2 days before and on due day'),
+                value: _remind,
+                onChanged: (v) => setState(() => _remind = v),
+              ),
+          ],
+        ),
+      ],
+      if (!_locked && !_closed) ...[
+        _label('Correct original setup'),
+        const LoanNote(
+          'No payments have been recorded. You can correct these original details. Linked opening entries may be updated.',
+        ),
+        TransactionDetailsCard(
+          rows: [
+            correction(
+              'Loan amount',
+              _money(_principal),
+              _Step.amount,
+              Icons.currency_exchange_rounded,
+            ),
+            correction(
+              'Interest',
+              _rateLabel,
+              _Step.interest,
+              Icons.percent_rounded,
+            ),
+            correction(
+              'Loan term',
+              _termLabel,
+              _Step.term,
+              Icons.calendar_month_outlined,
+            ),
+            correction(
+              'Opening position',
+              _existing == true
+                  ? '${_money(_parse(_principalLeft) ?? 0)} unpaid'
+                  : 'No previous payments',
+              _Step.history,
+              Icons.history_rounded,
+            ),
+            correction(
+              'Repayment',
+              _fixed == true ? '${_money(_instalment)} monthly' : 'Flexible',
+              _Step.repayment,
+              Icons.event_repeat_rounded,
+              hint: 'Change repayment',
+            ),
+            if (_existing != true)
+              correction(
+                'Disbursement and fees',
+                _receivedIn == null
+                    ? 'No disbursement recorded'
+                    : 'Money received recorded',
+                _Step.account,
+                Icons.receipt_long_outlined,
+              ),
+          ],
+        ),
+      ] else if (!loan.closed)
+        const LoanNote(
+          'Past terms and payments stay unchanged. Use Change rate for a new interest rate.',
+        ),
+    ]);
   }
 
   static String _termText(int months) => months % 12 == 0

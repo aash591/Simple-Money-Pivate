@@ -822,10 +822,10 @@ void main() {
       Future<void> saveField() async {
         await tester.tap(find.widgetWithText(GlassButton, 'Save'));
         await tester.pumpAndSettle();
-        expect(find.text('Review your changes'), findsOneWidget);
+        expect(find.text('Editable details'), findsOneWidget);
       }
 
-      expect(find.text('Review your changes'), findsOneWidget);
+      expect(find.text('Editable details'), findsOneWidget);
       await edit('loan amount');
       expect(find.text('₹1,200'), findsWidgets);
       await tester.tap(
@@ -838,7 +838,7 @@ void main() {
       await edit('interest');
       await tester.enterText(find.widgetWithText(TextField, '12'), '10');
       await saveField();
-      await edit('monthly emi', 'repayment');
+      await edit('repayment');
       await tester.enterText(
         find.descendant(
           of: find.byKey(const ValueKey('Monthly instalment')),
@@ -847,11 +847,14 @@ void main() {
         '',
       );
       await saveField();
-      await edit('repay from');
+      await edit('disbursement and fees');
       expect(find.text('Record money received'), findsOneWidget);
       expect(find.text('Cash'), findsWidgets);
       await saveField();
       await tester.tap(find.widgetWithText(GlassButton, 'Save changes'));
+      await tester.pumpAndSettle();
+      expect(find.text('Update original loan setup?'), findsOneWidget);
+      await tester.tap(find.text('Update setup'));
       await tester.pumpAndSettle();
       final saved = await current();
       expect(saved.terms.principal, 1200000);
@@ -864,6 +867,89 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'metadata-only edit keeps original disbursal and fees unchanged',
+    (tester) async {
+      final loans = await store();
+      final start = DateTime(2026, 1, 1);
+      final originalTerms = LoanTerms.fromJson({
+        ...terms(charges: 500).toJson(),
+        'startDate': start.toIso8601String(),
+        'snapshotDate': start.toIso8601String(),
+      });
+      await repository.add(originalTerms, cash, receivedIn: cash);
+      await loans.load();
+      final original = await current();
+      final originalBalance = await balance();
+      expect(LoanRepository.canRestate(original), isTrue);
+      expect(original.disbursalId, isNotNull);
+      expect(original.chargesId, isNotNull);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: appTheme(Brightness.dark),
+          home: LoanFlowScreen(store: loans, editing: original),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Editable details'), findsOneWidget);
+      expect(find.text('Correct original setup'), findsOneWidget);
+      expect(find.text('Total balance'), findsNothing);
+      await tester.enterText(find.byType(TextField).first, 'Renamed bank');
+      await tester.tap(find.widgetWithText(GlassButton, 'Save changes'));
+      await tester.pumpAndSettle();
+      expect(find.text('Update original loan setup?'), findsNothing);
+      final saved = await current();
+      expect(saved.terms.lender, 'Renamed bank');
+      expect(saved.disbursalId, original.disbursalId);
+      expect(saved.chargesId, original.chargesId);
+      expect(saved.terms.toJson(), {
+        ...original.terms.toJson(),
+        'lender': 'Renamed bank',
+      });
+      expect(await balance(), originalBalance);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('closed loan exposes only identity, including detached account', (
+    tester,
+  ) async {
+    final loans = await store();
+    await repository.add(terms(), cash);
+    final active = await current();
+    await repository.record(
+      active,
+      kind: LoanEventKind.closure,
+      date: DateTime(2026, 1, 31),
+      accountId: cash,
+      amount: active.outstanding,
+    );
+    await repository.detachAccount(cash);
+    await loans.load();
+    final original = await current();
+    expect(original.closed, isTrue);
+    expect(original.accountId, isNull);
+    expect(LoanRepository.canRestate(original), isFalse);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: LoanFlowScreen(store: loans, editing: original),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Editable details'), findsOneWidget);
+    expect(find.text('Correct original setup'), findsNothing);
+    expect(find.text('Repayment account'), findsNothing);
+    expect(find.text('Reminders'), findsNothing);
+    await tester.enterText(find.byType(TextField).first, 'Archived loan');
+    await tester.tap(find.widgetWithText(GlassButton, 'Save changes'));
+    await tester.pumpAndSettle();
+    final saved = await current();
+    expect(saved.terms.lender, 'Archived loan');
+    expect(saved.accountId, isNull);
+    expect(saved.closed, isTrue);
+    expect(saved.events.length, original.events.length);
+  });
 
   testWidgets(
     'Add loan flow saves typed lender and repayment account on a narrow screen',
@@ -1142,19 +1228,16 @@ void main() {
       expect(find.text('Change rate'), findsOneWidget);
       await tester.tap(find.text('Edit loan'));
       await tester.pumpAndSettle();
-      // Existing loans open directly on review, with recorded terms locked.
-      expect(find.text('Review your changes'), findsOneWidget);
+      // Only fields that can really change are shown, with no financial summary.
+      expect(find.text('Editable details'), findsOneWidget);
+      expect(find.text('Correct original setup'), findsNothing);
       expect(find.byTooltip('Change loan amount'), findsNothing);
       expect(find.byTooltip('Change interest'), findsNothing);
-      await tester.tap(find.byTooltip('Edit loan name'));
-      await tester.pumpAndSettle();
-      expect(find.text('Name your loan'), findsOneWidget);
+      expect(find.text('Loan terms'), findsNothing);
+      expect(find.text('Repayment account'), findsOneWidget);
+      expect(find.text('Reminders'), findsOneWidget);
       await tester.enterText(find.byType(TextField).first, 'Local bank');
-      await tester.tap(find.widgetWithText(GlassButton, 'Save'));
       await tester.pumpAndSettle();
-      expect(find.text('Review your changes'), findsOneWidget);
-      expect(find.text('View more details'), findsNothing);
-      expect(find.byTooltip('Change repay from'), findsOneWidget);
       await tester.tap(find.widgetWithText(GlassButton, 'Save changes'));
       await tester.pumpAndSettle();
       expect(find.byType(LoanDetailScreen), findsOneWidget);
