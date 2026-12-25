@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:simple_money/state/vibration_settings.dart';
 
 import 'app_toggle.dart';
 
@@ -221,7 +222,9 @@ class MenuSwitchRow extends StatelessWidget {
     this.subtitle,
     required this.value,
     required this.onChanged,
+    this.haptic = true,
   });
+  final bool haptic;
   final IconData icon;
   final String title;
   final String? subtitle;
@@ -233,8 +236,13 @@ class MenuSwitchRow extends StatelessWidget {
     icon: icon,
     title: title,
     subtitle: subtitle,
-    onTap: onChanged == null ? null : () => onChanged!(!value),
-    trailing: AppToggle(value: value, onChanged: onChanged),
+    onTap: onChanged == null
+        ? null
+        : () {
+            if (haptic) VibrationSettings.toggle(!value);
+            onChanged!(!value);
+          },
+    trailing: AppToggle(value: value, onChanged: onChanged, haptic: haptic),
   );
 }
 

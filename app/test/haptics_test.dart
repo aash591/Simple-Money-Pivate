@@ -1,5 +1,6 @@
 import 'package:simple_money/ui/components/app_toggle.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -61,7 +62,109 @@ void main() {
     await tester.tap(vibrations);
     await tester.pumpAndSettle();
     await VibrationSettings.selectionClick();
-    expect(feedback, ['HapticFeedbackType.selectionClick']);
+    expect(feedback, ['selection']);
+  });
+
+  test('semantic effects are distinct and respect the app switch', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    Future<void> exercise() async {
+      await VibrationSettings.softTick();
+      await VibrationSettings.selectionClick();
+      await VibrationSettings.sliderTick();
+      await VibrationSettings.toggle(true);
+      await VibrationSettings.toggle(false);
+      await VibrationSettings.lightImpact();
+      await VibrationSettings.pickup();
+      await VibrationSettings.confirm();
+      await VibrationSettings.reject();
+    }
+
+    await exercise();
+    expect(feedback, [
+      'softTick',
+      'selection',
+      'sliderTick',
+      'toggleOn',
+      'toggleOff',
+      'impact',
+      'pickup',
+      'confirm',
+      'reject',
+    ]);
+    feedback.clear();
+    await VibrationSettings.instance.setEnabled(false);
+    await exercise();
+    expect(feedback, isEmpty);
+  });
+
+  testWidgets('shared toggle and row emit exactly one directional effect', (
+    tester,
+  ) async {
+    bool value = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: StatefulBuilder(
+            builder: (context, setState) => MenuSwitchRow(
+              icon: Icons.tune,
+              title: 'Test switch',
+              value: value,
+              onChanged: (next) => setState(() => value = next),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.byType(AppToggle));
+    await tester.pumpAndSettle();
+    expect(value, isTrue);
+    await tester.tap(find.text('Test switch'));
+    await tester.pumpAndSettle();
+    expect(value, isFalse);
+    expect(feedback, ['toggleOn', 'toggleOff']);
+  });
+
+  testWidgets('dim slider ticks on a changed detent, not repaint or sync', (
+    tester,
+  ) async {
+    var value = .5;
+    late StateSetter update;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: StatefulBuilder(
+            builder: (context, setState) {
+              update = setState;
+              return Center(
+                child: SizedBox(
+                  width: 280,
+                  child: AppDimSlider(
+                    value: value,
+                    divisions: 10,
+                    onChanged: (next) => setState(() => value = next),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+    final slider = find.byType(Slider);
+    final rect = tester.getRect(slider);
+    await tester.tapAt(Offset(rect.right - 24, rect.center.dy));
+    await tester.pumpAndSettle();
+    expect(value, 1);
+    expect(feedback, ['sliderTick']);
+    update(() => value = .3);
+    await tester.pumpAndSettle();
+    expect(feedback, ['sliderTick']);
+    await VibrationSettings.instance.setEnabled(false);
+    await tester.tapAt(Offset(rect.left + 24, rect.center.dy));
+    await tester.pumpAndSettle();
+    expect(value, 0);
+    expect(feedback, ['sliderTick']);
   });
 
   testWidgets('keypad ticks once, disabled decimal stays silent', (

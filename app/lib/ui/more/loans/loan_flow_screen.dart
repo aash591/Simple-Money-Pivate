@@ -1,3 +1,5 @@
+import 'package:simple_money/state/vibration_settings.dart';
+
 import 'dart:async';
 import 'dart:convert';
 
@@ -631,6 +633,7 @@ class _LoanFlowScreenState extends State<LoanFlowScreen> {
       }
       if (_remind && !_closed) await widget.store.reminders.requestPermission();
       if (!mounted) return;
+      VibrationSettings.confirm();
       showAppToast(context, _editing ? 'Loan updated' : 'Loan added');
       Navigator.pop(context);
       unawaited(AdGate.instance.after(AdMoment.loan));

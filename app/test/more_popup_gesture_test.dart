@@ -77,15 +77,15 @@ void main() {
       final selected = <int>[];
       final haptics = <MethodCall>[];
       tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-        SystemChannels.platform,
+        const MethodChannel('simple_money/haptics'),
         (call) async {
-          if (call.method == 'HapticFeedback.vibrate') haptics.add(call);
+          if (call.method == 'selection') haptics.add(call);
           return null;
         },
       );
       addTearDown(
         () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-          SystemChannels.platform,
+          const MethodChannel('simple_money/haptics'),
           null,
         ),
       );
@@ -128,9 +128,7 @@ void main() {
       await tester.pump();
       expect(background('Edit'), isNot(Colors.transparent));
       expect(background('Settings'), Colors.transparent);
-      expect(haptics.map((call) => call.arguments), [
-        'HapticFeedbackType.selectionClick',
-      ]);
+      expect(haptics.map((call) => call.method), ['selection']);
       await press.moveBy(const Offset(1, 2));
       await tester.pump();
       expect(haptics, hasLength(1));

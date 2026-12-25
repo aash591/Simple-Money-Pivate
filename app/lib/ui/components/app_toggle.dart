@@ -1,5 +1,7 @@
 import 'dart:math' as math;
 
+import 'package:simple_money/state/vibration_settings.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
@@ -10,7 +12,14 @@ import 'glass_control_thumb.dart';
 /// inspired by the proportions of Convx's Cupertino controls. The thumb
 /// follows drags directly and settles without overshooting.
 class AppToggle extends StatefulWidget {
-  const AppToggle({super.key, required this.value, required this.onChanged});
+  const AppToggle({
+    super.key,
+    required this.value,
+    required this.onChanged,
+    this.haptic = true,
+  });
+
+  final bool haptic;
 
   final bool value;
   final ValueChanged<bool>? onChanged;
@@ -70,6 +79,7 @@ class _AppToggleState extends State<AppToggle> with TickerProviderStateMixin {
     // for authentication or another confirmation, so let its update settle
     // the control rather than permanently displaying an optimistic value.
     _settle(widget.value);
+    if (widget.haptic) VibrationSettings.toggle(next);
     widget.onChanged!(next);
   }
 
@@ -265,7 +275,12 @@ class AppToggleTile extends StatelessWidget {
       title: title,
       subtitle: subtitle,
       enabled: onChanged != null,
-      onTap: onChanged == null ? null : () => onChanged!(!value),
+      onTap: onChanged == null
+          ? null
+          : () {
+              VibrationSettings.toggle(!value);
+              onChanged!(!value);
+            },
       trailing: AppToggle(value: value, onChanged: onChanged),
     ),
   );
@@ -308,6 +323,22 @@ class _AppDimSliderState extends State<AppDimSlider>
   );
   late final _motion = Listenable.merge([_position, _pressMotion]);
   bool _dragging = false;
+  int? _lastHapticDetent;
+  final _hapticClock = Stopwatch();
+
+  int _detent(double value) =>
+      (value / widget.max * (widget.divisions ?? 20)).round();
+
+  void _tick(double value) {
+    final next = _detent(value);
+    if (next == (_lastHapticDetent ?? _detent(widget.value))) return;
+    _lastHapticDetent = next;
+    if (_hapticClock.isRunning && _hapticClock.elapsedMilliseconds < 45) return;
+    _hapticClock
+      ..reset()
+      ..start();
+    VibrationSettings.sliderTick();
+  }
 
   void _move(double value) {
     final target = (value / widget.max).clamp(0.0, 1.0);
@@ -328,6 +359,10 @@ class _AppDimSliderState extends State<AppDimSlider>
 
   void _press(bool active) {
     _dragging = active;
+    _lastHapticDetent = active ? _detent(widget.value) : null;
+    _hapticClock
+      ..stop()
+      ..reset();
     if (MediaQuery.disableAnimationsOf(context)) {
       _pressMotion.value = active ? 1 : 0;
     } else if (active) {
@@ -411,6 +446,7 @@ class _AppDimSliderState extends State<AppDimSlider>
                 onChanged: widget.onChanged == null
                     ? null
                     : (next) {
+                        _tick(next);
                         _move(next);
                         widget.onChanged!(next);
                       },

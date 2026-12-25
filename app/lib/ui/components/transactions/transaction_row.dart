@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:simple_money/state/vibration_settings.dart';
 
 import '../money_amount_text.dart';
 
@@ -106,7 +107,10 @@ class TransactionRow extends StatelessWidget {
                     value: selected,
                     onChanged: onSelected == null
                         ? null
-                        : (value) => onSelected!(value ?? false),
+                        : (value) {
+                            VibrationSettings.selectionClick();
+                            onSelected!(value ?? false);
+                          },
                   ),
                 ),
               SizedBox.square(dimension: 40, child: icon),
@@ -152,12 +156,19 @@ class TransactionRow extends StatelessWidget {
             ? null
             : () {
                 if (inSelectZone) {
+                  VibrationSettings.selectionClick();
                   onSelected!(!selected!);
                 } else {
                   onTap?.call();
                 }
               },
-        onLongPress: dimmed ? null : onLongPress,
+        enableFeedback: false,
+        onLongPress: dimmed || onLongPress == null
+            ? null
+            : () {
+                VibrationSettings.pickup();
+                onLongPress!();
+              },
         child: Semantics(
           button: onTap != null && !dimmed,
           label: '$title, $subtitle, $amount, $stamp',

@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+import 'package:simple_money/state/vibration_settings.dart';
 
 import '../../../data/repositories/transaction_repository.dart';
 import '../../../domain/account.dart';
@@ -614,7 +614,7 @@ class TransactionLinkNotice extends StatelessWidget {
           if (onOpen != null)
             TextButton(
               onPressed: () {
-                HapticFeedback.selectionClick();
+                VibrationSettings.selectionClick();
                 onOpen!();
               },
               child: const Text('Open'),

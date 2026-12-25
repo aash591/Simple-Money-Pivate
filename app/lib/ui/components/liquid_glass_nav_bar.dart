@@ -1,5 +1,7 @@
 import 'dart:ui' as ui;
 
+import 'package:simple_money/state/vibration_settings.dart';
+
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
@@ -211,7 +213,10 @@ class _LiquidGlassNavBarState extends State<LiquidGlassNavBar>
 
   void _select(int index) {
     _settleOn(index);
-    if (index != widget.selectedIndex) widget.onDestinationSelected(index);
+    if (index != widget.selectedIndex) {
+      VibrationSettings.selectionClick();
+      widget.onDestinationSelected(index);
+    }
   }
 
   void _wakeTrail() {

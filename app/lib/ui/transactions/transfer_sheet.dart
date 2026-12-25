@@ -1,3 +1,4 @@
+import 'package:simple_money/state/vibration_settings.dart';
 import 'package:flutter/material.dart';
 
 import '../../domain/account.dart';
@@ -490,6 +491,7 @@ class _TransferSheetState extends State<TransferSheet> {
         );
       }
       if (!mounted) return;
+      VibrationSettings.confirm();
       showAppToast(context, _words.saved);
       _finish();
     } catch (_) {

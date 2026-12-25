@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+import 'package:simple_money/state/vibration_settings.dart';
 
 import '../../components/common.dart' show appCardGap;
 import '../../components/menu_list.dart';
@@ -413,7 +413,7 @@ class _SupporterBadgeState extends State<SupporterBadge>
         onTap: widget.onTap == null
             ? null
             : () {
-                HapticFeedback.lightImpact();
+                VibrationSettings.lightImpact();
                 widget.onTap!();
               },
         child: AnimatedBuilder(

@@ -845,7 +845,7 @@ class _TransactionSheetState extends State<TransactionSheet> {
         );
       }
       if (!mounted) return;
-      VibrationSettings.lightImpact();
+      VibrationSettings.confirm();
       showAppToast(
         context,
         widget.onSaveDraft != null
@@ -857,6 +857,7 @@ class _TransactionSheetState extends State<TransactionSheet> {
       navigator.pop();
     } catch (_) {
       if (mounted) {
+        VibrationSettings.reject();
         setState(() {
           _saving = false;
           _error = 'Could not save this transaction. Please try again.';

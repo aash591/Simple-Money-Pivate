@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../components/app_toggle.dart';
 
 import 'package:flutter/semantics.dart';
-import 'package:flutter/services.dart';
+import 'package:simple_money/state/vibration_settings.dart';
 
 import '../../state/home_layout.dart';
 import '../../state/security_controller.dart';
@@ -109,7 +109,7 @@ class _HomeLayoutScreenState extends State<HomeLayoutScreen> {
                 style: text.bodySmall,
               ),
             ),
-            onReorderStart: (_) => HapticFeedback.mediumImpact(),
+            onReorderStart: (_) => VibrationSettings.pickup(),
             proxyDecorator: reorderLift,
             itemCount: order.length,
             onReorderItem: layout.move,

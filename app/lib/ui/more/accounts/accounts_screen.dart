@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
-import 'package:flutter/services.dart';
+import 'package:simple_money/state/vibration_settings.dart';
 
 import '../../../domain/account.dart';
 import '../../../state/account_store.dart';
@@ -160,7 +160,7 @@ class AccountsScreen extends StatelessWidget {
                     onTap: store.saving ? null : () => _open(context),
                   ),
                 ),
-          onReorderStart: (_) => HapticFeedback.mediumImpact(),
+          onReorderStart: (_) => VibrationSettings.pickup(),
           proxyDecorator: reorderLift,
           itemCount: accounts.length,
           onReorderItem: (oldIndex, newIndex) async {

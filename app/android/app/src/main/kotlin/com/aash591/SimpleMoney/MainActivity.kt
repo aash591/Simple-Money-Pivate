@@ -209,15 +209,33 @@ open class MainActivity : FlutterFragmentActivity() {
         aiSession?.attach(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "simple_money/haptics")
             .setMethodCallHandler { call, result ->
-                if (call.method == "softTick") {
-                    // SEGMENT_FREQUENT_TICK can intentionally be silent on
-                    // devices unable to produce a sufficiently soft vibration.
-                    // Use the standard tick for keypad and scroll-edge feedback
-                    // on every Android version, respecting system haptic settings.
-                    window.decorView.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                    result.success(null)
-                } else {
+                val sdk = Build.VERSION.SDK_INT
+                val effect = when (call.method) {
+                    "softTick" -> HapticFeedbackConstants.KEYBOARD_TAP
+                    "sliderTick" -> if (sdk >= 34) HapticFeedbackConstants.SEGMENT_FREQUENT_TICK
+                        else HapticFeedbackConstants.CLOCK_TICK
+                    "selection" -> if (sdk >= 34) HapticFeedbackConstants.SEGMENT_TICK
+                        else HapticFeedbackConstants.CLOCK_TICK
+                    "toggleOn" -> if (sdk >= 34) HapticFeedbackConstants.TOGGLE_ON
+                        else HapticFeedbackConstants.CONTEXT_CLICK
+                    "toggleOff" -> if (sdk >= 34) HapticFeedbackConstants.TOGGLE_OFF
+                        else HapticFeedbackConstants.CLOCK_TICK
+                    "impact" -> HapticFeedbackConstants.CONTEXT_CLICK
+                    "pickup" -> if (sdk >= 34) HapticFeedbackConstants.DRAG_START
+                        else HapticFeedbackConstants.LONG_PRESS
+                    "confirm" -> if (sdk >= 30) HapticFeedbackConstants.CONFIRM
+                        else HapticFeedbackConstants.CONTEXT_CLICK
+                    "reject" -> if (sdk >= 30) HapticFeedbackConstants.REJECT
+                        else HapticFeedbackConstants.LONG_PRESS
+                    else -> null
+                }
+                if (effect == null) {
                     result.notImplemented()
+                } else {
+                    // No override flags: respect the system's haptic setting,
+                    // actuator capabilities, and silent fallback on weak motors.
+                    window.decorView.performHapticFeedback(effect)
+                    result.success(null)
                 }
             }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "simple_money/device")

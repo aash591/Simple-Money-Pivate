@@ -5,7 +5,8 @@ import 'package:flutter/material.dart';
 import '../../components/app_back_button.dart';
 import '../../components/tab_header.dart';
 
-import 'package:flutter/services.dart';
+import 'package:simple_money/state/vibration_settings.dart';
+import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 import 'package:intl/intl.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -67,7 +68,7 @@ class _ProScreenState extends State<ProScreen>
 
   void _onProChanged() {
     if (_pro.isPro && !_wasPro) {
-      HapticFeedback.mediumImpact();
+      VibrationSettings.confirm();
       _celebrate();
     }
     _wasPro = _pro.isPro;

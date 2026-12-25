@@ -1,3 +1,5 @@
+import 'package:simple_money/state/vibration_settings.dart';
+
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -476,6 +478,7 @@ class _DebtSheetState extends State<DebtSheet> {
           dueDate: _dueDate,
         );
         if (!mounted) return;
+        VibrationSettings.confirm();
         showAppToast(context, 'Changes saved');
         _close();
         return;
@@ -494,6 +497,7 @@ class _DebtSheetState extends State<DebtSheet> {
         dueDate: _dueDate,
       );
       if (!mounted) return;
+      VibrationSettings.confirm();
       final settled = widget.store.personById(personId)?.settled ?? false;
       showAppToast(
         context,
@@ -1155,6 +1159,7 @@ class _EditPersonSheetState extends State<_EditPersonSheet> {
         phone: _phone.text,
       );
       if (!mounted) return;
+      VibrationSettings.confirm();
       showAppToast(context, 'Changes saved');
       navigator.pop();
     } catch (_) {

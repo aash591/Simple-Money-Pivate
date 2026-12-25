@@ -1,3 +1,5 @@
+import 'package:simple_money/state/vibration_settings.dart';
+
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -262,6 +264,7 @@ class _LoanActionSheetState extends State<LoanActionSheet> {
         ),
       );
       if (!mounted) return;
+      VibrationSettings.confirm();
       showAppToast(context, switch (kind) {
         LoanEventKind.emi =>
           _loanOnly ? 'Payment recorded in loan only' : 'Payment recorded',

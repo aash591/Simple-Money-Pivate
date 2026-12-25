@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+import 'package:simple_money/state/vibration_settings.dart';
 
 /// One option of a [SegmentedPill]. [tone] colours the label and icon while
 /// the segment is selected, such as green for Add and red for Subtract.
@@ -53,7 +53,7 @@ class SegmentedPill<T extends Object> extends StatelessWidget {
             ? null
             : (i) {
                 if (i == index) return;
-                HapticFeedback.selectionClick();
+                VibrationSettings.selectionClick();
                 onChanged!(segments[i].value);
               },
       ),
@@ -92,7 +92,7 @@ class SegmentedPillTabBar extends StatelessWidget {
         position: tabs.animation!.value,
         onTap: (i) {
           if (i == tabs.index) return;
-          HapticFeedback.selectionClick();
+          VibrationSettings.selectionClick();
           tabs.animateTo(i);
         },
       ),
@@ -249,7 +249,7 @@ class SegmentSwipe<T extends Object> extends StatelessWidget {
       final step = (velocity < 0) != rtl ? 1 : -1;
       final next = values.indexOf(value) + step;
       if (next < 0 || next >= values.length) return;
-      HapticFeedback.selectionClick();
+      VibrationSettings.selectionClick();
       onChanged(values[next]);
     },
     child: child,

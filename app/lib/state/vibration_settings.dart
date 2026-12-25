@@ -36,25 +36,56 @@ class VibrationSettings extends ChangeNotifier {
     }
   }
 
-  static Future<void> selectionClick() async {
-    if (instance.enabled) await HapticFeedback.selectionClick();
-  }
-
-  /// Gentle feedback for frequent keypad presses and scroll boundaries.
-  static Future<void> softTick() async {
-    if (!instance.enabled) return;
-    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+  // All explicit app feedback goes through this preference-aware gateway.
+  // Android selects hardware-tuned, semantic effects; iOS uses UIKit-backed
+  // Flutter feedback. Never fall back after Android returns normally (the
+  // system may deliberately suppress an effect).
+  static Future<void> _play(
+    String effect,
+    Future<void> Function() fallback,
+  ) async {
+    if (!instance.enabled || kIsWeb) return;
+    if (defaultTargetPlatform == TargetPlatform.android) {
       try {
-        await _haptics.invokeMethod<void>('softTick');
+        await _haptics.invokeMethod<void>(effect);
         return;
       } on MissingPluginException {
-        // Other hosts can still use Flutter's standard selection feedback.
+        // Older native host, e.g. a hot-reloaded development build.
+      } on PlatformException {
+        return;
       }
     }
-    await selectionClick();
+    if (!instance.enabled) return;
+    try {
+      await fallback();
+    } on PlatformException {
+      // Feedback must never interrupt a transaction.
+    } on MissingPluginException {
+      // Non-mobile hosts may not provide a haptic actuator.
+    }
   }
 
-  static Future<void> lightImpact() async {
-    if (instance.enabled) await HapticFeedback.lightImpact();
-  }
+  static Future<void> selectionClick() =>
+      _play('selection', HapticFeedback.selectionClick);
+
+  /// Quick keypad feedback, distinct from navigating between sections.
+  static Future<void> softTick() =>
+      _play('softTick', HapticFeedback.selectionClick);
+
+  /// Very light detents for controls with many possible values.
+  static Future<void> sliderTick() =>
+      _play('sliderTick', HapticFeedback.selectionClick);
+
+  static Future<void> toggle(bool on) =>
+      _play(on ? 'toggleOn' : 'toggleOff', HapticFeedback.lightImpact);
+
+  static Future<void> lightImpact() =>
+      _play('impact', HapticFeedback.lightImpact);
+
+  static Future<void> pickup() => _play('pickup', HapticFeedback.mediumImpact);
+
+  static Future<void> confirm() =>
+      _play('confirm', HapticFeedback.mediumImpact);
+
+  static Future<void> reject() => _play('reject', HapticFeedback.heavyImpact);
 }

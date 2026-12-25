@@ -1,3 +1,4 @@
+import 'package:simple_money/state/vibration_settings.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
@@ -136,6 +137,7 @@ class _LoanRepaymentRevisionSheetState
           () => widget.store.repository.reviseRepayment(loan, validated),
         );
         if (!mounted) return;
+        VibrationSettings.confirm();
         showAppToast(context, 'Repayment terms updated');
         Navigator.pop(context);
         return;

@@ -1,5 +1,7 @@
 import 'dart:math' as math;
 
+import 'package:simple_money/state/vibration_settings.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart' show FrictionSimulation;
 
@@ -162,6 +164,9 @@ class _PeriodPagerState extends State<PeriodPager>
   }
 
   void _onPageChanged(int page) {
+    if (_pagingEnabled && page - _pageCenter != _period.offset) {
+      VibrationSettings.selectionClick();
+    }
     _period.showOffset(page - _pageCenter);
     // PageView commits to the next page at the halfway threshold. Keep the
     // strip still until then, and let its transition finish independently
