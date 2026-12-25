@@ -589,6 +589,7 @@ class _LoanDetailScreenState extends State<LoanDetailScreen>
             subtitle: [
               DateFormat('d MMM').format(event.date),
               ?event.accountName,
+              if (event.offLedger) 'Loan only',
             ].join(' · '),
             amount: rateChange
                 ? '${event.rateAfter}% p.a.'
@@ -805,6 +806,10 @@ class _LoanDetailScreenState extends State<LoanDetailScreen>
                     loanDate(date),
                   ),
                 if (account != null) LoanValue('Paid from', account),
+                if (event?.offLedger == true)
+                  const LoanNote(
+                    'Recorded in this loan only. No account or spending entry.',
+                  ),
                 const Divider(height: 24),
                 LoanValue('Principal', loanMoney(loan.terms, principal)),
                 LoanValue('Interest', loanMoney(loan.terms, interest)),

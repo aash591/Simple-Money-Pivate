@@ -185,7 +185,13 @@ class AgentTools {
       'in the ledger so nothing is recorded twice. Its reply lists other bank SMS that look like the '
       'loan\'s repayments (saved, waiting for review or unparsed): ask the '
       'user whether to mark them as repayments before suggesting again with '
-      'the ones they confirm. Money lent to or borrowed from a person: '
+      'the ones they confirm. For an EMI funded by a friend or family member, '
+      'open the loan, choose Record EMI and turn off Count as my expense. '
+      'It records the payment in loan history, reduces the outstanding loan, '
+      'and changes no account balance, transaction, budget or spending report. '
+      'Keep it on when the user actually bears the cost. Loan-only entries may '
+      'also be imported statement payments; never assume who funded them. '
+      'Money lent to or borrowed from a person: '
       'suggest_debt_entries. To add a new expense or income the user tells '
       'you about or shows you: suggest_transactions. Things that repeat, '
       'such as subscriptions, rent paid or received, premiums and SIPs: '
@@ -1289,9 +1295,23 @@ class AgentTools {
                   .where((a) => a.id == l.accountId)
                   .firstOrNull
                   ?.name,
+              'loan_only_payment_count': l.events
+                  .where(
+                    (e) => e.offLedger && e.kind != LoanEventKind.rateChange,
+                  )
+                  .length,
+              'loan_only_paid': _amount(
+                l.events
+                    .where(
+                      (e) => e.offLedger && e.kind != LoanEventKind.rateChange,
+                    )
+                    .fold<int>(0, (sum, e) => sum + e.amount),
+                l.terms.digits,
+              ),
               if (l.closed) 'closed': true,
             },
       ],
+      'payment_recording': 'Record EMI: Count as my expense is on by default. Off records only in loan history, reducing loan principal and recording interest and fees without any account, transaction, budget or spending report changes. Loan-only totals include statement-only history, not necessarily payments funded by others.',
     };
   }
 

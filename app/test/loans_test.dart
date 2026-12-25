@@ -12,6 +12,9 @@ import 'package:simple_money/data/backup/sync_engine.dart';
 import 'package:simple_money/data/backup/sync_repository.dart';
 import 'package:simple_money/data/db/app_database.dart';
 import 'package:simple_money/data/repositories/account_repository.dart';
+import 'package:simple_money/data/repositories/budget_repository.dart';
+import 'package:simple_money/data/repositories/insights_repository.dart';
+import 'package:simple_money/ui/components/app_toggle.dart';
 import 'package:simple_money/data/repositories/category_repository.dart';
 import 'package:simple_money/data/repositories/home_repository.dart';
 import 'package:simple_money/data/repositories/loan_repository.dart';
@@ -148,6 +151,81 @@ void main() {
   Future<Loan> current() async => (await repository.load()).single;
   Future<int> balance() async =>
       (await AccountRepository(db).load()).first.balanceMinor;
+
+  test(
+    'Loan-only EMI leaves all personal ledgers untouched; normal EMI counts',
+    () async {
+      await repository.add(terms(), cash);
+      final date = DateTime.now();
+      final budgets = BudgetRepository(db);
+      await budgets.saveTotal(
+        currency: 'INR',
+        digits: 2,
+        fromMonth: date,
+        amountMinor: 100000,
+      );
+      final opening = await current();
+      final balanceBefore = await balance();
+      final first = opening.schedule.first;
+      await repository.record(
+        opening,
+        kind: LoanEventKind.emi,
+        date: date,
+        amount: first.amount,
+        fee: 123,
+        offLedger: true,
+      );
+      final after = await current();
+      expect(after.outstanding, opening.outstanding - first.principal);
+      expect(after.paid, 1);
+      expect(after.events.single.offLedger, isTrue);
+      expect(after.events.single.accountId, isNull);
+      expect(after.events.single.transactionId, isNull);
+      expect(after.events.single.fee, 123);
+      expect(await balance(), balanceBefore);
+      expect(await TransactionRepository(db).load(), isEmpty);
+      expect((await HomeRepository(db).load(date, 'INR', 2)).spent, 0);
+      expect(
+        (await InsightsRepository(db).load(date, 'INR', 2)).flows.last.spent,
+        0,
+      );
+      expect((await budgets.loadMonth(date, 'INR', 2)).total!.spent, 0);
+      final next = after.schedule.first;
+      await repository.record(
+        after,
+        kind: LoanEventKind.emi,
+        date: date,
+        accountId: cash,
+        amount: next.amount,
+      );
+      final both = await current();
+      expect(both.paid, 2);
+      expect(both.events.last.offLedger, isFalse);
+      expect(await balance(), balanceBefore - next.amount);
+      expect(
+        (await TransactionRepository(db).load()).single.amountMinor,
+        next.amount,
+      );
+      expect(
+        (await HomeRepository(db).load(date, 'INR', 2)).spent,
+        next.amount,
+      );
+      expect(
+        (await InsightsRepository(db).load(date, 'INR', 2)).flows.last.spent,
+        next.amount,
+      );
+      expect(
+        (await budgets.loadMonth(date, 'INR', 2)).total!.spent,
+        next.amount,
+      );
+      await repository.undo(both);
+      expect(await balance(), balanceBefore);
+      await repository.undo(await current());
+      expect(await balance(), balanceBefore);
+      expect((await current()).outstanding, opening.outstanding);
+      expect(await TransactionRepository(db).load(), isEmpty);
+    },
+  );
 
   test('Schedule conserves principal, reduces interest and clears the last minor unit', () {
     final emi = loanEmi(10000000, 8.5, 240);
@@ -1085,6 +1163,72 @@ void main() {
         ),
         findsNothing,
       );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Record EMI defaults to expense, shows both toasts and saves loan only',
+    (tester) async {
+      await repository.add(terms(), cash);
+      final loans = await store();
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: appTheme(Brightness.dark),
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: TextButton(
+                onPressed: () => showLoanAction(
+                  context,
+                  loans,
+                  loans.loans.single,
+                  LoanEventKind.emi,
+                ),
+                child: const Text('Open EMI'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open EMI'));
+      await tester.pumpAndSettle();
+      final toggle = find.byType(AppToggle);
+      await tester.ensureVisible(toggle);
+      await tester.pumpAndSettle();
+      expect(tester.widget<AppToggle>(toggle).value, isTrue);
+      expect(find.text('Paid from'), findsOneWidget);
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      expect(tester.widget<AppToggle>(toggle).value, isFalse);
+      expect(find.text('Loan history only'), findsOneWidget);
+      expect(find.text('Paid from'), findsNothing);
+      expect(
+        find.textContaining('Recorded only in this loan.'),
+        findsOneWidget,
+      );
+      await tester.pump(const Duration(seconds: 3));
+      expect(
+        find.textContaining('Recorded only in this loan.'),
+        findsOneWidget,
+      );
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      expect(tester.widget<AppToggle>(toggle).value, isTrue);
+      expect(find.text('Paid from'), findsOneWidget);
+      expect(find.textContaining('Recorded as your expense.'), findsOneWidget);
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(GlassButton, 'Save payment'));
+      await tester.pumpAndSettle();
+      expect((await current()).events.single.offLedger, isTrue);
+      expect(await balance(), 1000000);
+      expect(await TransactionRepository(db).load(), isEmpty);
+      await tester.pump(const Duration(seconds: 6));
+      await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
     },
   );

@@ -504,8 +504,8 @@ class LoanEvent {
   /// it back rather than deleting real history.
   final Map<String, dynamic>? adopted;
 
-  /// A past payment known only from the lender's statement. No account moved,
-  /// because the ledger never recorded it.
+  /// A payment recorded in the loan only (e.g. a statement payment or an
+  /// EMI funded by someone else). No account or spending entry is written.
   final bool offLedger;
   int get amount => principal + interest + fee;
   Map<String, dynamic> toJson() => {

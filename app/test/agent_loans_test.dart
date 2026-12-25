@@ -165,6 +165,10 @@ void main() {
       expect(await balance(sbi), before);
       expect(loan.events.last.offLedger, isTrue);
       expect(loan.events.last.transactionId, isNull);
+      final listed = await call('list_loans');
+      expect((listed['loans'] as List).single['loan_only_payment_count'], 1);
+      expect((listed['loans'] as List).single['loan_only_paid'], '2150.00');
+      expect(listed['payment_recording'], contains('Count as my expense'));
       final row = await db
           .customSelect('SELECT * FROM transactions WHERE id = $first')
           .getSingle();

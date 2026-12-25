@@ -80,6 +80,22 @@ class _LoanActionSheetState extends State<LoanActionSheet> {
   );
   bool _reduceEmi = false, _saving = false;
   bool _advanceAccepted = false;
+  bool _countAsExpense = true;
+
+  bool get _loanOnly => kind == LoanEventKind.emi && !_countAsExpense;
+
+  void _changeExpense(bool value) {
+    setState(() => _countAsExpense = value);
+    showAppToast(
+      context,
+      value
+          ? 'Recorded as your expense. Updates your account, transactions, budgets and reports.'
+          : 'Recorded only in this loan. No changes to accounts, transactions, budgets or reports.',
+      duration: const Duration(seconds: 5),
+      dismissOnTap: false,
+    );
+  }
+
   bool get _futurePayment =>
       kind == LoanEventKind.emi &&
       loan.terms.mode.amortises &&
@@ -230,7 +246,8 @@ class _LoanActionSheetState extends State<LoanActionSheet> {
           loan,
           kind: kind,
           date: _date,
-          accountId: _accountId,
+          accountId: _loanOnly ? null : _accountId,
+          offLedger: _loanOnly,
           amount: _value,
           fee: fee,
           interestCharged: kind == LoanEventKind.emi ? _interestCharged : null,
@@ -241,7 +258,8 @@ class _LoanActionSheetState extends State<LoanActionSheet> {
       );
       if (!mounted) return;
       showAppToast(context, switch (kind) {
-        LoanEventKind.emi => 'Payment recorded',
+        LoanEventKind.emi =>
+          _loanOnly ? 'Payment recorded in loan only' : 'Payment recorded',
         LoanEventKind.partPayment => 'Part payment recorded',
         LoanEventKind.rateChange => 'Interest rate updated',
         LoanEventKind.closure => 'Loan closed',
@@ -676,17 +694,31 @@ class _LoanActionSheetState extends State<LoanActionSheet> {
       final account = _accounts.where((a) => a.id == _accountId).firstOrNull;
       return TransactionDetailsCard(
         rows: [
+          if (kind == LoanEventKind.emi)
+            TransactionSwitchRow(
+              icon: Icons.receipt_long_outlined,
+              label: 'Count as my expense',
+              value: _countAsExpense
+                  ? 'Include in my spending'
+                  : 'Loan history only',
+              on: _countAsExpense,
+              onChanged: _saving ? null : _changeExpense,
+            ),
           if (!_rateChange)
-            TransactionDetailRow(
-              leading: EntityIconTile(
-                chosen: account != null,
-                iconKey: account?.icon,
-                fallback: Icons.account_balance_wallet_outlined,
-              ),
-              label: 'Paid from',
-              value: account?.name ?? 'Choose an account',
-              placeholder: account == null,
-              onTap: _saving ? null : _pickAccount,
+            TransactionDetailReveal(
+              child: _loanOnly
+                  ? null
+                  : TransactionDetailRow(
+                      leading: EntityIconTile(
+                        chosen: account != null,
+                        iconKey: account?.icon,
+                        fallback: Icons.account_balance_wallet_outlined,
+                      ),
+                      label: 'Paid from',
+                      value: account?.name ?? 'Choose an account',
+                      placeholder: account == null,
+                      onTap: _saving ? null : _pickAccount,
+                    ),
             ),
           TransactionDetailRow(
             leading: const SheetIconTile(icon: Icons.event_rounded),

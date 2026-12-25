@@ -752,7 +752,10 @@ extension _AgentToolDefinitions on AgentTools {
       description:
           'The loans the user tracks: what is left, the instalment, the next '
           'due date and the account that pays. Check here before suggesting '
-          'a loan.',
+          'a loan. Loan-only payments have no personal account or spending entry. '
+          'To record an EMI funded by someone else, turn off Count as my expense '
+          'in Record EMI. Keep it on when paying from your own funds. Loan-only '
+          'totals can also contain imported statement payments.',
       inputSchema: AgentTools._schema({
         'include_closed': {'type': 'boolean', 'default': false},
       }),
@@ -1295,7 +1298,9 @@ extension _AgentToolDefinitions on AgentTools {
             'default': false,
             'description':
                 'Add payments not found in the ledger to the paying account, '
-                'changing its balance. Off, they count towards the loan only.',
+                'changing its balance. Off, they count towards the loan only '
+                'and never affect accounts, transactions, budgets or reports. '
+                'Do not add missing payments to an account when the user is a middleman.',
           },
           'reason': AgentTools._reasonField,
         },
