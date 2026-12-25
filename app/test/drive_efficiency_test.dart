@@ -80,6 +80,81 @@ void main() {
     client.close();
   });
 
+  test(
+    'rate limits and unavailable Drive do not regenerate credentials',
+    () async {
+      var renewals = 0;
+      for (final code in [429, 503, 403]) {
+        final client = DriveClient(
+          'valid',
+          refreshToken: () async {
+            renewals++;
+            return 'new';
+          },
+          client: MockClient(
+            (_) async => http.Response('{"error":"rateLimitExceeded"}', code),
+          ),
+        );
+        await expectLater(
+          client.startToken(),
+          throwsA(isA<DriveSyncException>()),
+        );
+        client.close();
+      }
+      expect(renewals, 0);
+    },
+  );
+
+  test(
+    'rejected replacement token is invalidated once; no renewal loop',
+    () async {
+      final invalidated = <String>[];
+      var renewals = 0;
+      final client = DriveClient(
+        'old',
+        refreshToken: () async {
+          renewals++;
+          return 'new';
+        },
+        rejectToken: (token) async => invalidated.add(token),
+        client: MockClient((_) async => http.Response('{}', 401)),
+      );
+      addTearDown(client.close);
+      await expectLater(
+        client.startToken(),
+        throwsA(isA<DriveSyncException>()),
+      );
+      expect(renewals, 1);
+      expect(invalidated, ['new']);
+    },
+  );
+
+  test(
+    'a late 401 after failed renewal cannot start another authentication',
+    () async {
+      final late = Completer<void>();
+      var requests = 0, renewals = 0;
+      final client = DriveClient(
+        'old',
+        refreshToken: () async {
+          renewals++;
+          throw StateError('Reconnect');
+        },
+        client: MockClient((_) async {
+          if (++requests == 2) await late.future;
+          return http.Response('{}', 401);
+        }),
+      );
+      addTearDown(client.close);
+      final first = expectLater(client.startToken(), throwsStateError);
+      final second = expectLater(client.startToken(), throwsStateError);
+      await first;
+      late.complete();
+      await second;
+      expect(renewals, 1);
+    },
+  );
+
   test('file IDs are asked for several at a time', () async {
     var requests = 0;
     final client = DriveClient(
@@ -105,14 +180,10 @@ void main() {
     final gates = [for (var i = 0; i < 6; i++) Completer<int>()];
     final started = <int>[];
     final used = <int>[];
-    final done = SyncEngine.downloadAhead<int, int>(
-      [0, 1, 2, 3, 4, 5],
-      (i) {
-        started.add(i);
-        return gates[i].future;
-      },
-      (i, result) async => used.add(result),
-    );
+    final done = SyncEngine.downloadAhead<int, int>([0, 1, 2, 3, 4, 5], (i) {
+      started.add(i);
+      return gates[i].future;
+    }, (i, result) async => used.add(result));
     await pumpEventQueue();
     expect(started, [0, 1, 2, 3]);
     // Later ones finishing first wait for the earlier ones.

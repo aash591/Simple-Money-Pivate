@@ -15,6 +15,13 @@ class DriveSyncException implements Exception {
   String toString() => message;
 }
 
+/// Only an invalid changes cursor calls for a full rescan. Network, auth,
+/// and quota errors keep the existing cursor so no earlier change is missed.
+class DriveChangeTokenExpired extends DriveSyncException {
+  const DriveChangeTokenExpired()
+    : super('Google Drive change position expired. Refreshing sync.');
+}
+
 /// The format tags of a section file (see sync_sections.dart), of the single
 /// file a phone of the previous version keeps, and of the batches older
 /// versions uploaded. The last two are only read.
@@ -104,36 +111,72 @@ class DriveClient implements MirrorTransport, ChangeFeed {
   /// With [refreshToken], a request Drive refuses with 401 (the token
   /// expired while this client was kept for reuse) gets a new token and is
   /// sent once more; a 401 changes nothing on Drive, so that's safe.
-  DriveClient(String token, {http.Client? client, this.refreshToken})
-    : _token = token,
+  DriveClient(
+    String token, {
+    http.Client? client,
+    this.refreshToken,
+    this.rejectToken,
+  }) : _token = token,
 
-      _client = client ?? http.Client();
+       _client = client ?? http.Client();
   String _token;
   Future<String>? _renewal;
+  String? _lastRejected;
+  String? _failedRenewalToken;
+  Object? _renewalError;
   String get token => _token;
   final Future<String> Function()? refreshToken;
+  final Future<void> Function(String token)? rejectToken;
   final http.Client _client;
   Map<String, String> get _headers => {'Authorization': 'Bearer $_token'};
 
-  /// Sends [send], and again with a new token after a 401.
+  static bool _authorizationRejected(http.Response response) =>
+      response.statusCode == 401 ||
+      (response.statusCode == 403 &&
+          (response.body.contains('insufficientPermissions') ||
+              response.body.contains('ACCESS_TOKEN_SCOPE_INSUFFICIENT')));
+
+  Future<void> _invalidate(String token) async {
+    if (_lastRejected == token) return;
+    _lastRejected = token;
+    try {
+      await rejectToken?.call(token);
+    } catch (_) {}
+  }
+
+  /// A stale token may be renewed once, shared by overlapping requests.
+  /// Never renew for a transient network error or quota limit. If Google
+  /// rejects the replacement, invalidate it rather than retrying endlessly.
   Future<http.Response> _authorized(
     Future<http.Response> Function() send,
   ) async {
     final usedToken = _token;
     final response = await send();
+    if (!_authorizationRejected(response)) return response;
     final refresh = refreshToken;
-    if (response.statusCode != 401 || refresh == null) return response;
+    if (refresh == null) {
+      await _invalidate(usedToken);
+      return response;
+    }
     if (_token == usedToken) {
+      if (_failedRenewalToken == usedToken) throw _renewalError!;
       final renewal = _renewal ??= refresh().timeout(
         const Duration(seconds: 45),
       );
       try {
         _token = await renewal;
+      } catch (error) {
+        _failedRenewalToken = usedToken;
+        _renewalError = error;
+        rethrow;
       } finally {
         if (identical(_renewal, renewal)) _renewal = null;
       }
     }
-    return send();
+    final retryToken = _token;
+    final retry = await send();
+    if (_authorizationRejected(retry)) await _invalidate(retryToken);
+    return retry;
   }
 
   Future<Map<String, dynamic>> account() async => _json(
@@ -346,23 +389,26 @@ class DriveClient implements MirrorTransport, ChangeFeed {
     var pageToken = token;
     while (true) {
       final page = pageToken;
-      final data = _json(
-        await _authorized(
-          () => _client
-              .get(
-                Uri.https('www.googleapis.com', '/drive/v3/changes', {
-                  'pageToken': page,
-                  'spaces': 'appDataFolder',
-                  'pageSize': '1000',
-                  'fields':
-                      'nextPageToken,newStartPageToken,'
-                      'changes(removed,file(id,modifiedTime,trashed,appProperties))',
-                }),
-                headers: _headers,
-              )
-              .timeout(const Duration(seconds: 30)),
-        ),
+      final response = await _authorized(
+        () => _client
+            .get(
+              Uri.https('www.googleapis.com', '/drive/v3/changes', {
+                'pageToken': page,
+                'spaces': 'appDataFolder',
+                'pageSize': '1000',
+                'fields':
+                    'nextPageToken,newStartPageToken,'
+                    'changes(removed,file(id,modifiedTime,trashed,appProperties))',
+              }),
+              headers: _headers,
+            )
+            .timeout(const Duration(seconds: 30)),
       );
+      if (response.statusCode == 410 ||
+          (response.statusCode == 400 && response.body.contains('pageToken'))) {
+        throw const DriveChangeTokenExpired();
+      }
+      final data = _json(response);
       for (final change in data['changes'] as List? ?? const []) {
         if (change is! Map || change['removed'] == true) continue;
         if (_fileOf(change['file']) case final parsed?) files.add(parsed);
@@ -412,7 +458,7 @@ class DriveClient implements MirrorTransport, ChangeFeed {
     if (response.statusCode >= 200 && response.statusCode < 300) {
       return jsonDecode(response.body) as Map<String, dynamic>;
     }
-    if (response.statusCode == 401) {
+    if (_authorizationRejected(response)) {
       throw const DriveSyncException(
         'Reconnect your Google account to resume sync.',
       );

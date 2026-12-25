@@ -51,17 +51,24 @@ class SyncController extends ChangeNotifier with WidgetsBindingObserver {
   VoidCallback? onRestored;
   bool get uploading => _running != null;
   bool get supported => isAndroidPlatform || _authorization.webAvailable;
+  bool get offline => _webOffline;
   bool get needsAuthorization {
     final current = status;
     final email = current?.email;
     return current?.enabled == true &&
         email != null &&
-        !_authorization.hasSession(email);
+        (kIsWeb
+            ? !_authorization.hasSession(email)
+            : current?.error == _reconnectMessage || _requiresConsent);
   }
 
   static const _reconnectMessage =
       'Reconnect your Google account to resume sync.';
   bool _disposed = false, _uploadsHeld = false;
+  bool _requiresConsent = false;
+  DateTime? _lastSessionLookup;
+  static const _offlineMessage =
+      'Offline. Your saved changes will sync when you reconnect.';
 
   /// The check running now, if any.
   Future<void>? _check;
@@ -98,48 +105,83 @@ class SyncController extends ChangeNotifier with WidgetsBindingObserver {
   StreamSubscription<List<ConnectivityResult>>? _connectivity;
   Future<void>? _running;
 
-  Future<void> start() async {
-    WidgetsBinding.instance.addObserver(this);
+  bool _prepared = false;
+  Future<void> _prepareInstallation() async {
+    if (_prepared || !supported) return;
+    await repository.bindInstallation(await _authorization.installationId());
+    if (kIsWeb) await repository.prepareWebUploads();
+    _prepared = true;
+    unawaited(
+      _authorization
+          .deviceName()
+          .then(repository.setDeviceName)
+          .catchError((Object _) {}),
+    );
+  }
+
+  Future<void> _startMonitoring() async {
+    if (!supported || _disposed || _timer != null) return;
+    // Browser connectivity APIs are best effort. Failure to access them must
+    // not stop the foreground timer or make a valid account look disconnected.
+    _timer = Timer.periodic(checkEvery, (_) => unawaited(_tick()));
     try {
-      if (supported) {
-        await _authorization.restoreSession();
-        await repository.bindInstallation(
-          await _authorization.installationId(),
-        );
-        if (kIsWeb) await repository.prepareWebUploads();
-        // How other phones' activity logs will name this one.
-        unawaited(
-          _authorization
-              .deviceName()
-              .then(repository.setDeviceName)
-              .catchError((Object _) {}),
-        );
-      }
-      await refresh();
-      _seenProgress = await repository.peerProgress();
-      if (!supported || _disposed) return;
       final connectivity = Connectivity();
       var receivedNetworkEvent = false;
+      Set<ConnectivityResult>? previousNetworks;
       _connectivity = connectivity.onConnectivityChanged.listen((networks) {
         receivedNetworkEvent = true;
-        _webOffline = kIsWeb && networks.contains(ConnectivityResult.none);
+        final current = networks.toSet();
+        final previous = previousNetworks;
+        previousNetworks = current;
+        if (previous != null &&
+            current.length == previous.length &&
+            current.containsAll(previous))
+          return;
+        final wasOffline = _webOffline;
+        _webOffline =
+            kIsWeb &&
+            networks.isNotEmpty &&
+            networks.every((network) => network == ConnectivityResult.none);
+        if (wasOffline != _webOffline) _notify();
         if (networks.any((network) => network != ConnectivityResult.none)) {
-          // A new network: the kept connection's sockets may be dead.
           engine.close();
           unawaited(_tick(force: true, full: kIsWeb));
         }
       }, onError: (Object _) {});
       if (kIsWeb) {
         final networks = await connectivity.checkConnectivity();
-        if (!receivedNetworkEvent)
-          _webOffline = networks.contains(ConnectivityResult.none);
+        if (!receivedNetworkEvent) {
+          previousNetworks = networks.toSet();
+          _webOffline =
+              networks.isNotEmpty &&
+              networks.every((network) => network == ConnectivityResult.none);
+        }
       }
-      if (status?.enabled == true) await _background.enable();
-      if (_disposed) return;
-      _timer = Timer.periodic(checkEvery, (_) => unawaited(_tick()));
-      await _tick();
     } catch (_) {
-      actionError = 'Sync could not start. Reopen the app to retry.';
+      // Real request failures still use the existing retry/backoff path.
+    }
+  }
+
+  Future<void> start() async {
+    WidgetsBinding.instance.addObserver(this);
+    try {
+      if (supported) {
+        await _authorization.restoreSession();
+        await _prepareInstallation();
+      }
+      await refresh();
+      _seenProgress = await repository.peerProgress();
+      if (!supported || _disposed) return;
+      await _startMonitoring();
+      if (status?.enabled == true) {
+        await _background.enable().catchError((Object _) {});
+      }
+      await _tick(force: true, full: kIsWeb);
+    } catch (_) {
+      try {
+        await refresh();
+      } catch (_) {}
+      actionError = 'Sync could not start. Reconnect Google Drive to retry.';
       _notify();
     }
   }
@@ -160,16 +202,17 @@ class SyncController extends ChangeNotifier with WidgetsBindingObserver {
   /// changes. A regular check while one is running is skipped; a [force]d
   /// one waits for it and then runs, so Sync now and pulling a list down
   /// always fetch what is on Drive by then.
+  bool get _blocked =>
+      _disposed ||
+      connecting ||
+      restoring ||
+      managingData ||
+      changingEncryption ||
+      uploadsHeld ||
+      !supported;
+
   Future<void> _tick({bool force = false, bool full = false}) async {
-    if (_disposed ||
-        connecting ||
-        restoring ||
-        managingData ||
-        changingEncryption ||
-        uploadsHeld ||
-        !supported) {
-      return;
-    }
+    if (_blocked) return;
     if (force) _forcePending = true;
     if (full) _fullPending = _forcePending = force = true;
     while (true) {
@@ -184,6 +227,7 @@ class SyncController extends ChangeNotifier with WidgetsBindingObserver {
         return;
       }
     }
+    if (_blocked) return; // A connection or data action started while waiting.
     final check = _runCheck(force: _forcePending, full: _fullPending);
     _forcePending = _fullPending = false;
     _check = check;
@@ -198,21 +242,40 @@ class SyncController extends ChangeNotifier with WidgetsBindingObserver {
     try {
       await refresh();
       if (status?.enabled != true) return;
+      if (kIsWeb && !_webOffline && needsAuthorization) {
+        final last = _lastSessionLookup;
+        if (force ||
+            last == null ||
+            DateTime.now().difference(last) >= pullEvery) {
+          _lastSessionLookup = DateTime.now();
+          await _authorization.restoreSession(email: status?.email);
+          if (!needsAuthorization) {
+            // A still-valid grant was restored (e.g. another tab reconnected).
+            engine.close();
+            _lastPull = null;
+            force = true;
+            full = true;
+          }
+        }
+      }
       if (_webOffline || needsAuthorization) {
-        final message = _webOffline
-            ? 'Offline. Your saved changes will sync when you reconnect.'
-            : _reconnectMessage;
+        final message = _webOffline ? _offlineMessage : _reconnectMessage;
         if (actionError != message) {
           actionError = message;
           _notify();
         }
         return;
       }
+      if (actionError == _offlineMessage || actionError == _reconnectMessage) {
+        actionError = null;
+        _notify();
+      }
       if (force) {
         actionError = null;
         _notify();
       }
-      if (status!.pending > 0) {
+      if (status!.pending > 0 &&
+          (force || status!.retryAt <= DateTime.now().millisecondsSinceEpoch)) {
         // Uploaded here; a background job is only queued when this one
         // fails (or the app is left with edits waiting), so it doesn't
         // repeat the upload and the pull after it.
@@ -227,7 +290,12 @@ class SyncController extends ChangeNotifier with WidgetsBindingObserver {
         await _running;
         await refresh();
       }
-      await _pull(force: force, full: full);
+      if (needsAuthorization) {
+        actionError = _reconnectMessage;
+        _notify();
+        return;
+      }
+      await _pull(force: force, full: full || status?.lastSynced == null);
     } catch (_) {
       actionError = 'Sync will retry. Your changes are saved on this device.';
       _notify();
@@ -261,18 +329,33 @@ class SyncController extends ChangeNotifier with WidgetsBindingObserver {
       final seen = _seenProgress;
       _seenProgress = progress;
       if (_disposed) return;
+      await refresh();
+      if (full &&
+          status?.enabled == true &&
+          status?.pending == 0 &&
+          status?.error == null &&
+          !needsAuthorization) {
+        actionError = null;
+        await repository.touchLastSynced();
+        await refresh();
+      }
       if (changed > 0 || (seen != null && seen != progress)) {
         onRestored?.call();
         _notify(); // e.g. an open activity log
       }
     } on DriveSyncException catch (error) {
       // Only a version mismatch needs the user; the rest retries next time.
-      if (full || error.message.startsWith('Update')) {
+      if (error.message == _reconnectMessage) _requiresConsent = true;
+      if (full ||
+          error.message.startsWith('Update') ||
+          error.message == _reconnectMessage) {
         actionError = error.message;
         _notify();
       }
     } catch (error) {
-      if (full) {
+      if (error is PlatformException && error.code == 'authorization_required')
+        _requiresConsent = true;
+      if (full || _requiresConsent) {
         actionError = describeError(
           error,
           'Could not check other devices for changes. Try syncing again.',
@@ -304,16 +387,21 @@ class SyncController extends ChangeNotifier with WidgetsBindingObserver {
     _notify();
     DriveClient? client;
     var needsRestore = false;
-    _uploadsHeld = false;
+    var linked = false;
     try {
       // The browser popup must open directly from the user's click.
-      if (!kIsWeb) await _running;
+      if (!kIsWeb) await _check;
       final token = await _authorization.token(
         email: status?.email,
         interactive: true,
       );
       if (kIsWeb) await _check;
-      client = DriveClient(token);
+      await _prepareInstallation();
+      await refresh();
+      client = DriveClient(
+        token,
+        rejectToken: (token) => _authorization.forgetSession(token: token),
+      );
       final account = await client.account();
       final email = account['email'];
       final subject = account['sub'];
@@ -327,9 +415,12 @@ class SyncController extends ChangeNotifier with WidgetsBindingObserver {
       final displayName = account['name'];
       final pictureUrl = account['picture'];
       needsRestore =
-          await repository.subject() != subject ||
+          !await repository.matchesSubject(subject) ||
           status?.restorePending == true ||
           !await repository.hasLedgerData();
+      // The token has been validated against userinfo. Remember it even
+      // if a background upload temporarily holds the repository lease.
+      await _authorization.rememberAccount(token, email);
       await repository.connect(
         email,
         subject,
@@ -342,13 +433,17 @@ class SyncController extends ChangeNotifier with WidgetsBindingObserver {
             ? pictureUrl
             : null,
       );
-      await _authorization.rememberAccount(token, email);
+      linked = true;
+      _requiresConsent = false;
+      _lastProfileRefresh = DateTime.now();
+      _lastPull = null;
       engine.close();
       // A new link, or a phone with nothing entered yet, first checks Drive
       // for data to restore; nothing uploads until that is settled.
       _uploadsHeld = needsRestore;
-      if (!_uploadsHeld) await _background.enable();
+      if (!_uploadsHeld) await _background.enable().catchError((Object _) {});
       await refresh();
+      await _startMonitoring();
     } on PlatformException catch (error) {
       if (error.code != 'canceled') {
         actionError = error.message ?? 'Could not connect to Google Drive.';
@@ -363,6 +458,7 @@ class SyncController extends ChangeNotifier with WidgetsBindingObserver {
       connecting = false;
       _notify();
     }
+    if (!linked) return null;
     if (_uploadsHeld) {
       final backup = await findBackup(requirePin: true);
       if (backup != null) return backup;
@@ -370,7 +466,7 @@ class SyncController extends ChangeNotifier with WidgetsBindingObserver {
       await skipRestore();
       return null;
     }
-    await _tick(force: true);
+    await _tick(force: true, full: true);
     return null;
   }
 
@@ -382,7 +478,7 @@ class SyncController extends ChangeNotifier with WidgetsBindingObserver {
     actionError = null;
     _notify();
     try {
-      await _running;
+      await _check;
       final backup = await engine.findBackup(requirePin: requirePin);
       pinRequired = null;
       _restoreEncryption = backup?.encryption;
@@ -411,7 +507,7 @@ class SyncController extends ChangeNotifier with WidgetsBindingObserver {
     actionError = null;
     _notify();
     try {
-      await _running;
+      await _check;
       await engine.restore(backup);
       onRestored?.call();
       return true;
@@ -460,7 +556,7 @@ class SyncController extends ChangeNotifier with WidgetsBindingObserver {
     changingEncryption = true;
     _notify();
     try {
-      await _running;
+      await _check;
       if (enabled) {
         await engine.enableEncryption(pin);
       } else {
@@ -484,7 +580,7 @@ class SyncController extends ChangeNotifier with WidgetsBindingObserver {
     changingEncryption = true;
     _notify();
     try {
-      await _running;
+      await _check;
       await engine.joinEncryption(pin);
       actionError = null;
       await refresh();
@@ -510,7 +606,7 @@ class SyncController extends ChangeNotifier with WidgetsBindingObserver {
     } catch (_) {
       // The foreground timer still uploads; WorkManager is re-armed on start.
     }
-    unawaited(_tick(force: true));
+    unawaited(_tick(force: true, full: true));
   }
 
   /// Replaces this phone's data with an imported file.
@@ -538,7 +634,7 @@ class SyncController extends ChangeNotifier with WidgetsBindingObserver {
     managingData = true;
     _notify();
     try {
-      await _running;
+      await _check;
       await action();
       onRestored?.call();
     } finally {
@@ -559,9 +655,10 @@ class SyncController extends ChangeNotifier with WidgetsBindingObserver {
     connecting = true;
     _notify();
     try {
+      await _background.disable().catchError((Object _) {});
+      await _check;
       await repository.disconnect();
-      await _background.disable();
-      await _running;
+      engine.close();
       actionError = null;
       await refresh();
     } catch (_) {
@@ -579,12 +676,16 @@ class SyncController extends ChangeNotifier with WidgetsBindingObserver {
     connecting = true;
     _notify();
     try {
+      await _background.disable().catchError((Object _) {});
+      await _check;
       final subject = await repository.subject();
       await repository.signOut();
       await _authorization.forgetSession();
       engine.close();
-      await _background.disable();
-      await _running;
+      _requiresConsent = false;
+      _lastSessionLookup = null;
+      _lastProfileRefresh = null;
+      _lastPull = null;
       if (subject != null) await engine.keyStore.forget(subject);
       pinRequired = null;
       _uploadsHeld = false;
@@ -614,7 +715,6 @@ class SyncController extends ChangeNotifier with WidgetsBindingObserver {
     actionError = null;
     _notify();
     final stopwatch = Stopwatch()..start();
-    unawaited(_refreshProfile());
     try {
       await _tick(force: true, full: true);
       // Nothing pending still means this device is confirmed up to date —
@@ -627,6 +727,7 @@ class SyncController extends ChangeNotifier with WidgetsBindingObserver {
         await repository.touchLastSynced();
         await refresh();
       }
+      unawaited(_refreshProfile());
       final remaining = const Duration(milliseconds: 500) - stopwatch.elapsed;
       if (!remaining.isNegative) await Future<void>.delayed(remaining);
     } finally {
@@ -637,15 +738,27 @@ class SyncController extends ChangeNotifier with WidgetsBindingObserver {
 
   /// Best-effort: picks up a changed Google name/photo. Never blocks or fails
   /// the actual sync, which is why errors here are swallowed.
+  DateTime? _lastProfileRefresh;
   Future<void> _refreshProfile() async {
     final email = status?.email;
-    if (!supported || email == null) return;
+    final last = _lastProfileRefresh;
+    if (!supported ||
+        email == null ||
+        needsAuthorization ||
+        offline ||
+        (last != null &&
+            DateTime.now().difference(last) < const Duration(hours: 1)))
+      return;
+    _lastProfileRefresh = DateTime.now();
     DriveClient? client;
     try {
       final token = await _authorization
           .token(email: email)
           .timeout(const Duration(seconds: 10));
-      client = DriveClient(token);
+      client = DriveClient(
+        token,
+        rejectToken: (token) => _authorization.forgetSession(token: token),
+      );
       final account = await client.account();
       final displayName = account['name'];
       final rawPictureUrl = account['picture'];

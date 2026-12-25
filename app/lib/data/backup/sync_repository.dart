@@ -3,6 +3,7 @@ import 'dart:io' show pid;
 import 'dart:math';
 
 import 'package:archive/archive.dart' show GZipEncoder;
+import 'package:crypto/crypto.dart' show sha256;
 import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 
@@ -334,6 +335,28 @@ class SyncRepository {
       ).getSingle()).read<int>('present') ==
       1;
 
+  // After sign-out, keep only a mirror-local fingerprint of the previously
+  // linked Google subject, not the email, user profile, token or raw subject.
+  // If Google verifies that same account again, resume its existing queue,
+  // encryption configuration and file IDs rather than making a new mirror.
+  static const _signedOutPrefix = 'signed-out-v1:';
+  static String _signedOutLink(String subject, String mirror) =>
+      '$_signedOutPrefix${sha256.convert(utf8.encode('$mirror:$subject'))}';
+
+  static bool _sameSubject(String? stored, String subject, String mirror) =>
+      stored == subject || stored == _signedOutLink(subject, mirror);
+
+  Future<bool> matchesSubject(String subject) async {
+    final state = await db
+        .customSelect('SELECT subject, mirror_id FROM sync_state WHERE id = 1')
+        .getSingle();
+    return _sameSubject(
+      state.readNullable<String>('subject'),
+      subject,
+      state.read<String>('mirror_id'),
+    );
+  }
+
   /// True when this database was not already linked to [subject], i.e. it
   /// starts a new mirror — the moment to offer an existing backup.
   Future<bool> connect(
@@ -349,7 +372,11 @@ class SyncRepository {
     if (state.read<int>('lease_until') > _now) {
       throw StateError('An upload is finishing. Try again shortly.');
     }
-    final linked = state.readNullable<String>('subject') != subject;
+    final linked = !_sameSubject(
+      state.readNullable<String>('subject'),
+      subject,
+      state.read<String>('mirror_id'),
+    );
     if (linked) {
       await db.customStatement('DELETE FROM sync_batch');
       await db.customStatement('DELETE FROM sync_outbox');
@@ -578,15 +605,22 @@ class SyncRepository {
     await logActivity(SyncActivityKind.paused);
   });
 
-  /// Turns sync off and forgets the connected account, so the next connect
-  /// starts fresh (account picker, new mirror) even for the same Google
-  /// account. Data already on this phone and in Drive is untouched.
+  /// Turn sync off and clear the visible account. Auth/key storage is cleared
+  /// by the controller. Retain only the local mirror fingerprint and exact
+  /// pending data, so signing back into that same verified account is safe.
+  /// A different account still gets a new mirror and explicit restore choice.
   Future<void> signOut() => db.transaction(() async {
+    final state = await db
+        .customSelect('SELECT subject, mirror_id FROM sync_state WHERE id = 1')
+        .getSingle();
+    final subject = state.readNullable<String>('subject');
+    final previous = subject == null || subject.startsWith(_signedOutPrefix)
+        ? subject
+        : _signedOutLink(subject, state.read<String>('mirror_id'));
     await db.customStatement(
-      '''UPDATE sync_state SET enabled = 0, email = NULL, subject = NULL,
-    display_name = NULL, picture_url = NULL, error = NULL, restore_pending = 0, encryption_config = NULL WHERE id = 1''',
+      'UPDATE sync_state SET enabled = 0, email = NULL, subject = ?, display_name = NULL, picture_url = NULL, error = NULL, retry_at = 0, failures = 0 WHERE id = 1',
+      [previous],
     );
-    await _forgetPeers();
     await logActivity(SyncActivityKind.paused, message: 'Signed out');
   });
 

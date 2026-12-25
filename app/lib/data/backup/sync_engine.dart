@@ -37,6 +37,7 @@ class SyncEngine {
     var accessToken = await token();
     return DriveClient(
       accessToken,
+      rejectToken: (token) => authorization.forgetSession(token: token),
       refreshToken: () async {
         await authorization.forgetSession(token: accessToken);
         return accessToken = await token();
@@ -102,6 +103,8 @@ class SyncEngine {
 
   /// Closes the kept connection (e.g. when a background run ends).
   void close() {
+    _openings++;
+    _opening = null;
     if (_shared case final shared?) _retire(shared);
   }
 
@@ -142,11 +145,42 @@ class SyncEngine {
   /// since, by Drive's own clock). Every so often, and when [full], it also
   /// lists all of them. Only files with a newer upload number than the one
   /// merged are downloaded.
-  Future<int> pull({bool full = false}) async {
+  /// A pull can overlap another tab or Android WorkManager. Validate the
+  /// account and mirror in the same DB transaction as each local write, so
+  /// an old response cannot merge data or advance a new account's cursor.
+  Future<T> _guardLink<T>(
+    String subject,
+    String mirror,
+    Future<T> Function() action,
+  ) => repository.db.transaction(() async {
     final status = await repository.status();
-    if (!status.enabled || status.restorePending) return 0;
+    if (!status.enabled ||
+        status.restorePending ||
+        await repository.subject() != subject ||
+        await repository.mirrorId() != mirror) {
+      throw const DriveSyncException(
+        'Sync account changed. Try syncing again.',
+      );
+    }
+    return action();
+  });
+
+  Future<int> pull({bool full = false}) async {
+    final link = await repository.db.transaction(
+      () async => (
+        status: await repository.status(),
+        subject: await repository.subject(),
+        mirror: await repository.mirrorId(),
+      ),
+    );
+    final status = link.status;
+    final subject = link.subject;
+    if (!status.enabled || status.restorePending || subject == null) return 0;
+    final own = link.mirror;
+    Future<T> guard<T>(Future<T> Function() action) =>
+        _guardLink(subject, own, action);
     return _withTransport(status.email!, (transport) async {
-      final own = await repository.mirrorId();
+      await guard(() async {});
       final listing = await repository.listState();
       final listAll =
           full ||
@@ -160,10 +194,11 @@ class SyncEngine {
         // What changed since the last check, shown the moment it's uploaded.
         try {
           (files, nextToken) = await feed.changesSince(token);
-        } on DriveSyncException {
-          // An expired or unknown position: the next check lists everything.
-          await repository.saveChangesToken(null);
-          rethrow;
+        } on DriveChangeTokenExpired {
+          // Rescan only for an explicitly invalid cursor. Reconnect and quota
+          // failures retain it, including changes not yet visible in search.
+          await guard(() => repository.saveChangesToken(null));
+          return pull(full: true);
         }
       } else {
         // Taken before listing, so nothing uploaded meanwhile is missed.
@@ -179,8 +214,8 @@ class SyncEngine {
         if (feed != null && token != null) {
           try {
             recent = await feed.changesSince(token);
-          } on DriveSyncException {
-            recent = null; // Expired: the listing covers it.
+          } on DriveChangeTokenExpired {
+            recent = null; // Invalid cursor: use the full listing.
           }
         }
         final byId = <String, MirrorFile>{for (final f in listed) f.id: f};
@@ -191,6 +226,7 @@ class SyncEngine {
         files = byId.values.toList();
         nextToken = recent?.$2 ?? start;
       }
+      await guard(() async {});
       DateTime? cursor;
       for (final file in files) {
         if (cursor == null || file.modified.isAfter(cursor)) {
@@ -200,17 +236,15 @@ class SyncEngine {
       if (listAll) await _cleanUpOwn(transport, files, own);
       // The newest encryption choice among the phones applies to all.
       try {
-        await _followEncryption(transport, files, own);
+        await _followEncryption(transport, files, own, subject);
       } on StateError {
         // Busy (an upload finishing): tried again on the next check.
       }
 
       final peers = await repository.peers();
       final peersNewest = await repository.peersNewest();
-      final subject = await repository.subject();
       final keys = <String, BackupKey?>{};
       Future<BackupKey?> lookup(BackupEncryption configuration) async {
-        if (subject == null) return null;
         return keys[configuration.encoded] ??= await keyStore.read(
           subject,
           configuration,
@@ -223,7 +257,7 @@ class SyncEngine {
             'Update SimpleMoney to sync with your other phone.',
           );
         }
-        return repository.mergeSnapshot(name, sequence, data);
+        return guard(() => repository.mergeSnapshot(name, sequence, data));
       }
 
       // What to download and merge, in the order it's merged.
@@ -265,7 +299,7 @@ class SyncEngine {
           if (merged != null &&
               file.newest != null &&
               file.newest! <= (peersNewest[name] ?? 0)) {
-            await repository.markMerged(name, file.sequence);
+            await guard(() => repository.markMerged(name, file.sequence));
             continue;
           }
           reads.add((
@@ -309,8 +343,10 @@ class SyncEngine {
         if (full) throw error;
         return changed;
       }
-      await repository.saveListState(cursor, full: listAll);
-      if (nextToken != null) await repository.saveChangesToken(nextToken);
+      await guard(() async {
+        await repository.saveListState(cursor, full: listAll);
+        if (nextToken != null) await repository.saveChangesToken(nextToken);
+      });
       return changed;
     });
   }
@@ -485,7 +521,11 @@ class SyncEngine {
     MirrorTransport transport,
     List<MirrorFile> files,
     String own,
+    String subject,
   ) async {
+    Future<T> guard<T>(Future<T> Function() action) =>
+        _guardLink(subject, own, action);
+    await guard(() async {});
     MirrorFile? newest;
     for (final file in files) {
       final choice = file.encryption;
@@ -511,16 +551,19 @@ class SyncEngine {
       encryptionFingerprint(status.encryption),
     );
     if (theirs.$2 == mine.$2) {
-      if (theirs.$1 > mine.$1) await repository.setEncryptionAt(theirs.$1);
+      if (theirs.$1 > mine.$1)
+        await guard(() => repository.setEncryptionAt(theirs.$1));
       if (status.peerEncryption != null) {
-        await repository.setPeerEncryption(null);
+        await guard(() => repository.setPeerEncryption(null));
       }
       return;
     }
     if (compareEncryptionChoices(theirs, mine) <= 0) return;
     if (theirs.$2 == 'off') {
       await _owning(
-        (owner) => repository.changeEncryption(owner, null, at: theirs.$1),
+        (owner) => guard(
+          () => repository.changeEncryption(owner, null, at: theirs.$1),
+        ),
       );
       return;
     }
@@ -533,17 +576,19 @@ class SyncEngine {
       // Replaced while being read: tried again on the next check.
       if (config == null || encryptionFingerprint(config) != theirs.$2) return;
     }
-    final subject = await repository.subject();
-    final key = subject == null ? null : await keyStore.read(subject, config);
+    await guard(() async {});
+    final key = await keyStore.read(subject, config);
     if (key != null) {
       final chosen = config;
       await _owning(
-        (owner) => repository.changeEncryption(owner, chosen, at: theirs.$1),
+        (owner) => guard(
+          () => repository.changeEncryption(owner, chosen, at: theirs.$1),
+        ),
       );
     } else if (waiting == null ||
         waiting.at != theirs.$1 ||
         waiting.config != config) {
-      await repository.setPeerEncryption(config, at: theirs.$1);
+      await guard(() => repository.setPeerEncryption(config, at: theirs.$1));
     }
   }
 

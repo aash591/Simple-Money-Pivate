@@ -18,10 +18,17 @@ import 'multi_device_merge_test.dart' show Phone, SharedDrive;
 /// Drive whose search lags behind uploads (as the real one can, for
 /// seconds), but whose change log doesn't.
 class LaggingDrive extends SharedDrive implements ChangeFeed {
-  bool failNextDownload = false;
+  bool failNextDownload = false, failNextChanges = false;
+  Completer<void>? downloadStarted, releaseDownload;
 
   @override
   Future<Uint8List> download(String fileId) async {
+    final gate = releaseDownload;
+    if (gate != null) {
+      final started = downloadStarted;
+      if (started != null && !started.isCompleted) started.complete();
+      await gate.future;
+    }
     if (failNextDownload) {
       failNextDownload = false;
       throw const DriveSyncException('Temporarily unavailable');
@@ -54,6 +61,12 @@ class LaggingDrive extends SharedDrive implements ChangeFeed {
 
   @override
   Future<(List<MirrorFile>, String)> changesSince(String token) async {
+    if (failNextChanges) {
+      failNextChanges = false;
+      throw const DriveSyncException(
+        'Google Drive is busy. Sync will retry automatically.',
+      );
+    }
     final changed = log.skip(int.parse(token)).toSet();
     return (
       fakeListing({
@@ -80,6 +93,38 @@ class SlowEngine extends SyncEngine {
 }
 
 void main() {
+  test(
+    'temporary change-feed failure preserves cursor and late-indexed records',
+    () async {
+      final drive = LaggingDrive();
+      final a = Phone(drive), b = Phone(drive);
+      addTearDown(a.db.close);
+      addTearDown(b.db.close);
+      await a.repository.connect('me@example.com', 'me');
+      await b.repository.connect('me@example.com', 'me');
+      final cash = await a.accounts.save(
+        name: 'Cash',
+        currency: 'INR',
+        digits: 2,
+        openingBalance: 100000,
+      );
+      await a.upload();
+      await b.pull();
+      drive.lagging = true;
+      await a.spend(cash, 400, title: 'Not indexed yet');
+      await a.upload();
+      final cursor = await b.repository.changesToken();
+      drive.failNextChanges = true;
+      await expectLater(
+        b.engine.pull(full: true),
+        throwsA(isA<DriveSyncException>()),
+      );
+      expect(await b.repository.changesToken(), cursor);
+      await b.pull();
+      expect((await b.ledger()).single.title, 'Not indexed yet');
+    },
+  );
+
   test('a failed peer download is retried without another edit', () async {
     final drive = LaggingDrive();
     final sender = Phone(drive), receiver = Phone(drive);
@@ -141,6 +186,45 @@ void main() {
       containsAll(['Just now', 'Also now']),
     );
   });
+
+  test(
+    'a delayed old-account download cannot merge into a newly linked account',
+    () async {
+      final drive = LaggingDrive();
+      final a = Phone(drive), b = Phone(drive);
+      addTearDown(a.db.close);
+      addTearDown(b.db.close);
+      await a.repository.connect('old@example.com', 'old');
+      await b.repository.connect('old@example.com', 'old');
+      final cash = await a.accounts.save(
+        name: 'Old account cash',
+        currency: 'INR',
+        digits: 2,
+        openingBalance: 100000,
+      );
+      await a.upload();
+      await b.pull();
+      await a.spend(cash, 400, title: 'Old account delayed transaction');
+      await a.upload();
+      drive.downloadStarted = Completer<void>();
+      drive.releaseDownload = Completer<void>();
+      final pull = expectLater(
+        b.engine.pull(full: true),
+        throwsA(isA<DriveSyncException>()),
+      );
+      await drive.downloadStarted!.future;
+      await b.repository.signOut();
+      await b.repository.connect('new@example.com', 'new');
+      drive.releaseDownload!.complete();
+      await pull;
+      expect(
+        (await b.ledger()).map((t) => t.title),
+        isNot(contains('Old account delayed transaction')),
+      );
+      expect(await b.repository.subject(), 'new');
+      expect(await b.repository.changesToken(), isNull);
+    },
+  );
 
   test('a sync asked for during a running check still runs', () async {
     final phone = Phone(SharedDrive());

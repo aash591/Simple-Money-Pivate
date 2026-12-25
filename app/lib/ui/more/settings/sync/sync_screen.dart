@@ -73,7 +73,7 @@ class SyncScreen extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(horizontal: 12),
                 child: Text(
                   kIsWeb
-                      ? 'Sync runs while this tab is open. Reconnect after reloading or when Google access expires.'
+                      ? 'Sync runs while this tab is open. Your valid Google session is reused. Reconnect only when Google needs renewed access; unsynced changes stay on this device.'
                       : status.encryption != null
                       ? 'Syncs by itself. On a new phone, sign in with the same Google account and enter your backup PIN to restore.'
                       : 'Syncs by itself. On a new phone, sign in with the same Google account to get it all back.',
@@ -158,7 +158,18 @@ class _Off extends StatelessWidget {
 
 /// [pin]: this phone's changes are up, but the other phones' are locked
 /// with a PIN not entered here yet.
-enum _Health { restoring, locked, syncing, error, pending, pin, synced }
+enum _Health {
+  restoring,
+  locked,
+  reconnect,
+  offline,
+  syncing,
+  error,
+  pending,
+  pin,
+  ready,
+  synced,
+}
 
 class _Connected extends StatelessWidget {
   const _Connected({required this.sync, required this.status});
@@ -173,9 +184,13 @@ class _Connected extends StatelessWidget {
     final reconnect = sync.needsAuthorization;
     final health = sync.restoring
         ? _Health.restoring
+        : sync.offline
+        ? _Health.offline
+        : reconnect
+        ? _Health.reconnect
         : sync.uploadsHeld
         ? _Health.locked
-        : status.busy || sync.uploading || status.lastSynced == null
+        : status.busy || sync.uploading || sync.manualSyncing
         ? (error != null ? _Health.error : _Health.syncing)
         : error != null
         ? _Health.error
@@ -183,6 +198,8 @@ class _Connected extends StatelessWidget {
         ? _Health.pending
         : status.peerEncryption != null
         ? _Health.pin
+        : status.lastSynced == null
+        ? _Health.ready
         : _Health.synced;
     final lastSynced = status.lastSynced == null
         ? null
@@ -196,6 +213,15 @@ class _Connected extends StatelessWidget {
         'Backup waiting',
         error ?? 'Continue restoring before this phone uploads.',
       ),
+      _Health.reconnect => (
+        'Reconnect Google Drive',
+        'Google needs renewed access. Your saved changes are safe.',
+      ),
+      _Health.offline => (
+        'Offline',
+        'Your changes are saved here. Sync resumes when you are online.',
+      ),
+      _Health.ready => ('Ready to sync', 'Check Google Drive for changes.'),
       _Health.syncing => (
         'Syncing…',
         lastSynced ?? 'Setting up your first sync',
@@ -245,7 +271,9 @@ class _Connected extends StatelessWidget {
         _AccountChip(status: status),
         const SizedBox(height: 18),
         _PrimaryButton(
-          label: reconnect
+          label: sync.offline
+              ? 'Waiting for internet'
+              : reconnect
               ? 'Reconnect'
               : sync.uploadsHeld
               ? 'Continue restore'
@@ -254,25 +282,13 @@ class _Connected extends StatelessWidget {
           icon: Icons.sync_rounded,
           busy:
               (!reconnect && working) || sync.connecting || sync.manualSyncing,
+          disabled: sync.offline,
           onPressed: reconnect
               ? () => connectDrive(context, sync)
               : sync.uploadsHeld
               ? () => resumeDriveRestore(context, sync)
               : sync.syncNow,
         ),
-        if (!reconnect &&
-            (status.error != null || sync.actionError != null)) ...[
-          const SizedBox(height: 10),
-          SizedBox(
-            width: double.infinity,
-            child: TextButton(
-              onPressed: working || sync.connecting
-                  ? null
-                  : () => connectDrive(context, sync),
-              child: const Text('Reconnect'),
-            ),
-          ),
-        ],
         const SizedBox(height: 10),
         _DangerButton(
           onPressed: sync.connecting || sync.restoring ? null : sync.disconnect,
@@ -297,17 +313,18 @@ class _PrimaryButton extends StatelessWidget {
     required this.icon,
     required this.busy,
     required this.onPressed,
+    this.disabled = false,
   });
   final String label, busyLabel;
   final IconData icon;
-  final bool busy;
+  final bool busy, disabled;
   final VoidCallback onPressed;
 
   @override
   Widget build(BuildContext context) => GlassButton(
     color: Theme.of(context).colorScheme.primary,
     textStyle: const TextStyle(fontSize: 17, fontWeight: FontWeight.w500),
-    onPressed: busy ? null : onPressed,
+    onPressed: busy || disabled ? null : onPressed,
     child: Row(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
@@ -369,6 +386,15 @@ class _HealthBadge extends StatelessWidget {
         Theme.of(context).colorScheme.primary,
       ),
       _Health.error => (Icons.cloud_off_rounded, coral),
+      _Health.offline => (
+        Icons.cloud_off_rounded,
+        Theme.of(context).colorScheme.onSurfaceVariant,
+      ),
+      _Health.reconnect => (Icons.link_off_rounded, coral),
+      _Health.ready => (
+        Icons.cloud_queue_rounded,
+        Theme.of(context).colorScheme.primary,
+      ),
       _Health.pending => (
         Icons.cloud_queue_rounded,
         Theme.of(context).colorScheme.primary,
@@ -376,7 +402,6 @@ class _HealthBadge extends StatelessWidget {
       _Health.pin => (Icons.key_rounded, coral),
       _Health.synced => (Icons.cloud_done_rounded, green),
     };
-    final working = health == _Health.syncing || health == _Health.restoring;
     return SizedBox.square(
       dimension: 60,
       child: Stack(
@@ -391,15 +416,6 @@ class _HealthBadge extends StatelessWidget {
             ),
             child: Icon(icon, color: color, size: 28),
           ),
-          if (working)
-            SizedBox.square(
-              dimension: 60,
-              child: CircularProgressIndicator(
-                strokeWidth: 3,
-                color: color,
-                strokeCap: StrokeCap.round,
-              ),
-            ),
         ],
       ),
     );

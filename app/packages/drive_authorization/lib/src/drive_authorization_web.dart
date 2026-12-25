@@ -61,9 +61,16 @@ class DriveAuthorization {
   static const _storage = FlutterSecureStorage();
   static ({String token, String? email, DateTime expires})? _grant;
   static int _generation = 0;
+  static int _signOutGeneration = 0;
+  static String? _rejectedToken;
+  static ({String token, String? email, DateTime expires})? _pendingGrant;
 
-  Future<void> restoreSession() async {
-    if (_grant != null) return;
+  Future<void> restoreSession({String? email}) async {
+    final current = _grant;
+    if (current != null &&
+        DateTime.now().isBefore(current.expires) &&
+        (email == null || current.email == email))
+      return;
     final generation = _generation;
     try {
       final raw = await _storage.read(key: _sessionKey);
@@ -72,12 +79,13 @@ class DriveAuthorization {
       final expires = DateTime.fromMillisecondsSinceEpoch(
         saved['expires'] as int,
       );
-      if (DateTime.now().isBefore(expires)) {
-        _grant = (
-          token: saved['token'] as String,
-          email: saved['email'] as String,
-          expires: expires,
-        );
+      final token = saved['token'] as String;
+      final owner = saved['email'] as String;
+      if (token.isNotEmpty &&
+          token != _rejectedToken &&
+          (email == null || owner == email) &&
+          DateTime.now().isBefore(expires)) {
+        _grant = (token: token, email: owner, expires: expires);
       }
     } catch (_) {
       // Browsers that restrict storage still support in-memory grants.
@@ -107,35 +115,59 @@ class DriveAuthorization {
   }
 
   Future<void> rememberAccount(String token, String email) async {
-    final grant = _grant;
-    if (grant != null && grant.token == token) {
-      _grant = (token: token, email: email, expires: grant.expires);
-      try {
-        await _storage.write(
-          key: _sessionKey,
-          value: jsonEncode({
-            'token': token,
-            'email': email,
-            'expires': grant.expires.millisecondsSinceEpoch,
-          }),
-        );
-      } catch (_) {}
-    }
+    final grant = _pendingGrant;
+    // Reusing a verified, still-valid token does not write to storage again.
+    if (grant == null || grant.token != token) return;
+    _pendingGrant = null;
+    _generation++;
+    _rejectedToken = null;
+    _grant = (token: token, email: email, expires: grant.expires);
+    try {
+      await _storage.write(
+        key: _sessionKey,
+        value: jsonEncode({
+          'token': token,
+          'email': email,
+          'expires': grant.expires.millisecondsSinceEpoch,
+        }),
+      );
+    } catch (_) {}
   }
 
   Future<void> forgetSession({String? token}) async {
-    if (token != null && _grant?.token != token) return;
+    final matches = token == null || _grant?.token == token;
+    final pendingMatches = token == null || _pendingGrant?.token == token;
+    if (!matches && !pendingMatches) return;
     _generation++;
-    _grant = null;
+    if (token == null) _signOutGeneration++;
+    if (matches) _grant = null;
+    if (pendingMatches) _pendingGrant = null;
+    if (token != null) _rejectedToken = token;
     try {
+      // Don't delete a newer verified token written by a second tab while an
+      // old request was rejected. Explicit sign-out clears the session.
+      if (token != null) {
+        final raw = await _storage.read(key: _sessionKey);
+        if (raw == null || (jsonDecode(raw) as Map)['token'] != token) return;
+      }
       await _storage.delete(key: _sessionKey);
     } catch (_) {}
   }
 
   Future<String> token({String? email, bool interactive = false}) async {
+    // A verified grant is reusable even for an explicit Connect/Resume.
+    // Only ask Google when the token is actually absent or expired.
+    if (email != null && hasSession(email)) return _grant!.token;
     if (!interactive) {
+      if (email != null) await restoreSession(email: email);
       if (email != null && hasSession(email)) return _grant!.token;
       throw PlatformException(code: 'authorization_required');
+    }
+    final pending = _pendingGrant;
+    if (pending != null &&
+        pending.email == email &&
+        DateTime.now().isBefore(pending.expires)) {
+      return pending.token; // Retry userinfo without another Google popup.
     }
     if (_requesting) throw PlatformException(code: 'busy');
     if (!webAvailable) throw PlatformException(code: 'authorization_required');
@@ -148,6 +180,7 @@ class DriveAuthorization {
     }
 
     _requesting = true;
+    final generation = _signOutGeneration;
     final timeout = Timer(
       const Duration(minutes: 5),
       () =>
@@ -163,6 +196,10 @@ class DriveAuthorization {
             prompt: email == null ? 'select_account' : '',
             callback: ((_TokenResponse response) {
               if (result.isCompleted) return;
+              if (generation != _signOutGeneration) {
+                fail('canceled', 'Connection changed. Try again.');
+                return;
+              }
               if (response.error == 'access_denied') {
                 fail('canceled', 'Connection canceled.');
                 return;
@@ -192,10 +229,11 @@ class DriveAuthorization {
                 );
                 return;
               }
-              _generation++;
-              _grant = (
+              // The account is not verified yet. Leave the previous grant
+              // untouched until userinfo confirms which account owns this.
+              _pendingGrant = (
                 token: token,
-                email: null,
+                email: email,
                 expires: DateTime.now().add(Duration(seconds: seconds)),
               );
               result.complete(token);

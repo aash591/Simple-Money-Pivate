@@ -102,13 +102,20 @@ class DriveAuthorizationPlugin : FlutterPlugin, ActivityAware,
         if (call.method != "authorize") { result.notImplemented(); return }
         val interactive = call.argument<Boolean>("interactive") == true
         val email = call.argument<String>("email")
-        if (!interactive && email != null) {
+        if (email != null) {
             cached?.takeIf { it.first == email }?.let { result.success(it.second); return }
         }
         if (pending != null) { result.error("busy", "Authorization is already open.", null); return }
         if (!interactive && email == null) {
             result.error("authorization_required", "Connect a Google account.", null); return
         }
+        // The UI and WorkManager can use separate Flutter engines in the same
+        // process. Only one may ask Google for a token at a time; the other
+        // retries from the shared cache instead of minting another credential.
+        val claimed = synchronized(DriveAuthorizationPlugin::class.java) {
+            if (authorizing != null) false else { authorizing = this; true }
+        }
+        if (!claimed) { result.error("busy", "Authorization is already open.", null); return }
         pending = result
         val request = AuthorizationRequest.builder().setRequestedScopes(listOf(
             Scope("https://www.googleapis.com/auth/drive.appdata"),
@@ -163,7 +170,7 @@ class DriveAuthorizationPlugin : FlutterPlugin, ActivityAware,
     private fun finish(result: AuthorizationResult) {
         val token = result.accessToken
         if (token.isNullOrEmpty()) fail("authorization_required", "Google Drive access is required.")
-        else { pending?.success(token); pending = null }
+        else { val response = takePending(); response?.success(token) }
     }
     private fun failAuthorization(error: Exception) {
         val status = (error as? ApiException)?.statusCode
@@ -182,8 +189,16 @@ class DriveAuthorizationPlugin : FlutterPlugin, ActivityAware,
         }
         fail("authorization_failed", if (status == null) message else "$message (Google error $status)")
     }
+    private fun takePending(): MethodChannel.Result? {
+        val result = pending
+        pending = null
+        synchronized(DriveAuthorizationPlugin::class.java) {
+            if (authorizing === this) authorizing = null
+        }
+        return result
+    }
     private fun fail(code: String, message: String) {
-        pending?.error(code, message, null); pending = null
+        takePending()?.error(code, message, null)
     }
     override fun onAttachedToActivity(binding: ActivityPluginBinding) {
         this.binding = binding; binding.addActivityResultListener(this)
@@ -203,6 +218,7 @@ class DriveAuthorizationPlugin : FlutterPlugin, ActivityAware,
     companion object {
         private const val REQUEST_CODE = 5931
         // Shared by the UI and WorkManager Flutter engines in this process.
-        private var cached: Pair<String, String>? = null
+        @Volatile private var cached: Pair<String, String>? = null
+        private var authorizing: DriveAuthorizationPlugin? = null
     }
 }

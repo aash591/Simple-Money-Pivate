@@ -202,10 +202,7 @@ class MoreScreen extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 MoneyCard(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 24,
-                    vertical: 30,
-                  ),
+                  padding: EdgeInsets.zero,
                   child: _ProfileCard(sync: syncController, text: text),
                 ),
                 const SizedBox(height: appCardGap),
@@ -408,74 +405,184 @@ class _ProfileCard extends StatelessWidget {
     final picture = status?.pictureUrl;
     final loading = sync != null && status == null;
     final reconnect = sync?.needsAuthorization == true;
-    final connected = status?.enabled == true && email != null && !reconnect;
+    final offline = sync?.offline == true;
+    final enabled = status?.enabled == true && email != null;
+    final connected = enabled && !reconnect && !offline;
+    final busy =
+        sync?.manualSyncing == true ||
+        sync?.uploading == true ||
+        sync?.connecting == true ||
+        sync?.restoring == true ||
+        status?.busy == true;
+    final blocked = sync?.uploadsHeld == true;
     final label = loading
         ? 'Loading account…'
-        : connected
-        ? 'Google Drive connected'
+        : enabled && offline
+        ? 'Offline · changes saved'
         : reconnect
         ? 'Reconnect Google Drive'
+        : enabled
+        ? 'Google Drive connected'
         : email != null
         ? 'Sync is off'
         : 'Sign in with Google';
-    return Column(
-      children: [
-        _Avatar(pictureUrl: picture),
-        const SizedBox(height: 18),
-        Text(name ?? 'Your profile', style: text.titleLarge),
-        if (email != null) ...[
-          const SizedBox(height: 7),
-          Text(
-            email,
-            textAlign: TextAlign.center,
-            style: text.bodySmall?.copyWith(fontSize: 13, height: 1.5),
-          ),
-        ],
-        const SizedBox(height: 16),
-        Material(
-          color: Colors.transparent,
-          child: InkWell(
-            onTap: connected || loading
-                ? null
-                : () => Navigator.of(context)
-                      .push(FeatureRoute<void>(SyncScreen(controller: sync))),
-            borderRadius: BorderRadius.circular(20),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-              decoration: BoxDecoration(
-                color: Theme.of(context).colorScheme.primary
-                    .withValues(alpha: .07),
-                borderRadius: BorderRadius.circular(20),
+    void openSync() =>
+        Navigator.of(context)
+            .push(FeatureRoute<void>(SyncScreen(controller: sync)));
+    final colors = Theme.of(context).colorScheme;
+    final pending = status?.pending ?? 0;
+    final error = sync?.actionError ?? status?.error;
+    final last = status?.lastSynced;
+    final detail = !enabled
+        ? null
+        : busy
+        ? 'Syncing…'
+        : blocked
+        ? 'Backup waiting for review'
+        : offline || reconnect
+        ? (pending > 0
+              ? '$pending changes saved here'
+              : 'Your data stays on this device')
+        : error != null
+        ? 'Sync needs attention'
+        : pending > 0
+        ? '$pending change${pending == 1 ? '' : 's'} waiting'
+        : last == null
+        ? 'Ready to sync'
+        : 'Up to date';
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        key: const Key('profile-open-sync'),
+        onTap: openSync,
+        borderRadius: BorderRadius.circular(24),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  _Avatar(pictureUrl: picture),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          name ?? 'Your profile',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: text.titleLarge,
+                        ),
+                        if (email != null) ...[
+                          const SizedBox(height: 4),
+                          Text(
+                            email,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: text.bodySmall?.copyWith(height: 1.35),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    color: colors.onSurfaceVariant,
+                  ),
+                ],
               ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
+              const SizedBox(height: 16),
+              Row(
                 children: [
                   Icon(
                     connected
                         ? Icons.cloud_done_outlined
                         : loading
                         ? Icons.hourglass_empty_rounded
-                        : email != null
+                        : enabled || email != null
                         ? Icons.cloud_off_outlined
                         : Icons.login_rounded,
-                    size: 13,
-                    color: Theme.of(context).colorScheme.primary,
+                    size: 17,
+                    color: colors.primary,
                   ),
-                  const SizedBox(width: 5),
-                  Text(
-                    label,
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: Theme.of(context).colorScheme.primary,
-                      fontWeight: FontWeight.w600,
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          label,
+                          style: text.bodySmall?.copyWith(
+                            color: colors.primary,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        if (detail != null)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 3),
+                            child: Text(detail, style: text.bodySmall),
+                          ),
+                      ],
                     ),
                   ),
+                  if (enabled && !offline) ...[
+                    const SizedBox(width: 8),
+                    Tooltip(
+                      message: reconnect
+                          ? 'Open reconnect settings'
+                          : blocked
+                          ? 'Review backup'
+                          : 'Sync now',
+                      child: TextButton.icon(
+                        key: const Key('profile-sync-now'),
+                        onPressed: busy
+                            ? null
+                            : (reconnect || blocked ? openSync : sync!.syncNow),
+                        icon: busy
+                            ? const SizedBox.square(
+                                dimension: 16,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : Icon(
+                                reconnect
+                                    ? Icons.link_rounded
+                                    : blocked
+                                    ? Icons.lock_outline_rounded
+                                    : Icons.sync_rounded,
+                                size: 17,
+                              ),
+                        label: Text(
+                          reconnect
+                              ? 'Reconnect'
+                              : blocked
+                              ? 'Review'
+                              : 'Sync now',
+                        ),
+                        style: TextButton.styleFrom(
+                          minimumSize: const Size(44, 44),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 8,
+                          ),
+                          backgroundColor: colors.primary.withValues(
+                            alpha: .08,
+                          ),
+                          shape: const StadiumBorder(),
+                        ),
+                      ),
+                    ),
+                  ],
                 ],
               ),
-            ),
+            ],
           ),
         ),
-      ],
+      ),
     );
   }
 }

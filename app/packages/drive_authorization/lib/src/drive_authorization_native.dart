@@ -4,7 +4,7 @@ class DriveAuthorization {
   static const _channel = MethodChannel('simple_money/drive_authorization');
 
   bool get webAvailable => false;
-  Future<void> restoreSession() async {}
+  Future<void> restoreSession({String? email}) async {}
   bool hasSession(String email) => true;
   Future<void> rememberAccount(String token, String email) => _channel
       .invokeMethod<void>('rememberAccount', {'token': token, 'email': email});

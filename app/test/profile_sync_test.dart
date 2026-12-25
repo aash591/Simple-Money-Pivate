@@ -11,6 +11,18 @@ import 'package:simple_money/state/category_store.dart';
 import 'package:simple_money/state/sync_controller.dart';
 import 'package:simple_money/state/transaction_store.dart';
 import 'package:simple_money/ui/more/more_screen.dart';
+import 'package:simple_money/ui/more/settings/sync/sync_screen.dart';
+
+class TestProfileSync extends SyncController {
+  TestProfileSync(super.repository);
+  int syncs = 0;
+  @override
+  bool get supported => true;
+  @override
+  Future<void> syncNow() async {
+    syncs++;
+  }
+}
 
 void main() {
   testWidgets('Profile distinguishes loading, signed out and paused sync', (
@@ -18,7 +30,7 @@ void main() {
   ) async {
     final db = AppDatabase(NativeDatabase.memory(), false);
     final repository = SyncRepository(db);
-    final sync = SyncController(repository);
+    final sync = TestProfileSync(repository);
     final accounts = AccountStore(AccountRepository(db));
     final categories = CategoryStore(CategoryRepository(db));
     final transactions = TransactionStore(TransactionRepository(db), accounts);
@@ -56,6 +68,15 @@ void main() {
     await tester.pump();
     expect(find.text('Google Drive connected'), findsOneWidget);
     expect(find.text('Sign in with Google'), findsNothing);
+    await tester.tap(find.byKey(const Key('profile-sync-now')));
+    await tester.pumpAndSettle();
+    expect(sync.syncs, 1);
+    expect(find.byType(SyncScreen), findsNothing);
+    await tester.tap(find.text('Your profile'));
+    await tester.pumpAndSettle();
+    expect(find.byType(SyncScreen), findsOneWidget);
+    Navigator.of(tester.element(find.byType(SyncScreen))).pop();
+    await tester.pumpAndSettle();
 
     await tester.runAsync(() async {
       await repository.disconnect();

@@ -425,8 +425,9 @@ void main() {
       await connect();
       await controller.refresh();
       await tester.pump();
-      // Before the first upload lands, the screen shows sync in progress.
-      expect(find.text('Syncing…'), findsWidgets);
+      // A queued first upload can be retried manually; it is not a perpetual spinner.
+      expect(find.textContaining('waiting'), findsWidgets);
+      expect(find.text('Sync now'), findsOneWidget);
       expect(find.text('Up to date'), findsNothing);
       await engine.run();
       await controller.refresh();
@@ -484,8 +485,8 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Keep your story safe'), findsOneWidget);
-    expect(find.textContaining('your own Google Drive'), findsOneWidget);
+    expect(find.text('Sync and back up'), findsOneWidget);
+    expect(find.textContaining('same Google account'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -727,6 +728,42 @@ void main() {
       expect((await repository.status()).pending, greaterThan(0));
       await repository.release('worker-a');
       expect((await repository.status()).busy, isTrue);
+    },
+  );
+
+  test(
+    'sign-out then same verified account resumes exact queued changes',
+    () async {
+      await addAccount();
+      await connect();
+      await engine.run();
+      final mirror = await repository.mirrorId();
+      final file = drive.fileOf('accounts');
+      await repository.signOut();
+      expect((await repository.status()).email, isNull);
+      expect((await repository.status()).enabled, isFalse);
+      expect(await repository.subject(), isNot('google-user-1'));
+      expect(await repository.matchesSubject('google-user-1'), isTrue);
+      await db.customStatement(
+        "UPDATE accounts SET name = 'Offline edit after sign-out'",
+      );
+      final pending = (await repository.status()).pending;
+      expect(pending, greaterThan(0));
+      expect(await connect(), isFalse);
+      expect(await repository.mirrorId(), mirror);
+      expect((await repository.status()).pending, pending);
+      expect(await engine.run(), isTrue);
+      expect(drive.fileOf('accounts').fileId, file.fileId);
+      expect(
+        rowsIn(drive.fileOf('accounts'), 'accounts').single['name'],
+        'Offline edit after sign-out',
+      );
+      await repository.signOut();
+      expect(
+        await repository.connect('another@example.com', 'other-subject'),
+        isTrue,
+      );
+      expect(await repository.mirrorId(), isNot(mirror));
     },
   );
 
