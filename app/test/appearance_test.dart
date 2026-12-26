@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:simple_money/state/appearance_controller.dart';
+import 'package:simple_money/state/pro_controller.dart';
 import 'package:simple_money/ui/more/settings/theme_screen.dart';
 import 'package:simple_money/ui/theme/app_theme.dart';
 import 'package:simple_money/ui/theme/sheet_colors.dart';
@@ -20,6 +21,44 @@ void main() {
     settings.dispose();
     restored.dispose();
   });
+
+  test(
+    'Glassy starts dark from light and preserves a dark system choice',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final pro = ProController.instance;
+      final oldLifetime = pro.ownsLifetime;
+      pro.ownsLifetime = true;
+      addTearDown(() => pro.ownsLifetime = oldLifetime);
+      final settings = AppearanceController();
+      addTearDown(settings.dispose);
+      await settings.restore();
+      await settings.setMode(ThemeMode.light);
+      await settings.chooseStyle(
+        AppStyle.glassy,
+        currentBrightness: Brightness.light,
+      );
+      expect(settings.style, AppStyle.glassy);
+      expect(settings.value, ThemeMode.dark);
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getString('theme_mode'), 'dark');
+      expect(prefs.getString('ui_style'), 'glassy');
+      await settings.setMode(ThemeMode.light);
+      expect(settings.style, AppStyle.glassy);
+      await settings.chooseStyle(
+        AppStyle.glassy,
+        currentBrightness: Brightness.light,
+      );
+      expect(settings.value, ThemeMode.dark);
+      await settings.setStyle(AppStyle.simple);
+      await settings.setMode(ThemeMode.system);
+      await settings.chooseStyle(
+        AppStyle.glassy,
+        currentBrightness: Brightness.dark,
+      );
+      expect(settings.value, ThemeMode.system);
+    },
+  );
 
   testWidgets('Menu glyphs follow accent changes in every style', (
     tester,

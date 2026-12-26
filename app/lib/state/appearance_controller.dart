@@ -302,6 +302,25 @@ class AppearanceController extends ValueNotifier<ThemeMode> {
     await prefs.setBool('black_theme', this.black);
   }
 
+  /// User selection from either appearance picker. A glass style starts in
+  /// dark when it is selected from a light look. Keep a dark system choice
+  /// unchanged for Glassy; Aurora has its existing explicit dark default.
+  Future<void> chooseStyle(
+    AppStyle next, {
+    required Brightness currentBrightness,
+  }) async {
+    if ((next == AppStyle.glassy && currentBrightness == Brightness.light) ||
+        (next == AppStyle.aurora && (value != ThemeMode.dark || black))) {
+      await setMode(ThemeMode.dark);
+    }
+    if (style != next) {
+      await setStyle(
+        next,
+        preview: next != freeStyle && !ProController.instance.featuresUnlocked,
+      );
+    }
+  }
+
   /// A [preview] is a Pro look tried for an hour: it is not saved.
   Future<void> setStyle(AppStyle style, {bool preview = false}) async {
     _revision++;

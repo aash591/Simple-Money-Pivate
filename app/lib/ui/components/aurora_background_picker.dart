@@ -152,6 +152,133 @@ class _AuroraBackgroundPickerState extends State<AuroraBackgroundPicker> {
       on ? Icons.check_circle_rounded : Icons.circle_outlined,
       color: on ? scheme.primary : scheme.onSurfaceVariant,
     );
+    if (widget.onboarding) {
+      Widget option({
+        required Key key,
+        required String label,
+        required IconData icon,
+        required bool selected,
+        required VoidCallback? onTap,
+        bool pro = false,
+      }) => Expanded(
+        child: Semantics(
+          selected: selected,
+          button: true,
+          child: OutlinedButton(
+            key: key,
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size(44, 48),
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+              side: BorderSide(
+                color: selected ? scheme.primary : scheme.outlineVariant,
+              ),
+              backgroundColor: selected
+                  ? scheme.primary.withValues(alpha: .12)
+                  : null,
+              foregroundColor: scheme.onSurface,
+            ),
+            onPressed: onTap,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (_busy && key == const Key('aurora-photo'))
+                  const SizedBox.square(
+                    dimension: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                else
+                  Icon(selected ? Icons.check_circle_rounded : icon, size: 18),
+                const SizedBox(height: 3),
+                Text(label, textAlign: TextAlign.center),
+                if (pro) Text('Pro', style: theme.textTheme.labelSmall),
+              ],
+            ),
+          ),
+        ),
+      );
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const SectionTitle('Wallpaper'),
+          const SizedBox(height: 6),
+          MoneyCard(
+            padding: const EdgeInsets.all(8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                IntrinsicHeight(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      option(
+                        key: const Key('aurora-glow'),
+                        label: 'Aurora glow',
+                        icon: Icons.auto_awesome_outlined,
+                        selected: picture == null,
+                        onTap: _busy
+                            ? null
+                            : picture == null
+                            ? () {}
+                            : _useGlow,
+                      ),
+                      const SizedBox(width: 8),
+                      option(
+                        key: const Key('aurora-photo'),
+                        label: picture == null
+                            ? 'Choose a picture'
+                            : 'Change picture',
+                        icon: Icons.wallpaper_outlined,
+                        selected: picture != null,
+                        pro:
+                            paidBadge &&
+                            !ProController.instance.featuresUnlocked,
+                        onTap: _busy ? null : _choose,
+                      ),
+                    ],
+                  ),
+                ),
+                if (picture != null) ...[
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Dim the picture',
+                          style: theme.textTheme.bodyMedium,
+                        ),
+                      ),
+                      Text(
+                        '${(settings.wallpaperDim * 100).round()}%',
+                        style: theme.textTheme.bodySmall,
+                      ),
+                    ],
+                  ),
+                  AppDimSlider(
+                    value: settings.wallpaperDim,
+                    max: .85,
+                    divisions: 17,
+                    label: '${(settings.wallpaperDim * 100).round()}%',
+                    onChanged: settings.setWallpaperDim,
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Photos save locally. Linked Drive backs them up separately unless encrypted.',
+            style: theme.textTheme.bodySmall,
+          ),
+          if (_error != null) ...[
+            const SizedBox(height: 4),
+            Text(
+              _error!,
+              style: theme.textTheme.bodySmall?.copyWith(color: scheme.error),
+            ),
+          ],
+        ],
+      );
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [

@@ -660,18 +660,36 @@ void main() {
       await waitFor(tester, () => appearance.style == AppStyle.simple);
       expect((await prefs()).getString('ui_style'), 'simple');
       expect(appearance.previewEnd(PreviewLook.style), isNull);
-      final light = find.byKey(const ValueKey('onboarding-mode-light'));
+      final light = find.text('Light');
       await tester.ensureVisible(light);
       await tester.tap(light);
       await waitFor(tester, () => appearance.value == ThemeMode.light);
       expect((await prefs()).getString('theme_mode'), 'light');
+      // Glassy defaults to dark even if the user explicitly chose Light.
+      final glassy = find.byKey(const ValueKey('onboarding-look-glassy'));
+      await tester.ensureVisible(glassy);
+      await tester.tap(glassy);
+      await waitFor(
+        tester,
+        () =>
+            appearance.style == AppStyle.glassy &&
+            appearance.value == ThemeMode.dark,
+      );
+      expect((await prefs()).getString('theme_mode'), 'dark');
+      expect(appearance.previewEnd(PreviewLook.style), isNotNull);
+      await tester.tap(find.text('Light'));
+      await waitFor(tester, () => appearance.value == ThemeMode.light);
+      expect(appearance.style, AppStyle.glassy);
+
       // A purchased user can actually save a paid look; no preview timer.
       pro.ownsLifetime = true;
       await tester.ensureVisible(aurora);
       await tester.pumpAndSettle();
       await tester.tap(aurora);
       await waitFor(tester, () => appearance.style == AppStyle.aurora);
-      expect((await prefs()).getString('ui_style'), 'aurora');
+      final persisted = await prefs();
+      await waitFor(tester, () => persisted.getString('ui_style') == 'aurora');
+      expect(persisted.getString('ui_style'), 'aurora');
       expect(appearance.previewEnd(PreviewLook.style), isNull);
       expect(shows('What Pro adds'), isFalse);
       await tester.tap(find.text('Skip'));
@@ -826,12 +844,22 @@ void main() {
       await shot('01c-pro');
       await tester.ensureVisible(find.byKey(const Key('activate-pro-preview')));
       await shot('01d-preview-action');
-      await tester.tap(find.text('Continue'));
+      await tester.tap(find.text('Continue with Free'));
       await waitFor(tester, () => shows('Choose your currency'));
       await shot('02-currency');
       await tester.tap(find.text('Continue'));
       await waitFor(tester, () => shows('Make it yours'));
       await shot('02a-theme-simple');
+      await tester.tap(find.text('Light'));
+      await waitFor(tester, () => appearance.value == ThemeMode.light);
+      await tester.tap(find.byKey(const ValueKey('onboarding-look-glassy')));
+      await waitFor(
+        tester,
+        () =>
+            appearance.style == AppStyle.glassy &&
+            appearance.value == ThemeMode.dark,
+      );
+      await shot('02a-theme-glassy');
       await tester.tap(find.byKey(const ValueKey('onboarding-look-aurora')));
       await waitFor(
         tester,
@@ -840,6 +868,18 @@ void main() {
             appearance.value == ThemeMode.dark,
       );
       await shot('02b-theme-aurora');
+      tester.view.physicalSize = const Size(360, 780);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('aurora-glow')).hitTestable(),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('aurora-photo')).hitTestable(),
+        findsOneWidget,
+      );
+      expect(find.text('Continue').hitTestable(), findsOneWidget);
+      await shot('02b-theme-aurora-360');
       tester.view.physicalSize = const Size(1200, 900);
       await shot('02c-theme-wide');
       tester.view.physicalSize = const Size(390, 844);

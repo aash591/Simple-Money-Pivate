@@ -119,17 +119,10 @@ class ThemeScreen extends StatelessWidget {
     AppearanceController settings,
     AppStyle style,
   ) async {
-    if (settings.style == style) return;
-    final free = style == AppearanceController.freeStyle;
-    await settings.setStyle(
+    await settings.chooseStyle(
       style,
-      preview: !free && !ProController.instance.featuresUnlocked,
+      currentBrightness: Theme.of(context).brightness,
     );
-    // Aurora is made for dark: switch to it so the real look shows at once.
-    if (style == AppStyle.aurora &&
-        (settings.value != ThemeMode.dark || settings.black)) {
-      await settings.setMode(ThemeMode.dark);
-    }
   }
 
   /// A colour from either row. The first row (and Purple, the default) is
@@ -162,7 +155,12 @@ class ThemeScreen extends StatelessWidget {
 
 /// The exact same permanent and Pro accent choices in onboarding and Settings.
 class AppearanceAccentPalette extends StatelessWidget {
-  const AppearanceAccentPalette({super.key, required this.settings});
+  const AppearanceAccentPalette({
+    super.key,
+    required this.settings,
+    this.compact = false,
+  });
+  final bool compact;
   final AppearanceController settings;
 
   @override
@@ -170,7 +168,7 @@ class AppearanceAccentPalette extends StatelessWidget {
     final showBadge =
         !ProController.instance.isPro && ProController.enforceLimits;
     return MoneyCard(
-      padding: const EdgeInsets.fromLTRB(12, 14, 12, 14),
+      padding: EdgeInsets.fromLTRB(10, compact ? 8 : 14, 10, compact ? 8 : 14),
       child: Column(
         children: [
           Wrap(
@@ -180,6 +178,7 @@ class AppearanceAccentPalette extends StatelessWidget {
             children: [
               for (final entry in ThemeScreen.freeColors.entries)
                 _AccentSwatch(
+                  size: compact ? 44 : 54,
                   name: entry.key,
                   color: entry.value,
                   selected: settings.accentColor == entry.value,
@@ -188,7 +187,7 @@ class AppearanceAccentPalette extends StatelessWidget {
                 ),
             ],
           ),
-          const SizedBox(height: 12),
+          SizedBox(height: compact ? 4 : 12),
           Wrap(
             alignment: WrapAlignment.spaceEvenly,
             spacing: 10,
@@ -196,6 +195,7 @@ class AppearanceAccentPalette extends StatelessWidget {
             children: [
               for (final entry in ThemeScreen.proColors.entries)
                 _AccentSwatch(
+                  size: compact ? 44 : 54,
                   name: entry.key,
                   color: entry.value,
                   pro: showBadge,
@@ -204,6 +204,7 @@ class AppearanceAccentPalette extends StatelessWidget {
                       ThemeScreen._pickColor(context, settings, entry.value),
                 ),
               _PaletteSwatch(
+                size: compact ? 44 : 54,
                 locked: showBadge,
                 custom: ThemeScreen.colors.containsValue(settings.accentColor)
                     ? null
@@ -345,7 +346,9 @@ class _Ring extends StatelessWidget {
     required this.selected,
     required this.child,
     this.fill,
+    this.size = 54,
   });
+  final double size;
   final Color color;
   final bool selected;
   final Widget? child;
@@ -356,8 +359,8 @@ class _Ring extends StatelessWidget {
   @override
   Widget build(BuildContext context) => AnimatedContainer(
     duration: const Duration(milliseconds: 180),
-    width: 54,
-    height: 54,
+    width: size,
+    height: size,
     padding: EdgeInsets.all(selected ? 4 : 0),
     decoration: BoxDecoration(
       shape: BoxShape.circle,
@@ -404,7 +407,9 @@ class _AccentSwatch extends StatelessWidget {
     required this.selected,
     required this.onTap,
     this.pro = false,
+    this.size = 54,
   });
+  final double size;
   final String name;
   final Color color;
   final bool selected, pro;
@@ -424,6 +429,7 @@ class _AccentSwatch extends StatelessWidget {
           clipBehavior: Clip.none,
           children: [
             _Ring(
+              size: size,
               color: color,
               selected: selected,
               child: selected
@@ -449,7 +455,9 @@ class _PaletteSwatch extends StatelessWidget {
     required this.locked,
     required this.custom,
     required this.onTap,
+    this.size = 54,
   });
+  final double size;
   final bool locked;
 
   /// The accent when it was picked here rather than from a swatch.
@@ -485,6 +493,7 @@ class _PaletteSwatch extends StatelessWidget {
             clipBehavior: Clip.none,
             children: [
               _Ring(
+                size: size,
                 color: custom ?? const Color(0xff8e24aa),
                 selected: custom != null,
                 fill: custom == null ? rainbow : null,
