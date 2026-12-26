@@ -388,7 +388,15 @@ void main() {
     await capture('11-goal-step-name');
     await tester.tap(find.byKey(const Key('goal-continue')));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byKey(const Key('goal-target')), '40000');
+    for (final digit in '40000'.split('')) {
+      final key = find.descendant(
+        of: find.byKey(const Key('goal-target-keypad')),
+        matching: find.text(digit),
+      );
+      await tester.ensureVisible(key);
+      await tester.tap(key);
+      await tester.pump();
+    }
     FocusManager.instance.primaryFocus?.unfocus();
     await tester.pumpAndSettle();
     await tester.tap(find.text('No target date'));

@@ -946,7 +946,40 @@ void main() {
       await tester.tap(find.byKey(const Key('goal-continue')));
       await tester.pumpAndSettle();
       expect(find.text('Enter a positive target amount.'), findsOneWidget);
-      await tester.enterText(find.byKey(const Key('goal-target')), '400');
+      for (final digit in '400'.split('')) {
+        final key = find.descendant(
+          of: find.byKey(const Key('goal-target-keypad')),
+          matching: find.text(digit),
+        );
+        await tester.ensureVisible(key);
+        await tester.pumpAndSettle();
+        expect(key.hitTestable(), findsOneWidget);
+        await tester.tap(key);
+        await tester.pump();
+      }
+      for (final digit in '.25'.split('')) {
+        final key = find.descendant(
+          of: find.byKey(const Key('goal-target-keypad')),
+          matching: find.text(digit),
+        );
+        await tester.ensureVisible(key);
+        await tester.pumpAndSettle();
+        expect(key.hitTestable(), findsOneWidget);
+        await tester.tap(key);
+        await tester.pumpAndSettle();
+      }
+      expect(find.text('₹400.25'), findsOneWidget);
+      final delete = find.descendant(
+        of: find.byKey(const Key('goal-target-keypad')),
+        matching: find.bySemanticsLabel('Delete'),
+      );
+      for (var i = 0; i < 3; i++) {
+        await tester.ensureVisible(delete);
+        await tester.pumpAndSettle();
+        await tester.tap(delete);
+        await tester.pumpAndSettle();
+      }
+      expect(find.text('₹400'), findsOneWidget);
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
       expect(
@@ -956,11 +989,11 @@ void main() {
       await tester.tap(find.text('Keep editing'));
       await tester.pumpAndSettle();
       expect(
-        tester
-            .widget<TextField>(find.byKey(const Key('goal-target')))
-            .controller!
-            .text,
-        '400',
+        find.descendant(
+          of: find.byKey(const Key('goal-target')),
+          matching: find.text('₹400'),
+        ),
+        findsOneWidget,
       );
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
@@ -968,11 +1001,11 @@ void main() {
       await tester.tap(find.byKey(const Key('goal-continue')));
       await tester.pumpAndSettle();
       expect(
-        tester
-            .widget<TextField>(find.byKey(const Key('goal-target')))
-            .controller!
-            .text,
-        '400',
+        find.descendant(
+          of: find.byKey(const Key('goal-target')),
+          matching: find.text('₹400'),
+        ),
+        findsOneWidget,
       );
       FocusManager.instance.primaryFocus?.unfocus();
       await tester.pumpAndSettle();
@@ -1254,7 +1287,17 @@ void main() {
       await tester.enterText(find.byKey(const Key('goal-name')), 'Holiday');
       await tester.tap(find.byKey(const Key('goal-continue')));
       await tester.pumpAndSettle();
-      await tester.enterText(find.byKey(const Key('goal-target')), '1200');
+      for (final digit in '1200'.split('')) {
+        final key = find.descendant(
+          of: find.byKey(const Key('goal-target-keypad')),
+          matching: find.text(digit),
+        );
+        await tester.ensureVisible(key);
+        await tester.pumpAndSettle();
+        expect(key.hitTestable(), findsOneWidget);
+        await tester.tap(key);
+        await tester.pump();
+      }
       FocusManager.instance.primaryFocus?.unfocus();
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('goal-continue')));
@@ -1299,6 +1342,7 @@ void main() {
         (await tester.runAsync(() => repo.load()))!.single.savedMinor,
         30000,
       );
+      expect((await tester.runAsync(repo.load))!.single.targetMinor, 120000);
       await tester.ensureVisible(goalCard);
       await capture('phone-list-dark');
       await tester.tap(goalCard);

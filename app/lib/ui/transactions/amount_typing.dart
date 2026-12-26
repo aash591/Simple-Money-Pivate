@@ -10,14 +10,19 @@ import '../../domain/account.dart';
 abstract final class AmountTyping {
   static const maxWholeDigits = 9;
 
-  static String digit(String text, String digit, int decimals) {
+  static String digit(
+    String text,
+    String digit,
+    int decimals, {
+    int wholeDigitLimit = maxWholeDigits,
+  }) {
     final point = text.indexOf('.');
     if (point >= 0) {
       return text.length - point - 1 < decimals ? '$text$digit' : text;
     }
     // "0" then "5" reads as 5, never "05".
     if (text == '0') return digit;
-    return text.length < maxWholeDigits ? '$text$digit' : text;
+    return text.length < wholeDigitLimit ? '$text$digit' : text;
   }
 
   static String point(String text, int decimals) {

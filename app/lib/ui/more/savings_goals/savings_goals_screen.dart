@@ -30,6 +30,8 @@ import '../../components/confirmation_alert.dart';
 import '../../components/date_picker_sheet.dart';
 import '../../components/feature_page.dart';
 import '../../components/money_amount_text.dart';
+import '../../components/number_keypad.dart';
+import '../../transactions/amount_typing.dart';
 import '../../components/segmented_pill.dart';
 import '../../components/settled_progress.dart';
 import '../../components/select_icon_screen.dart';
@@ -1116,7 +1118,8 @@ class _GoalEditor extends StatefulWidget {
 class _GoalEditorState extends State<_GoalEditor> {
   late final _name = TextEditingController(text: widget.existing?.name ?? '');
   late String _icon = widget.existing?.icon ?? 'deposit';
-  late final _target = TextEditingController();
+  String _target = '';
+  final _targetFocus = FocusNode();
   late final _saved = TextEditingController();
   late DateTime? _deadline = widget.existing?.deadline;
   late GoalFunding _funding = widget.existing?.funding ?? GoalFunding.reserved;
@@ -1130,7 +1133,7 @@ class _GoalEditorState extends State<_GoalEditor> {
 
   String _format(int value) =>
       formatAccountMoney(value, currency: _currency, digits: _digits);
-  int? get _targetMinor => parseAccountAmount(_target.text, _digits);
+  int? get _targetMinor => parseAccountAmount(_target, _digits);
   int? get _savedMinor =>
       _funding == GoalFunding.linked || _saved.text.trim().isEmpty
       ? 0
@@ -1244,11 +1247,7 @@ class _GoalEditorState extends State<_GoalEditor> {
         2;
     _territory = main?.territory;
     if (g != null) {
-      _target.text = formatAccountAmount(
-        g.targetMinor,
-        digits: g.digits,
-        currency: g.currency,
-      ).replaceAll(',', '');
+      _target = AmountTyping.fromMinor(g.targetMinor, _digits);
       _saved.text = g.funding != GoalFunding.linked
           ? formatAccountAmount(
               g.recordedMinor,
@@ -1263,7 +1262,7 @@ class _GoalEditorState extends State<_GoalEditor> {
   @override
   void dispose() {
     _name.dispose();
-    _target.dispose();
+    _targetFocus.dispose();
     _saved.dispose();
     super.dispose();
   }
@@ -1275,9 +1274,14 @@ class _GoalEditorState extends State<_GoalEditor> {
         CurrencyScreen(selectedCode: _currency, selectedTerritory: _territory),
       ),
     );
-    if (c == null || !mounted) return;
-    if (c.code == _currency && c.digits == _digits) return;
-    if (_target.text.trim().isNotEmpty || _saved.text.trim().isNotEmpty) {
+    if (!mounted) return;
+    _restoreTargetFocus();
+    if (c == null) return;
+    if (c.code == _currency && c.digits == _digits) {
+      setState(() => _territory = c.territory);
+      return;
+    }
+    if (_target.isNotEmpty || _saved.text.trim().isNotEmpty) {
       final confirmed = await showConfirmationAlert(
         context,
         title: 'Change currency?',
@@ -1285,14 +1289,16 @@ class _GoalEditorState extends State<_GoalEditor> {
         confirmLabel: 'Change',
         destructive: false,
       );
-      if (!confirmed || !mounted) return;
+      if (!mounted) return;
+      _restoreTargetFocus();
+      if (!confirmed) return;
     }
     setState(() {
       _currency = c.code;
       _digits = c.digits;
       _territory = c.territory;
       _account = null;
-      _target.clear();
+      _target = '';
       _saved.clear();
     });
   }
@@ -1305,7 +1311,13 @@ class _GoalEditorState extends State<_GoalEditor> {
           _deadline ??
           DateTime(widget.now.year, widget.now.month, widget.now.day + 30),
     );
-    if (date != null && mounted) setState(() => _deadline = date);
+    if (!mounted) return;
+    if (date != null)
+      setState(() {
+        _deadline = date;
+        _error = null;
+      });
+    _restoreTargetFocus();
   }
 
   Future<void> _pickIcon() async {
@@ -1433,23 +1445,20 @@ class _GoalEditorState extends State<_GoalEditor> {
     }
   }
 
-  Widget _selector(String label, String value, VoidCallback callback) =>
-      InkWell(
-        onTap: callback,
-        borderRadius: BorderRadius.circular(14),
-        child: InputDecorator(
-          decoration: appFormDecoration(
-            context,
-            InputDecoration(labelText: label),
-          ),
-          child: Row(
-            children: [
-              Expanded(child: Text(value)),
-              const Icon(Icons.chevron_right_rounded),
-            ],
-          ),
-        ),
-      );
+  void _restoreTargetFocus() {
+    if (_step == 1 && _targetFocus.context != null) {
+      _targetFocus.requestFocus();
+    }
+  }
+
+  void _changeTarget(String next) {
+    if (_step != 1 || _saving) return;
+    setState(() {
+      _target = next;
+      _error = null;
+    });
+  }
+
   Widget _heading(String title, String caption) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
@@ -1494,38 +1503,61 @@ class _GoalEditorState extends State<_GoalEditor> {
   ]);
 
   Widget _targetPage() => _page(1, [
-    _heading('How much do you want to save?', _name.text.trim()),
-    MoneyCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _selector('Currency', _currency, _pickCurrency),
-          const SizedBox(height: 12),
-          appFormField(
-            context,
-            key: const Key('goal-target'),
-            controller: _target,
-            decoration: InputDecoration(
-              labelText: 'Target amount',
-              prefixText: currencyPrefix(_currency),
-            ),
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          ),
-          const SizedBox(height: 12),
-          _selector('Target date (optional)', _date(_deadline), _pickDate),
-          if (_deadline != null)
-            Align(
-              alignment: Alignment.centerRight,
-              child: TextButton(
-                onPressed: () => setState(() {
-                  _deadline = null;
-                  _error = null;
-                }),
-                child: const Text('Remove date'),
-              ),
-            ),
-        ],
+    _heading('How much will you save?', _name.text.trim()),
+    AmountDisplayCard(
+      key: const Key('goal-target'),
+      amount: AmountTyping.display(
+        _target,
+        currency: _currency,
+        decimals: _digits,
       ),
+      empty: _target.isEmpty,
+    ),
+    const SizedBox(height: 4),
+    Wrap(
+      alignment: WrapAlignment.center,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 8,
+      children: [
+        TextButton.icon(
+          onPressed: _pickCurrency,
+          icon: const Icon(Icons.expand_more_rounded),
+          iconAlignment: IconAlignment.end,
+          label: Text(_currency),
+        ),
+        TextButton.icon(
+          onPressed: _pickDate,
+          icon: const Icon(Icons.calendar_today_rounded, size: 18),
+          label: Text(_date(_deadline)),
+        ),
+        if (_deadline != null)
+          TextButton(
+            onPressed: () => setState(() {
+              _deadline = null;
+              _error = null;
+            }),
+            child: const Text('Remove date'),
+          ),
+      ],
+    ),
+    NumberKeypad(
+      key: const Key('goal-target-keypad'),
+      focusNode: _targetFocus,
+      onDigit: (digit) => _changeTarget(
+        AmountTyping.digit(
+          _target,
+          digit,
+          _digits,
+          wholeDigitLimit: maxSavingsMinor.toString().length - _digits,
+        ),
+      ),
+      onDecimalPoint: () => _changeTarget(AmountTyping.point(_target, _digits)),
+      onBackspace: () => _changeTarget(AmountTyping.backspace(_target)),
+      onClear: () => _changeTarget(''),
+      decimalEnabled: _digits > 0 && !_target.contains('.'),
+      onSubmit: () {
+        if (_step == 1) _advance();
+      },
     ),
   ]);
 

@@ -29,6 +29,21 @@ void main() {
     },
   );
 
+  test(
+    'Goal-specific digit limits do not extend ordinary transaction entry',
+    () {
+      expect(AmountTyping.digit('123456789', '0', 2), '123456789');
+      expect(
+        AmountTyping.digit('123456789', '0', 2, wholeDigitLimit: 11),
+        '1234567890',
+      );
+      expect(
+        AmountTyping.digit('12345678901', '2', 2, wholeDigitLimit: 11),
+        '12345678901',
+      );
+    },
+  );
+
   test('The typed amount displays grouped, with the currency prefix', () {
     expect(AmountTyping.display('', currency: 'INR', decimals: 2), '₹0.00');
     expect(
