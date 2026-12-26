@@ -11,6 +11,14 @@ import '../../../state/account_store.dart';
 import '../../../state/main_currency_controller.dart';
 import '../../../state/pro_controller.dart';
 import '../../components/app_form_controls.dart';
+import '../../components/action_buttons.dart';
+import '../../components/adaptive_sheet.dart';
+import '../../components/app_icon.dart';
+import '../../components/detail_page.dart';
+import '../../components/empty_state.dart';
+import '../../components/more_popup_button.dart';
+import '../../components/skeleton.dart';
+import '../../theme/sheet_colors.dart';
 import '../../components/app_toast.dart';
 import '../../components/choice_list_sheet.dart';
 import '../../components/common.dart';
@@ -62,6 +70,7 @@ class SavingsGoalsScreen extends StatefulWidget {
 
 class _SavingsGoalsScreenState extends State<SavingsGoalsScreen> {
   final _pro = ProController.instance;
+  late bool _unlocked = _pro.featuresUnlocked;
   late Future<List<SavedSavingsGoal>> _goals = widget.repository.load();
   Timer? _reloadTimer;
   DateTime get now => widget.now ?? DateTime.now();
@@ -77,18 +86,26 @@ class _SavingsGoalsScreenState extends State<SavingsGoalsScreen> {
     _reloadTimer = Timer(const Duration(milliseconds: 100), _reload);
   }
 
+  void _entitlementChanged() {
+    final unlocked = _pro.featuresUnlocked;
+    if (mounted && unlocked != _unlocked) {
+      setState(() => _unlocked = unlocked);
+    }
+  }
+
   @override
   void initState() {
     super.initState();
     widget.accounts.addListener(_changed);
-    _pro.addListener(_changed);
+    _unlocked = _pro.featuresUnlocked;
+    _pro.addListener(_entitlementChanged);
   }
 
   @override
   void dispose() {
     _reloadTimer?.cancel();
     widget.accounts.removeListener(_changed);
-    _pro.removeListener(_changed);
+    _pro.removeListener(_entitlementChanged);
     super.dispose();
   }
 
@@ -125,23 +142,20 @@ class _SavingsGoalsScreenState extends State<SavingsGoalsScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => FeaturePage(
-    title: 'Savings goals',
-    child: FutureBuilder<List<SavedSavingsGoal>>(
-      future: _goals,
-      builder: (context, snapshot) {
-        final goals = snapshot.data;
-        return ListView(
-          padding: EdgeInsets.fromLTRB(
-            18,
-            12,
-            18,
-            24 + MediaQuery.paddingOf(context).bottom,
-          ),
-          children: [
-            if (snapshot.hasError)
-              MoneyCard(
+  Widget build(BuildContext context) => FutureBuilder<List<SavedSavingsGoal>>(
+    future: _goals,
+    builder: (context, snapshot) {
+      final goals = snapshot.data;
+      final canAdd = _unlocked && goals != null && !snapshot.hasError;
+      return FeaturePage(
+        title: 'Savings goals',
+        floatingActionButton: canAdd && goals.isNotEmpty
+            ? AddFab(tooltip: 'New goal', onPressed: () => _create(goals))
+            : null,
+        child: snapshot.hasError
+            ? Center(
                 child: Column(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
                     const Text('Could not load savings goals.'),
                     TextButton(
@@ -151,77 +165,170 @@ class _SavingsGoalsScreenState extends State<SavingsGoalsScreen> {
                   ],
                 ),
               )
-            else if (goals == null)
-              const Padding(
-                padding: EdgeInsets.all(30),
-                child: Center(child: CircularProgressIndicator()),
+            : goals == null
+            ? const SkeletonList()
+            : goals.isEmpty && canAdd
+            ? EmptyState(
+                icon: Icons.savings_outlined,
+                title: 'Save for something special',
+                message: 'Set a target and a date, then watch your savings grow. Goals track progress without moving money.',
+                actionLabel: 'New goal',
+                onAction: () => _create(goals),
               )
-            else ...[
-              if (_pro.featuresUnlocked)
-                FilledButton.icon(
-                  onPressed: () => _create(goals),
-                  icon: const Icon(Icons.add_rounded),
-                  label: const Text('New goal'),
-                )
-              else
-                const ProFeatureIntro(
-                  icon: Icons.savings_outlined,
-                  title: 'Save toward what matters',
-                  description: 'Set a target and date, track contributions manually or link a savings account.',
-                  example: 'Plan a holiday, emergency fund or a new phone and see how much to set aside each week.',
-                  freeNote: 'Existing goals and saved contributions remain available. Goals never move money.',
-                ),
-              const SizedBox(height: 12),
-              if (goals.isEmpty && _pro.featuresUnlocked)
-                const MoneyCard(
-                  child: Text(
-                    'No savings goals yet. Track an amount manually or link an existing savings account. No money moves.',
-                  ),
-                )
-              else if (goals.isNotEmpty) ...[
-                if (goals.any((g) => g.active)) ...[
-                  Text(
-                    'Active',
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
-                  const SizedBox(height: 8),
-                  for (final g in goals.where((g) => g.active)) ...[
-                    _GoalCard(goal: g, now: now, onTap: () => _open(g)),
-                    const SizedBox(height: 10),
-                  ],
-                ],
-                if (goals.any((g) => !g.active)) ...[
-                  Text(
-                    'Completed & archived',
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
-                  const SizedBox(height: 8),
-                  for (final g in goals.where((g) => !g.active)) ...[
-                    _GoalCard(goal: g, now: now, onTap: () => _open(g)),
-                    const SizedBox(height: 10),
-                  ],
-                ],
-              ],
-              Text(
-                'Goals only track your plan. Manually earmarked amounts do not reserve or transfer money. A linked account can fund only one active goal.',
+            : _list(goals),
+      );
+    },
+  );
+
+  Widget _list(List<SavedSavingsGoal> goals) {
+    final active = goals.where((g) => g.active).toList()
+      ..sort((a, b) {
+        if (a.needsRecovery != b.needsRecovery) return a.needsRecovery ? -1 : 1;
+        if (a.reached != b.reached) return a.reached ? -1 : 1;
+        return a.deadline.compareTo(b.deadline);
+      });
+    final closed = goals.where((g) => !g.active);
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(18, 12, 18, 100),
+      children: [
+        if (!_unlocked) ...[
+          const ProFeatureIntro(
+            icon: Icons.savings_outlined,
+            title: 'Save toward what matters',
+            description: 'Set a target and date, track contributions manually or link a savings account.',
+            example: 'Plan a holiday, emergency fund or a new phone and see how much to set aside each week.',
+            freeNote: 'Existing goals and saved contributions remain available. Goals never move money.',
+          ),
+          const SizedBox(height: 18),
+        ],
+        if (active.isNotEmpty) ...[
+          DetailSectionHeading(
+            'Active goals',
+            status: Text(
+              '${active.length} active',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ),
+          const SizedBox(height: 10),
+          for (final g in active) ...[
+            _GoalCard(
+              key: ValueKey(g.id),
+              goal: g,
+              now: now,
+              onTap: () => _open(g),
+            ),
+            const SizedBox(height: 12),
+          ],
+        ],
+        if (closed.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          const DetailSectionHeading('Completed & archived'),
+          const SizedBox(height: 10),
+          for (final g in closed) ...[
+            _GoalCard(
+              key: ValueKey(g.id),
+              goal: g,
+              now: now,
+              onTap: () => _open(g),
+            ),
+            const SizedBox(height: 12),
+          ],
+        ],
+        if (goals.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: Text(
+              'Goals track progress only. No money is transferred or reserved.',
+              style: Theme.of(context).textTheme.bodySmall,
+              textAlign: TextAlign.center,
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+Color _statusColor(BuildContext context, SavedSavingsGoal g, DateTime now) {
+  final c = SheetColors.of(context);
+  if (g.needsRecovery) return c.expense;
+  if (g.status == GoalStatus.completed || (g.active && g.reached))
+    return c.income;
+  if (g.active && g.daysLeft(now) < 0) return c.expense;
+  return c.muted;
+}
+
+String _status(SavedSavingsGoal g, DateTime now) => g.needsRecovery
+    ? 'Link unavailable'
+    : g.active && g.reached
+    ? 'Target reached'
+    : _time(g, now);
+
+class _GoalProgress extends StatelessWidget {
+  const _GoalProgress({required this.goal});
+  final SavedSavingsGoal goal;
+  @override
+  Widget build(BuildContext context) {
+    final c = SheetColors.of(context);
+    if (goal.needsRecovery) {
+      return Text(
+        'Progress unavailable until the account link is recovered.',
+        textAlign: TextAlign.center,
+        style: Theme.of(context).textTheme.bodySmall
+            ?.copyWith(color: c.expense),
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                'Progress',
                 style: Theme.of(context).textTheme.bodySmall,
               ),
-            ],
+            ),
+            Text(
+              '${(goal.progress * 100).floor()}%',
+              style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                fontWeight: FontWeight.w700,
+                color: goal.reached ? c.income : c.primary,
+              ),
+            ),
           ],
-        );
-      },
-    ),
-  );
+        ),
+        const SizedBox(height: 7),
+        SettledProgress(
+          value: goal.progress,
+          builder: (context, value) => LinearProgressIndicator(
+            value: value,
+            minHeight: 9,
+            borderRadius: BorderRadius.circular(8),
+            backgroundColor: Theme.of(context).colorScheme.onSurface
+                .withValues(alpha: .09),
+            color: goal.reached && !goal.needsRecovery ? c.income : c.primary,
+          ),
+        ),
+      ],
+    );
+  }
 }
 
 class _GoalCard extends StatelessWidget {
-  const _GoalCard({required this.goal, required this.now, this.onTap});
+  const _GoalCard({
+    super.key,
+    required this.goal,
+    required this.now,
+    required this.onTap,
+  });
   final SavedSavingsGoal goal;
   final DateTime now;
-  final VoidCallback? onTap;
+  final VoidCallback onTap;
+
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context), colors = theme.colorScheme;
+    final theme = Theme.of(context), colors = SheetColors.of(context);
+    final statusColor = _statusColor(context, goal, now);
     return MoneyCard(
       padding: EdgeInsets.zero,
       child: InkWell(
@@ -234,84 +341,132 @@ class _GoalCard extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  Icon(
-                    goal.status == GoalStatus.completed
-                        ? Icons.check_circle_rounded
-                        : Icons.savings_rounded,
-                    color: colors.primary,
-                    size: 26,
-                  ),
-                  const SizedBox(width: 10),
+                  const AppIcon('deposit', size: 46),
+                  const SizedBox(width: 12),
                   Expanded(
-                    child: Text(
-                      goal.name,
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          goal.name,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          _source(goal),
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: goal.needsRecovery
+                                ? colors.expense
+                                : colors.muted,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                  if (onTap != null) const Icon(Icons.chevron_right_rounded),
+                  Icon(Icons.chevron_right_rounded, color: colors.muted),
                 ],
               ),
-              const SizedBox(height: 10),
-              MoneyAmountText(
-                _money(goal, goal.savedMinor),
-                style: theme.textTheme.headlineSmall?.copyWith(
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-              Text(
-                'of ${_money(goal, goal.targetMinor)}',
-                style: theme.textTheme.bodySmall,
-              ),
-              const SizedBox(height: 10),
-              SettledProgress(
-                value: goal.progress,
-                builder: (context, value) => LinearProgressIndicator(
-                  value: value,
-                  minHeight: 8,
-                  borderRadius: BorderRadius.circular(6),
-                  backgroundColor: colors.onSurface.withValues(alpha: .10),
-                  color: colors.primary,
-                ),
-              ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 16),
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Expanded(
-                    child: Text(
-                      _source(goal),
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: goal.needsRecovery
-                            ? colors.error
-                            : colors.onSurfaceVariant,
-                      ),
+                    child: _AmountLabel(
+                      'Saved',
+                      goal.needsRecovery
+                          ? 'Unavailable'
+                          : _money(goal, goal.savedMinor),
+                      prominent: true,
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  Flexible(
-                    child: Text(
-                      _time(goal, now),
-                      textAlign: TextAlign.end,
-                      style: theme.textTheme.bodySmall,
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: _AmountLabel(
+                      'Target',
+                      _money(goal, goal.targetMinor),
+                      end: true,
                     ),
                   ),
                 ],
               ),
-              if (goal.needsRecovery) ...[
-                const SizedBox(height: 6),
-                Text(
-                  'Choose a different account or record savings manually.',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: colors.error,
+              const SizedBox(height: 12),
+              _GoalProgress(goal: goal),
+              const SizedBox(height: 13),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: _AmountLabel(
+                      'Remaining',
+                      goal.needsRecovery
+                          ? '—'
+                          : _money(goal, goal.remainingMinor),
+                    ),
                   ),
-                ),
-              ],
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Text(
+                          _status(goal, now),
+                          textAlign: TextAlign.end,
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            color: statusColor,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          _date(goal.deadline),
+                          textAlign: TextAlign.end,
+                          style: theme.textTheme.bodySmall,
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             ],
           ),
         ),
       ),
+    );
+  }
+}
+
+class _AmountLabel extends StatelessWidget {
+  const _AmountLabel(
+    this.label,
+    this.amount, {
+    this.end = false,
+    this.prominent = false,
+  });
+  final String label, amount;
+  final bool end, prominent;
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: end
+          ? CrossAxisAlignment.end
+          : CrossAxisAlignment.start,
+      children: [
+        Text(label, style: theme.textTheme.bodySmall),
+        const SizedBox(height: 3),
+        MoneyAmountText(
+          amount,
+          textAlign: end ? TextAlign.end : TextAlign.start,
+          style:
+              (prominent
+                      ? theme.textTheme.titleLarge
+                      : theme.textTheme.titleMedium)
+                  ?.copyWith(fontWeight: FontWeight.w700),
+        ),
+      ],
     );
   }
 }
@@ -334,6 +489,7 @@ class _GoalDetails extends StatefulWidget {
 class _GoalDetailsState extends State<_GoalDetails> {
   late Future<List<SavedSavingsGoal>> _goals = widget.repository.load();
   final _pro = ProController.instance;
+  late bool _unlocked = _pro.featuresUnlocked;
   bool _busy = false;
   void _reload() {
     if (mounted)
@@ -342,17 +498,25 @@ class _GoalDetailsState extends State<_GoalDetails> {
       });
   }
 
+  void _entitlementChanged() {
+    final unlocked = _pro.featuresUnlocked;
+    if (mounted && unlocked != _unlocked) {
+      setState(() => _unlocked = unlocked);
+    }
+  }
+
   @override
   void initState() {
     super.initState();
     widget.accounts.addListener(_reload);
-    _pro.addListener(_reload);
+    _unlocked = _pro.featuresUnlocked;
+    _pro.addListener(_entitlementChanged);
   }
 
   @override
   void dispose() {
     widget.accounts.removeListener(_reload);
-    _pro.removeListener(_reload);
+    _pro.removeListener(_entitlementChanged);
     super.dispose();
   }
 
@@ -367,7 +531,10 @@ class _GoalDetailsState extends State<_GoalDetails> {
       },
       message: switch (action) {
         'complete' => 'Keep the saved amount as a completed goal. A linked account becomes available for a new goal. No money moves.',
-        'archive' => 'Keep the goal and its current progress in history. A linked account becomes available for a new goal.',
+        'archive' =>
+          g.needsRecovery
+              ? 'The linked balance is unavailable, so no savings can be counted. Archive the goal without changing any account?'
+              : 'Keep the goal and its current progress in history. A linked account becomes available for a new goal.',
         _ => 'Remove the saved goal from your list and backup. Your account balance and transactions stay unchanged.',
       },
       confirmLabel: switch (action) {
@@ -406,159 +573,389 @@ class _GoalDetailsState extends State<_GoalDetails> {
     }
   }
 
+  Future<void> _edit(SavedSavingsGoal g, List<SavedSavingsGoal> all) async {
+    if (_busy) return;
+    await Navigator.of(context).push(
+      FeatureRoute<void>(
+        _GoalEditor(
+          accounts: widget.accounts,
+          repository: widget.repository,
+          allGoals: all,
+          existing: g,
+          now: widget.now,
+        ),
+      ),
+    );
+    _reload();
+  }
+
+  Future<void> _record(SavedSavingsGoal g) async {
+    if (_busy || !g.active || g.funding != GoalFunding.manual) return;
+    final changed = await showAdaptiveSheet<bool>(
+      context,
+      builder: (_) => _RecordSavingsSheet(
+        goal: g,
+        now: widget.now,
+        repository: widget.repository,
+      ),
+      dismissible: false,
+    );
+    if (changed == true && mounted) {
+      _reload();
+      showAppToast(context, 'Savings progress updated. No money moved.');
+    }
+  }
+
   @override
-  Widget build(BuildContext context) => FeaturePage(
-    title: 'Savings goal',
-    child: FutureBuilder<List<SavedSavingsGoal>>(
-      future: _goals,
-      builder: (context, snapshot) {
-        final g = snapshot.data?.where((g) => g.id == widget.id).firstOrNull;
-        final theme = Theme.of(context);
-        final estimate = g == null || !_pro.featuresUnlocked
-            ? null
-            : g.estimate(widget.now);
-        return ListView(
-          padding: const EdgeInsets.all(18),
-          children: [
-            if (snapshot.hasError)
-              const MoneyCard(child: Text('Could not load goal.'))
-            else if (g == null)
-              MoneyCard(
-                child: Text(
-                  snapshot.connectionState == ConnectionState.waiting
-                      ? 'Loading goal...'
-                      : 'This goal no longer exists.',
+  Widget build(BuildContext context) => FutureBuilder<List<SavedSavingsGoal>>(
+    future: _goals,
+    builder: (context, snapshot) {
+      final g = snapshot.data?.where((g) => g.id == widget.id).firstOrNull;
+      final colors = SheetColors.of(context);
+      if (snapshot.hasError || g == null) {
+        return FeaturePage(
+          title: 'Savings goal',
+          child: snapshot.hasError
+              ? Center(
+                  child: TextButton(
+                    onPressed: _reload,
+                    child: const Text('Could not load goal. Try again'),
+                  ),
+                )
+              : snapshot.connectionState == ConnectionState.waiting
+              ? const SkeletonList(cards: 2, rows: 3)
+              : const Center(child: Text('This goal no longer exists.')),
+        );
+      }
+      final estimate = _unlocked ? g.estimate(widget.now) : null;
+      final statusColor = _statusColor(context, g, widget.now);
+      final manual = g.active && g.funding == GoalFunding.manual;
+      final canComplete = g.active && g.reached && !g.needsRecovery;
+      return FeaturePage(
+        title: 'Savings goal',
+        actions: [
+          MorePopupButton<String>(
+            tooltip: 'Goal options',
+            items: [
+              if (g.active)
+                const MorePopupItem(
+                  value: 'archive',
+                  label: 'Archive goal',
+                  icon: Icons.archive_outlined,
                 ),
-              )
-            else ...[
-              _GoalCard(goal: g, now: widget.now),
-              const SizedBox(height: 12),
-              MoneyCard(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    _row('Target date', _date(g.deadline)),
-                    const SizedBox(height: 12),
-                    _row('Remaining', _money(g, g.remainingMinor)),
-                    if (g.active && g.funding == GoalFunding.linked) ...[
-                      const SizedBox(height: 8),
-                      Text(
-                        g.needsRecovery
-                            ? 'No account balance counts until the link is recovered.'
-                            : 'Uses the current nonnegative balance of this account. This is not a reserved amount.',
-                        style: theme.textTheme.bodySmall,
+              const MorePopupItem(
+                value: 'delete',
+                label: 'Delete goal',
+                icon: Icons.delete_outline_rounded,
+                dividerBefore: true,
+              ),
+            ],
+            onSelected: (action) => _act(g, action),
+          ),
+        ],
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(18, 12, 18, 40),
+          children: [
+            DetailHero(
+              leading: const AppIcon('deposit', size: 76),
+              title: g.name,
+              subtitle: _source(g),
+              amount: g.needsRecovery ? 'Unavailable' : _money(g, g.savedMinor),
+              caption: g.needsRecovery
+                  ? 'Linked savings unavailable'
+                  : 'Saved so far',
+              amountColor: g.reached && !g.needsRecovery ? colors.income : null,
+              banner: DetailBanner(
+                icon: g.needsRecovery
+                    ? Icons.warning_amber_rounded
+                    : canComplete || g.status == GoalStatus.completed
+                    ? Icons.check_circle_outline_rounded
+                    : g.status == GoalStatus.archived
+                    ? Icons.archive_outlined
+                    : Icons.event_available_outlined,
+                color: statusColor,
+                text: _status(g, widget.now),
+              ),
+              footer: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _GoalProgress(goal: g),
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _AmountLabel('Target', _money(g, g.targetMinor)),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: _AmountLabel(
+                          'Remaining',
+                          g.needsRecovery ? '—' : _money(g, g.remainingMinor),
+                          end: true,
+                        ),
                       ),
                     ],
+                  ),
+                ],
+              ),
+            ),
+            if (g.active) ...[
+              const SizedBox(height: 14),
+              DetailActions(
+                primaryLabel: canComplete
+                    ? 'Mark complete'
+                    : manual
+                    ? 'Record savings'
+                    : g.needsRecovery
+                    ? 'Recover link'
+                    : 'Edit goal',
+                primaryIcon: canComplete
+                    ? Icons.check_circle_outline_rounded
+                    : manual
+                    ? Icons.add_rounded
+                    : Icons.edit_outlined,
+                onPrimary: _busy
+                    ? null
+                    : canComplete
+                    ? () => _act(g, 'complete')
+                    : manual
+                    ? () => _record(g)
+                    : () => _edit(g, snapshot.data!),
+                secondaryLabel: canComplete || manual ? 'Edit goal' : null,
+                secondaryIcon: Icons.edit_outlined,
+                onSecondary: _busy ? null : () => _edit(g, snapshot.data!),
+              ),
+              if (manual && canComplete)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: PillButton(
+                    label: 'Record savings',
+                    primary: false,
+                    onPressed: _busy ? null : () => _record(g),
+                  ),
+                ),
+            ],
+            const SizedBox(height: 22),
+            const DetailSectionHeading('Goal details'),
+            const SizedBox(height: 10),
+            DetailFacts(
+              facts: [
+                DetailFact('Target date', _date(g.deadline)),
+                DetailFact('Tracking', _source(g)),
+                DetailFact(
+                  g.active ? 'Last updated' : 'Closed on',
+                  _date(DateTime.fromMillisecondsSinceEpoch(g.updatedAt)),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              g.active && g.funding == GoalFunding.linked
+                  ? g.needsRecovery
+                        ? 'No account balance counts until the link is recovered.'
+                        : 'Progress follows the current nonnegative balance of the linked account, not money reserved for this goal.'
+                  : 'Savings goals only track your plan. Account balances and transactions stay unchanged.',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            if (g.active) ...[
+              const SizedBox(height: 22),
+              const DetailSectionHeading('Plan contributions'),
+              const SizedBox(height: 10),
+              if (estimate != null) ...[
+                DetailFacts(
+                  facts: [
+                    DetailFact('Per day', _money(g, estimate.dailyMinor)),
+                    DetailFact(
+                      'Per week',
+                      _money(g, estimate.weeklyMinor),
+                      emphasized: true,
+                    ),
+                    DetailFact('Per month', _money(g, estimate.monthlyMinor)),
                   ],
                 ),
-              ),
-              if (g.active) ...[
-                const SizedBox(height: 12),
+                const SizedBox(height: 8),
+                Text(
+                  estimate.daysLeft == 0
+                      ? 'Due today; this is the remaining amount to save today.'
+                      : 'Estimated from the remaining amount and deadline, rounded up. No interest or income assumed.',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ] else
                 MoneyCard(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       Text(
-                        'Plan contributions',
-                        style: theme.textTheme.titleLarge,
+                        g.reached && !g.needsRecovery
+                            ? 'You have reached your target!'
+                            : g.needsRecovery
+                            ? 'Recover the link before estimating contributions.'
+                            : !_unlocked
+                            ? 'Pro shows recommended contributions to meet this deadline. Your saved progress remains available.'
+                            : 'The deadline has passed. Edit the date to make a new plan.',
                       ),
-                      const SizedBox(height: 8),
-                      if (g.reached && !g.needsRecovery)
-                        const Text(
-                          'Target reached. You can mark the goal complete.',
-                        )
-                      else if (g.needsRecovery)
-                        const Text(
-                          'Resolve the link before calculating a contribution.',
-                        )
-                      else if (!_pro.featuresUnlocked) ...[
-                        const Text(
-                          'Pro shows recommended contributions to meet this deadline. Your saved progress remains available.',
-                        ),
+                      if (!_unlocked && !g.reached && !g.needsRecovery)
                         TextButton(
                           onPressed: () =>
                               Navigator.of(context)
                                   .push(FeatureRoute<void>(const ProScreen())),
                           child: const Text('Explore Pro'),
                         ),
-                      ] else if (estimate == null)
-                        const Text(
-                          'The deadline has passed. Edit the date to make a new plan.',
-                        )
-                      else ...[
-                        _row('Per day', _money(g, estimate.dailyMinor)),
-                        const SizedBox(height: 10),
-                        _row('Per week', _money(g, estimate.weeklyMinor)),
-                        const SizedBox(height: 10),
-                        _row('Per month', _money(g, estimate.monthlyMinor)),
-                        const SizedBox(height: 8),
-                        Text(
-                          estimate.daysLeft == 0
-                              ? 'Due today; this is the remaining amount to save today.'
-                              : 'Rounded up to the smallest currency unit. Assumes you save regularly from tomorrow; no interest or income is assumed.',
-                          style: theme.textTheme.bodySmall,
-                        ),
-                      ],
                     ],
                   ),
                 ),
-                const SizedBox(height: 12),
-                FilledButton(
-                  onPressed: _busy
-                      ? null
-                      : () async {
-                          await Navigator.of(context).push(
-                            FeatureRoute<void>(
-                              _GoalEditor(
-                                accounts: widget.accounts,
-                                repository: widget.repository,
-                                allGoals: snapshot.data!,
-                                existing: g,
-                                now: widget.now,
-                              ),
-                            ),
-                          );
-                          _reload();
-                        },
-                  child: Text(g.needsRecovery ? 'Recover link' : 'Edit goal'),
-                ),
-                if (g.reached && !g.needsRecovery)
-                  OutlinedButton(
-                    onPressed: _busy ? null : () => _act(g, 'complete'),
-                    child: const Text('Mark complete'),
-                  ),
-                TextButton(
-                  onPressed: _busy ? null : () => _act(g, 'archive'),
-                  child: const Text('Archive goal'),
-                ),
-              ],
-              TextButton(
-                onPressed: _busy ? null : () => _act(g, 'delete'),
-                child: Text(
-                  'Delete goal',
-                  style: TextStyle(color: theme.colorScheme.error),
-                ),
-              ),
             ],
           ],
-        );
-      },
-    ),
-  );
-  Widget _row(String label, String value) => Row(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      Expanded(child: Text(label)),
-      const SizedBox(width: 12),
-      Expanded(
-        child: MoneyAmountText(
-          value,
-          textAlign: TextAlign.end,
-          style: const TextStyle(fontWeight: FontWeight.w700),
         ),
-      ),
-    ],
+      );
+    },
   );
+}
+
+/// Update the existing manually tracked total. It is not a transaction, and
+/// there is deliberately no fabricated entry history: the saved-goal model
+/// stores the cumulative amount and last update, not dated contributions.
+class _RecordSavingsSheet extends StatefulWidget {
+  const _RecordSavingsSheet({
+    required this.goal,
+    required this.repository,
+    required this.now,
+  });
+  final SavedSavingsGoal goal;
+  final SavingsGoalRepository repository;
+  final DateTime now;
+  @override
+  State<_RecordSavingsSheet> createState() => _RecordSavingsSheetState();
+}
+
+class _RecordSavingsSheetState extends State<_RecordSavingsSheet> {
+  final _amount = TextEditingController();
+  bool _adding = true, _saving = false;
+  String? _error;
+  int? get _minor => parseAccountAmount(_amount.text, widget.goal.digits);
+  int? get _next {
+    final amount = _minor;
+    if (amount == null || amount <= 0) return null;
+    return widget.goal.recordedMinor + (_adding ? amount : -amount);
+  }
+
+  Future<void> _save() async {
+    if (_saving) return;
+    final next = _next;
+    if (next == null || next < 0) {
+      setState(
+        () => _error =
+            'Enter a positive amount. Recorded savings cannot be negative.',
+      );
+      return;
+    }
+    final g = widget.goal;
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      await widget.repository.save(
+        SavingsGoalDraft(
+          name: g.name,
+          currency: g.currency,
+          digits: g.digits,
+          targetMinor: g.targetMinor,
+          savedMinor: next,
+          deadline: g.deadline,
+          funding: GoalFunding.manual,
+        ),
+        existing: g,
+        now: widget.now,
+      );
+      if (mounted) Navigator.pop(context, true);
+    } catch (e) {
+      if (mounted)
+        setState(() {
+          _saving = false;
+          _error = e is ArgumentError
+              ? e.message.toString()
+              : e is StateError
+              ? e.message
+              : 'Could not update savings. Try again.';
+        });
+    }
+  }
+
+  @override
+  void dispose() {
+    _amount.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final g = widget.goal;
+    final next = _next;
+    return SheetPage(
+      header: const SheetHeader('Record savings'),
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SegmentedPill<bool>(
+            segments: const [
+              PillSegment(true, 'Add'),
+              PillSegment(false, 'Reduce'),
+            ],
+            value: _adding,
+            onChanged: _saving
+                ? null
+                : (v) => setState(() {
+                    _adding = v;
+                    _error = null;
+                  }),
+          ),
+          const SizedBox(height: 16),
+          appFormField(
+            context,
+            key: const Key('goal-contribution'),
+            enabled: !_saving,
+            controller: _amount,
+            decoration: InputDecoration(
+              labelText: 'Amount',
+              prefixText: currencyPrefix(g.currency),
+            ),
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            onChanged: (_) => setState(() => _error = null),
+          ),
+          const SizedBox(height: 12),
+          DetailFacts(
+            facts: [
+              DetailFact('Current savings', _money(g, g.recordedMinor)),
+              DetailFact(
+                'New savings total',
+                next == null || next < 0 ? '—' : _money(g, next),
+                emphasized: true,
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Text(
+            'Only this goal’s recorded total changes. No account balance or transaction changes.',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+          if (_error != null) ...[
+            const SizedBox(height: 8),
+            Text(
+              _error!,
+              style: TextStyle(color: SheetColors.of(context).expense),
+            ),
+          ],
+        ],
+      ),
+      actions: ActionButtonBar(
+        secondaryLabel: 'Cancel',
+        onSecondary: _saving ? null : () => Navigator.pop(context),
+        primaryLabel: _saving ? 'Saving' : 'Save',
+        onPrimary: _saving ? null : _save,
+      ),
+    );
+  }
 }
 
 class _GoalEditor extends StatefulWidget {
@@ -770,6 +1167,8 @@ class _GoalEditorState extends State<_GoalEditor> {
           24 + MediaQuery.paddingOf(context).bottom,
         ),
         children: [
+          const DetailSectionHeading('Goal details'),
+          const SizedBox(height: 10),
           MoneyCard(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -805,16 +1204,13 @@ class _GoalEditorState extends State<_GoalEditor> {
               ],
             ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 22),
+          const DetailSectionHeading('How to track savings'),
+          const SizedBox(height: 10),
           MoneyCard(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(
-                  'How to track savings',
-                  style: theme.textTheme.titleMedium,
-                ),
-                const SizedBox(height: 10),
                 SegmentedPill<GoalFunding>(
                   segments: const [
                     PillSegment(GoalFunding.manual, 'Manual'),
@@ -893,10 +1289,11 @@ class _GoalEditorState extends State<_GoalEditor> {
               ),
             ),
           const SizedBox(height: 16),
-          FilledButton(
+          PillButton(
             key: const Key('save-savings-goal'),
             onPressed: _saving ? null : _save,
-            child: Text(_saving ? 'Saving...' : 'Save goal'),
+            label: _saving ? 'Saving...' : 'Save goal',
+            loading: _saving,
           ),
         ],
       ),

@@ -615,13 +615,152 @@ void main() {
       final closed = (await tester.runAsync(() => repo.load()))!.single;
       expect(closed.status, GoalStatus.completed);
       expect(closed.savedMinor, 45000);
-      await tester.ensureVisible(find.text('Delete goal'));
+      await tester.tap(find.byTooltip('Goal options'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Delete goal'));
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(GlassButton, 'Delete'));
       await waitFor(find.text('New goal'));
       await tester.pumpAndSettle();
       expect(await tester.runAsync(() => repo.load()), isEmpty);
+      expect(
+        (await tester.runAsync(() => AccountRepository(db).load()))!
+            .single
+            .balanceMinor,
+        45000,
+      );
+      expect(
+        await tester.runAsync(() => TransactionRepository(db).load()),
+        isEmpty,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Broken account link is shown as unknown progress, and can be recovered after Pro expires',
+    (tester) async {
+      ProController.instance.subscribed = true;
+      await tester.runAsync(() async {
+        await repo.save(draft(account: cash), now: now);
+        await db.customUpdate(
+          'UPDATE accounts SET archived_at=? WHERE id=?',
+          variables: [Variable(now.millisecondsSinceEpoch), Variable(cash)],
+        );
+      });
+      tester.view.physicalSize = const Size(390, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: appTheme(Brightness.light),
+          home: SavingsGoalsScreen(
+            accounts: accounts,
+            repository: repo,
+            now: now,
+          ),
+        ),
+      );
+      Future<void> waitFor(Finder finder) async {
+        for (var i = 0; i < 30 && finder.evaluate().isEmpty; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 30)),
+          );
+          await tester.pump(const Duration(milliseconds: 60));
+        }
+        expect(finder, findsOneWidget);
+        await tester.pumpAndSettle();
+      }
+
+      await waitFor(find.text('Emergency fund'));
+      expect(find.text('Unavailable'), findsOneWidget);
+      expect(find.text('0%'), findsNothing);
+      await tester.tap(find.text('Emergency fund'));
+      await waitFor(find.text('Recover link'));
+      expect(find.text('Unavailable'), findsOneWidget);
+      expect(find.text('Mark complete'), findsNothing);
+      ProController.instance.subscribed = false;
+      ProController.instance.notifyListeners();
+      await tester.pumpAndSettle();
+      expect(find.text('Recover link'), findsOneWidget);
+      expect(find.text('Per week'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Record savings updates only tracked progress and rejects negative totals',
+    (tester) async {
+      ProController.instance.subscribed = true;
+      await tester.runAsync(() => repo.save(draft(), now: now));
+      tester.view.physicalSize = const Size(390, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: appTheme(Brightness.light),
+          home: SavingsGoalsScreen(
+            accounts: accounts,
+            repository: repo,
+            now: now,
+          ),
+        ),
+      );
+      Future<void> waitFor(Finder finder) async {
+        for (var i = 0; i < 35 && finder.evaluate().isEmpty; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 30)),
+          );
+          await tester.pump(const Duration(milliseconds: 70));
+        }
+        expect(finder, findsOneWidget);
+        await tester.pumpAndSettle();
+      }
+
+      await waitFor(find.text('Emergency fund'));
+      expect(find.byTooltip('New goal'), findsOneWidget);
+      await tester.tap(find.text('Emergency fund'));
+      final record = find.text('Record savings');
+      await waitFor(record);
+      await tester.ensureVisible(record);
+      await tester.tap(record);
+      await tester.pumpAndSettle();
+      final input = find.byKey(const Key('goal-contribution'));
+      await tester.enterText(input, '100');
+      await tester.tap(find.text('Save'));
+      for (var i = 0; i < 35 && input.evaluate().isNotEmpty; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 30)),
+        );
+        await tester.pump(const Duration(milliseconds: 70));
+      }
+      await waitFor(record);
+      expect(
+        (await tester.runAsync(() => repo.load()))!.single.savedMinor,
+        40000,
+      );
+
+      await tester.ensureVisible(record);
+      await tester.tap(record);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Reduce'));
+      await tester.enterText(input, '500');
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('cannot be negative'), findsOneWidget);
+      await tester.enterText(input, '50');
+      await tester.tap(find.text('Save'));
+      for (var i = 0; i < 35 && input.evaluate().isNotEmpty; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 30)),
+        );
+        await tester.pump(const Duration(milliseconds: 70));
+      }
+      await waitFor(record);
+      expect(
+        (await tester.runAsync(() => repo.load()))!.single.savedMinor,
+        35000,
+      );
       expect(
         (await tester.runAsync(() => AccountRepository(db).load()))!
             .single
@@ -680,7 +819,11 @@ void main() {
             ),
           ),
         );
-        await waitFor('New goal');
+        if ((await tester.runAsync(() => repo.load()))!.isEmpty) {
+          await waitFor('New goal');
+        } else {
+          await waitFor('Holiday');
+        }
       }
 
       Future<void> capture(String label) async {
@@ -721,7 +864,7 @@ void main() {
       await tester.ensureVisible(find.byKey(const Key('save-savings-goal')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('save-savings-goal')));
-      await waitFor('New goal');
+      await waitFor('Holiday');
       final goalCard = find.descendant(
         of: find.byType(SavingsGoalsScreen),
         matching: find.text('Holiday'),
@@ -739,6 +882,7 @@ void main() {
         30000,
       );
       await tester.ensureVisible(goalCard);
+      await capture('phone-list-dark');
       await tester.tap(goalCard);
       for (
         var i = 0;
@@ -752,6 +896,15 @@ void main() {
       }
       expect(tester.takeException(), isNull);
       await capture('phone-dark');
+      await tester.ensureVisible(find.text('Record savings'));
+      await tester.tap(find.text('Record savings'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('goal-contribution')), '50');
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
+      await capture('phone-record-dark');
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump();
       await render(const Size(1440, 900), Brightness.light, 1);
