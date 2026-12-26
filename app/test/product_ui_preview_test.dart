@@ -20,7 +20,10 @@ import 'package:simple_money/state/category_store.dart';
 import 'package:simple_money/state/pro_controller.dart';
 import 'package:simple_money/state/transaction_store.dart';
 import 'package:simple_money/ui/components/feature_page.dart';
+import 'package:simple_money/ui/components/adaptive_sheet.dart';
 import 'package:simple_money/ui/more/reports/financial_reports_screen.dart';
+import 'package:simple_money/ui/more/accounts/account_overview_screen.dart';
+import 'package:simple_money/ui/components/private_amount.dart';
 import 'package:simple_money/ui/more/savings_goals/savings_goals_screen.dart';
 import 'package:simple_money/ui/theme/app_theme.dart';
 
@@ -66,7 +69,7 @@ void main() {
         name: 'Savings bank',
         currency: 'INR',
         digits: 2,
-        openingBalance: 3250000,
+        openingBalance: 5400000,
       );
       final bank = accounts.accounts
           .firstWhere((a) => a.name == 'Salary account')
@@ -126,8 +129,9 @@ void main() {
           digits: 2,
           targetMinor: 7500000,
           savedMinor: 3250000,
+          accountId: savings,
           deadline: DateTime(2027, 3, 31),
-          funding: GoalFunding.manual,
+          funding: GoalFunding.reserved,
         ),
         now: DateTime(2026, 12, 26),
       );
@@ -138,8 +142,9 @@ void main() {
           digits: 2,
           targetMinor: 2500000,
           savedMinor: 1250000,
+          accountId: savings,
           deadline: DateTime(2027, 2, 15),
-          funding: GoalFunding.manual,
+          funding: GoalFunding.reserved,
         ),
         now: DateTime(2026, 12, 26),
       );
@@ -175,6 +180,21 @@ void main() {
                       ),
                     ),
                     child: const Text('Open demo goals'),
+                  ),
+                  TextButton(
+                    onPressed: () => Navigator.of(context).push(
+                      FeatureRoute<void>(
+                        AccountOverviewScreen(
+                          accountId: accounts.accounts
+                              .firstWhere((a) => a.name == 'Savings bank')
+                              .id,
+                          accountStore: accounts,
+                          categoryStore: categories,
+                          transactionStore: transactions,
+                        ),
+                      ),
+                    ),
+                    child: const Text('Open demo account'),
                   ),
                   TextButton(
                     onPressed: () => Navigator.of(context).push(
@@ -252,24 +272,117 @@ void main() {
     await capture('01-goals-list');
     await tester.ensureVisible(find.text('Emergency fund'));
     await tester.tap(find.text('Emergency fund'));
-    await waitFor('Record savings');
+    await waitFor('Set aside');
     await capture('02-goal-detail');
     await scrollTo('Plan contributions');
     await capture('03-goal-plan');
-    await scrollTo('Record savings');
-    await tester.tap(find.text('Record savings'));
+    await scrollTo('Set aside');
+    await tester.tap(find.text('Set aside'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const Key('goal-contribution')), '5000');
     FocusManager.instance.primaryFocus?.unfocus();
     await tester.pumpAndSettle();
     await capture('04-record-savings');
-    await tester.tap(find.text('Cancel'));
+    await tester.tap(
+      find.descendant(
+        of: find.byType(SheetPage),
+        matching: find.text('Set aside'),
+      ),
+    );
+    for (
+      var i = 0;
+      i < 40 &&
+          find.byKey(const Key('goal-contribution')).evaluate().isNotEmpty;
+      i++
+    ) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 30)),
+      );
+      await tester.pump(const Duration(milliseconds: 60));
+    }
+    await waitFor('Set aside');
+    await tester.pump(const Duration(seconds: 4));
     await tester.pumpAndSettle();
+    expect(
+      (await tester.runAsync(goals.load))!
+          .firstWhere((g) => g.name == 'Emergency fund')
+          .recordedMinor,
+      3750000,
+    );
+    await scrollTo('Release');
+    await tester.tap(find.text('Release'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('goal-contribution')), '5000');
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pumpAndSettle();
+    await capture('10-release-money');
+    await tester.tap(
+      find.descendant(
+        of: find.byType(SheetPage),
+        matching: find.text('Release'),
+      ),
+    );
+    for (
+      var i = 0;
+      i < 40 &&
+          find.byKey(const Key('goal-contribution')).evaluate().isNotEmpty;
+      i++
+    ) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 30)),
+      );
+      await tester.pump(const Duration(milliseconds: 60));
+    }
+    await waitFor('Set aside');
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pumpAndSettle();
+    expect(
+      (await tester.runAsync(goals.load))!
+          .firstWhere((g) => g.name == 'Emergency fund')
+          .recordedMinor,
+      3250000,
+    );
     await tester.pageBack();
     await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('New goal'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('goal-name')), 'New laptop');
+    await tester.enterText(find.byKey(const Key('goal-target')), '40000');
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pumpAndSettle();
+    await scrollTo('Choose a cash or bank account');
+    await tester.tap(find.text('Choose a cash or bank account'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Savings bank'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('goal-saved')), '5000');
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pumpAndSettle();
+    await capture('11-create-goal');
+    // Actually save and verify it is account-backed, then delete only the demo
+    // goal so the account screenshot still reflects the two initial goals.
+    final save = find.byKey(const Key('save-savings-goal'));
+    await tester.ensureVisible(save);
+    await tester.tap(save);
+    await waitFor('New laptop');
+    await tester.runAsync(() async {
+      final laptop = (await goals.load()).firstWhere(
+        (g) => g.name == 'New laptop',
+      );
+      expect(laptop.funding, GoalFunding.reserved);
+      expect(laptop.savedMinor, 500000);
+      await goals.delete(laptop);
+    });
     await tester.pageBack();
     await tester.pumpAndSettle();
 
+    await tester.tap(find.text('Open demo account'));
+    await waitFor('Set aside for goals');
+    await tester.tap(find.byType(PrivateAmount).first);
+    await tester.pumpAndSettle();
+    await capture('09-account-allocation');
+    await tester.pageBack();
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Open demo reports'));
     await waitFor('PDF report');
     await capture('05-report-scope');

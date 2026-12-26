@@ -19,7 +19,16 @@ class SavingsGoalRepository {
     final rows = await database.customSelect("""
       SELECT g.*, a.name AS current_account_name, a.balance_minor AS linked_balance,
         a.id AS existing_account, a.currency AS account_currency, a.digits AS account_digits,
-        a.archived_at, a.broker, a.type AS account_type, c.goal_id AS claimant
+        a.archived_at, a.broker, a.type AS account_type, c.goal_id AS claimant,
+        (SELECT count(*) FROM savings_goals r WHERE r.status='active'
+          AND r.funding='reserved' AND r.account_id=g.account_id
+          AND r.currency=g.currency AND r.digits=g.digits) AS reservation_count,
+        (SELECT coalesce(sum(r.saved_minor),0) FROM savings_goals r WHERE r.status='active'
+          AND r.funding='reserved' AND r.account_id=g.account_id
+          AND r.currency=g.currency AND r.digits=g.digits) AS reserved_total,
+        (SELECT coalesce(sum(r.saved_minor),0) FROM savings_goals r WHERE r.status='active'
+          AND r.funding='reserved' AND r.account_id=g.account_id AND r.id<g.id
+          AND r.currency=g.currency AND r.digits=g.digits) AS reserved_before
       FROM savings_goals g LEFT JOIN accounts a ON a.id=g.account_id
       LEFT JOIN savings_goal_links c ON c.account_id=g.account_id
       ORDER BY CASE g.status WHEN 'active' THEN 0 WHEN 'completed' THEN 1 ELSE 2 END,
@@ -46,9 +55,17 @@ class SavingsGoalRepository {
         ? GoalLinkState.historic
         : accountId == null || !validAccount
         ? GoalLinkState.unavailable
-        : r.readNullable<int>('claimant') != id
+        : funding == GoalFunding.linked &&
+              (r.readNullable<int>('claimant') != id ||
+                  r.read<int>('reservation_count') > 0)
         ? GoalLinkState.conflict
         : GoalLinkState.available;
+    final balance = math.max(0, r.readNullable<int>('linked_balance') ?? 0);
+    final reserved = r.read<int>('reserved_total');
+    final funded = math.min(
+      r.read<int>('saved_minor'),
+      math.max(0, balance - r.read<int>('reserved_before')),
+    );
     return SavedSavingsGoal(
       id: id,
       name: r.read<String>('name'),
@@ -67,9 +84,35 @@ class SavingsGoalRepository {
           ? r.readNullable<String>('current_account_name') ??
                 r.readNullable<String>('account_label')
           : r.readNullable<String>('account_label'),
+      accountReservedMinor: reserved,
+      accountShortfallMinor: math.max(0, reserved - balance),
+      unfundedMinor: funding == GoalFunding.reserved
+          ? math.max(0, r.read<int>('saved_minor') - funded)
+          : 0,
       linkedBalance: state == GoalLinkState.available
           ? r.readNullable<int>('linked_balance')
           : null,
+    );
+  }
+
+  Future<({int reserved, int available, int shortfall, int count})>
+  allocationFor(Account account) async {
+    final goals = (await load()).where(
+      (g) =>
+          g.active &&
+          g.accountId == account.id &&
+          g.linkState == GoalLinkState.available,
+    );
+    final reserved = goals.fold<int>(
+      0,
+      (sum, g) => sum + (g.reserved ? g.recordedMinor : g.savedMinor),
+    );
+    final balance = math.max(0, account.balanceMinor);
+    return (
+      reserved: reserved,
+      available: math.max(0, balance - reserved),
+      shortfall: math.max(0, reserved - balance),
+      count: goals.length,
     );
   }
 
@@ -85,7 +128,7 @@ class SavingsGoalRepository {
     final row = await database
         .customSelect(
           """
-      SELECT name FROM accounts WHERE id=? AND currency=? AND digits=?
+      SELECT name, balance_minor FROM accounts WHERE id=? AND currency=? AND digits=?
         AND archived_at IS NULL AND broker=0 AND type IN ('bank','cash')
     """,
           variables: [
@@ -102,13 +145,28 @@ class SavingsGoalRepository {
     final taken = await database
         .customSelect(
           """
-      SELECT id FROM savings_goals WHERE status='active' AND funding='linked'
-        AND account_id=? AND id IS NOT ? LIMIT 1
+      SELECT id, funding FROM savings_goals WHERE status='active'
+        AND account_id=? AND id IS NOT ?
+        AND (funding='linked' OR (funding='reserved' AND ?='linked'))
+        LIMIT 1
     """,
-          variables: [Variable(draft.accountId), Variable(goalId)],
+          variables: [
+            Variable(draft.accountId),
+            Variable(goalId),
+            Variable(draft.funding.name),
+          ],
         )
         .getSingleOrNull();
-    if (taken != null) {
+    final existing = goalId == null
+        ? null
+        : (await load()).where((g) => g.id == goalId).firstOrNull;
+    final maintainingReservation =
+        existing?.funding == GoalFunding.reserved &&
+        existing?.accountId == draft.accountId &&
+        existing?.currency == draft.currency &&
+        existing?.digits == draft.digits &&
+        draft.funding == GoalFunding.reserved;
+    if (taken != null && !maintainingReservation) {
       // In a sync conflict, the one effective claim may keep its existing
       // account while being edited; every other goal must choose a new source.
       final winner = await database
@@ -117,10 +175,45 @@ class SavingsGoalRepository {
             variables: [Variable(draft.accountId)],
           )
           .getSingleOrNull();
-      if (winner?.read<int>('goal_id') != goalId || goalId == null)
+      if (draft.funding == GoalFunding.reserved ||
+          taken.read<String>('funding') == 'reserved' ||
+          winner?.read<int>('goal_id') != goalId ||
+          goalId == null)
         throw ArgumentError(
-          'This account is already linked to an active goal.',
+          'This account is already in use by a goal with incompatible funding.',
         );
+    }
+    if (draft.funding == GoalFunding.reserved) {
+      final total = await database
+          .customSelect(
+            """SELECT coalesce(sum(saved_minor),0) AS total FROM savings_goals
+          WHERE status='active' AND funding='reserved' AND account_id=?
+            AND currency=? AND digits=? AND id IS NOT ?""",
+            variables: [
+              Variable(draft.accountId),
+              Variable(draft.currency),
+              Variable(draft.digits),
+              Variable(goalId),
+            ],
+          )
+          .getSingle();
+      final previous = existing;
+      final oldAmount =
+          previous?.funding == GoalFunding.reserved &&
+              previous?.accountId == draft.accountId &&
+              previous?.currency == draft.currency &&
+              previous?.digits == draft.digits
+          ? previous!.recordedMinor
+          : 0;
+      // A real transaction or another offline device can create a shortfall.
+      // Permit reductions and unchanged amounts, but never increase it locally.
+      final available = math.max(
+        0,
+        row.read<int>('balance_minor') - total.read<int>('total'),
+      );
+      if (draft.savedMinor > oldAmount && draft.savedMinor > available) {
+        throw ArgumentError('Not enough unallocated money in this account.');
+      }
     }
     return row.read<String>('name');
   }
@@ -136,7 +229,7 @@ class SavingsGoalRepository {
       throw StateError('Only active goals can be edited.');
     draft.validate(today, previousDeadline: old?.deadline);
     final label = await _claim(draft, old?.id);
-    final saved = draft.funding == GoalFunding.manual ? draft.savedMinor : 0;
+    final saved = draft.funding == GoalFunding.linked ? 0 : draft.savedMinor;
     final at = math.max(
       today.millisecondsSinceEpoch,
       (old?.updatedAt ?? 0) + 1,

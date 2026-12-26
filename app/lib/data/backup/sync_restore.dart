@@ -218,7 +218,13 @@ Future<SyncBackup?> findLatestBackup(
         updatedAt: phone.updated,
         schemaVersion: max(
           sample.schemaVersion,
-          phone.sections.containsKey('savings_goals') ? 59 : 0,
+          phone.sections.containsKey('savings_goals')
+              ? (await readFile(
+                  transport,
+                  phone.sections['savings_goals']!,
+                  keyLookup,
+                )).schemaVersion
+              : 0,
         ),
         tables: const {},
         encryption: sample.encryption,

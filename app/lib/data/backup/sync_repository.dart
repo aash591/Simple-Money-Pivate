@@ -750,7 +750,7 @@ class SyncRepository {
         SELECT g.id, g.account_id, a.name, a.currency, a.digits,
           a.type, a.broker, a.last_digits, a.institution
         FROM savings_goals g LEFT JOIN accounts a ON a.id=g.account_id
-        WHERE g.status='active' AND g.funding='linked' AND g.account_id IS NOT NULL
+        WHERE g.status='active' AND g.funding!='manual' AND g.account_id IS NOT NULL
       ''').get();
       for (final row in linked) {
         final account = incomingAccounts[row.readNullable<int>('account_id')];

@@ -2,7 +2,7 @@ import 'dart:math' as math;
 
 import 'savings_planner.dart';
 
-enum GoalFunding { manual, linked }
+enum GoalFunding { manual, linked, reserved }
 
 enum GoalStatus { active, completed, archived }
 
@@ -25,6 +25,9 @@ class SavedSavingsGoal {
     this.accountId,
     this.accountLabel,
     this.linkedBalance,
+    this.accountReservedMinor = 0,
+    this.accountShortfallMinor = 0,
+    this.unfundedMinor = 0,
   });
   final int id, digits, targetMinor, recordedMinor, createdAt, updatedAt;
   final String name, currency;
@@ -34,16 +37,26 @@ class SavedSavingsGoal {
   final GoalLinkState linkState;
   final int? accountId, linkedBalance;
   final String? accountLabel;
+  final int accountReservedMinor, accountShortfallMinor, unfundedMinor;
+
+  bool get reserved => funding == GoalFunding.reserved;
+  int get shortfallMinor => active && reserved && !needsRecovery
+      ? math.max(0, recordedMinor - savedMinor)
+      : 0;
+  int get accountAvailableMinor =>
+      math.max(0, (linkedBalance ?? 0) - accountReservedMinor);
 
   bool get active => status == GoalStatus.active;
   bool get needsRecovery =>
       linkState == GoalLinkState.unavailable ||
       linkState == GoalLinkState.conflict;
-  int get savedMinor => active && funding == GoalFunding.linked
-      ? linkState == GoalLinkState.available
-            ? math.max(0, linkedBalance ?? 0)
-            : 0
-      : recordedMinor;
+  int get savedMinor {
+    if (!active || funding == GoalFunding.manual) return recordedMinor;
+    if (needsRecovery) return 0;
+    if (reserved) return math.max(0, recordedMinor - unfundedMinor);
+    return math.max(0, linkedBalance ?? 0);
+  }
+
   int get remainingMinor => math.max(0, targetMinor - savedMinor);
   bool get reached => remainingMinor == 0;
   double get progress => math.min(1.0, savedMinor / targetMinor);
@@ -97,7 +110,7 @@ class SavingsGoalDraft {
       throw ArgumentError('Choose today or a future deadline.');
     if (deadline.year > 9999 || deadline.year < 1900)
       throw ArgumentError('Choose a valid deadline.');
-    if (funding == GoalFunding.linked && accountId == null)
+    if (funding != GoalFunding.manual && accountId == null)
       throw ArgumentError('Choose the linked account.');
     if (funding == GoalFunding.manual && accountId != null)
       throw ArgumentError('Manual goals do not link accounts.');

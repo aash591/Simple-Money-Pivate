@@ -51,7 +51,7 @@ String _source(SavedSavingsGoal goal) => switch (goal.linkState) {
   GoalLinkState.available => goal.accountLabel ?? 'Linked account',
   GoalLinkState.historic => goal.accountLabel ?? 'Previously linked account',
   GoalLinkState.unavailable => 'Linked account unavailable',
-  GoalLinkState.conflict => 'Account linked to another goal',
+  GoalLinkState.conflict => 'Account already in use',
 };
 
 class SavingsGoalsScreen extends StatefulWidget {
@@ -171,7 +171,8 @@ class _SavingsGoalsScreenState extends State<SavingsGoalsScreen> {
             ? EmptyState(
                 icon: Icons.savings_outlined,
                 title: 'Save for something special',
-                message: 'Track a target and deadline. No money moves.',
+                message:
+                    'Set money aside in an account for something you want.',
                 actionLabel: 'New goal',
                 onAction: () => _create(goals),
               )
@@ -195,7 +196,7 @@ class _SavingsGoalsScreenState extends State<SavingsGoalsScreen> {
           const ProFeatureIntro(
             icon: Icons.savings_outlined,
             title: 'Save toward what matters',
-            description: 'Set a target and date, track contributions manually or link a savings account.',
+            description: 'Set a target and date, and reserve money from an existing account.',
             example: 'Plan a holiday, emergency fund or a new phone and see how much to set aside each week.',
             freeNote: 'Existing goals and saved contributions remain available. Goals never move money.',
           ),
@@ -238,7 +239,7 @@ class _SavingsGoalsScreenState extends State<SavingsGoalsScreen> {
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 6),
             child: Text(
-              'Goals track progress only. No money is transferred or reserved.',
+              'Money set aside stays in your account. Nothing is transferred.',
               style: Theme.of(context).textTheme.bodySmall,
               textAlign: TextAlign.center,
             ),
@@ -250,7 +251,7 @@ class _SavingsGoalsScreenState extends State<SavingsGoalsScreen> {
 
 Color _statusColor(BuildContext context, SavedSavingsGoal g, DateTime now) {
   final c = SheetColors.of(context);
-  if (g.needsRecovery) return c.expense;
+  if (g.needsRecovery || g.shortfallMinor > 0) return c.expense;
   if (g.status == GoalStatus.completed || (g.active && g.reached))
     return c.income;
   if (g.active && g.daysLeft(now) < 0) return c.expense;
@@ -259,6 +260,8 @@ Color _statusColor(BuildContext context, SavedSavingsGoal g, DateTime now) {
 
 String _status(SavedSavingsGoal g, DateTime now) => g.needsRecovery
     ? 'Link unavailable'
+    : g.shortfallMinor > 0
+    ? 'Short by ${_money(g, g.shortfallMinor)}'
     : g.active && g.reached
     ? 'Target reached'
     : _time(g, now);
@@ -589,12 +592,17 @@ class _GoalDetailsState extends State<_GoalDetails> {
     _reload();
   }
 
-  Future<void> _record(SavedSavingsGoal g) async {
-    if (_busy || !g.active || g.funding != GoalFunding.manual) return;
+  Future<void> _record(SavedSavingsGoal g, {bool adding = true}) async {
+    if (_busy ||
+        !g.active ||
+        g.funding == GoalFunding.linked ||
+        g.needsRecovery)
+      return;
     final changed = await showAdaptiveSheet<bool>(
       context,
       builder: (_) => _RecordSavingsSheet(
         goal: g,
+        adding: adding,
         now: widget.now,
         repository: widget.repository,
       ),
@@ -630,6 +638,7 @@ class _GoalDetailsState extends State<_GoalDetails> {
       final estimate = _unlocked ? g.estimate(widget.now) : null;
       final statusColor = _statusColor(context, g, widget.now);
       final manual = g.active && g.funding == GoalFunding.manual;
+      final reserve = g.active && g.reserved && !g.needsRecovery;
       final canComplete = g.active && g.reached && !g.needsRecovery;
       return FeaturePage(
         title: 'Savings goal',
@@ -637,6 +646,12 @@ class _GoalDetailsState extends State<_GoalDetails> {
           MorePopupButton<String>(
             tooltip: 'Goal options',
             items: [
+              if (g.active && reserve)
+                const MorePopupItem(
+                  value: 'edit',
+                  label: 'Edit goal',
+                  icon: Icons.edit_outlined,
+                ),
               if (g.active)
                 const MorePopupItem(
                   value: 'archive',
@@ -650,7 +665,8 @@ class _GoalDetailsState extends State<_GoalDetails> {
                 dividerBefore: true,
               ),
             ],
-            onSelected: (action) => _act(g, action),
+            onSelected: (action) =>
+                action == 'edit' ? _edit(g, snapshot.data!) : _act(g, action),
           ),
         ],
         child: ListView(
@@ -663,6 +679,8 @@ class _GoalDetailsState extends State<_GoalDetails> {
               amount: g.needsRecovery ? 'Unavailable' : _money(g, g.savedMinor),
               caption: g.needsRecovery
                   ? 'Linked savings unavailable'
+                  : g.reserved && g.active
+                  ? 'Money set aside'
                   : 'Saved so far',
               amountColor: g.reached && !g.needsRecovery ? colors.income : null,
               banner: DetailBanner(
@@ -704,6 +722,8 @@ class _GoalDetailsState extends State<_GoalDetails> {
               DetailActions(
                 primaryLabel: canComplete
                     ? 'Mark complete'
+                    : reserve
+                    ? 'Set aside'
                     : manual
                     ? 'Record savings'
                     : g.needsRecovery
@@ -711,27 +731,69 @@ class _GoalDetailsState extends State<_GoalDetails> {
                     : 'Edit goal',
                 primaryIcon: canComplete
                     ? Icons.check_circle_outline_rounded
-                    : manual
+                    : manual || reserve
                     ? Icons.add_rounded
                     : Icons.edit_outlined,
                 onPrimary: _busy
                     ? null
                     : canComplete
                     ? () => _act(g, 'complete')
-                    : manual
+                    : manual || reserve
                     ? () => _record(g)
                     : () => _edit(g, snapshot.data!),
-                secondaryLabel: canComplete || manual ? 'Edit goal' : null,
-                secondaryIcon: Icons.edit_outlined,
-                onSecondary: _busy ? null : () => _edit(g, snapshot.data!),
+                secondaryLabel: reserve
+                    ? 'Release'
+                    : canComplete || manual
+                    ? 'Edit goal'
+                    : null,
+                secondaryIcon: reserve
+                    ? Icons.remove_rounded
+                    : Icons.edit_outlined,
+                onSecondary: _busy
+                    ? null
+                    : reserve
+                    ? () => _record(g, adding: false)
+                    : () => _edit(g, snapshot.data!),
               ),
-              if (manual && canComplete)
+              if ((manual || reserve) && canComplete)
                 Padding(
                   padding: const EdgeInsets.only(top: 8),
                   child: PillButton(
-                    label: 'Record savings',
+                    label: reserve ? 'Set aside' : 'Record savings',
                     primary: false,
                     onPressed: _busy ? null : () => _record(g),
+                  ),
+                ),
+            ],
+            if (reserve) ...[
+              const SizedBox(height: 18),
+              const DetailSectionHeading('Account allocation'),
+              const SizedBox(height: 10),
+              DetailFacts(
+                facts: [
+                  DetailFact(
+                    'Reserved for this goal',
+                    _money(g, g.recordedMinor),
+                  ),
+                  DetailFact(
+                    'Available to spend',
+                    _money(g, g.accountAvailableMinor),
+                    emphasized: true,
+                  ),
+                  if (g.accountShortfallMinor > 0)
+                    DetailFact(
+                      'Account shortfall',
+                      _money(g, g.accountShortfallMinor),
+                    ),
+                ],
+              ),
+              if (g.accountShortfallMinor > 0)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(
+                    'The account no longer covers all reservations. Older goals have priority. Release money or top up the account.',
+                    style: Theme.of(context).textTheme.bodySmall
+                        ?.copyWith(color: colors.expense),
                   ),
                 ),
             ],
@@ -754,7 +816,7 @@ class _GoalDetailsState extends State<_GoalDetails> {
                   ? g.needsRecovery
                         ? 'No account balance counts until the link is recovered.'
                         : 'Progress follows the current nonnegative balance of the linked account, not money reserved for this goal.'
-                  : 'Savings goals only track your plan. Account balances and transactions stay unchanged.',
+                  : 'Money stays in your account. Setting aside and releasing money do not create transactions.',
               style: Theme.of(context).textTheme.bodySmall,
             ),
             if (g.active) ...[
@@ -820,8 +882,10 @@ class _RecordSavingsSheet extends StatefulWidget {
     required this.goal,
     required this.repository,
     required this.now,
+    this.adding = true,
   });
   final SavedSavingsGoal goal;
+  final bool adding;
   final SavingsGoalRepository repository;
   final DateTime now;
   @override
@@ -830,7 +894,8 @@ class _RecordSavingsSheet extends StatefulWidget {
 
 class _RecordSavingsSheetState extends State<_RecordSavingsSheet> {
   final _amount = TextEditingController();
-  bool _adding = true, _saving = false;
+  late bool _adding = widget.adding;
+  bool _saving = false;
   String? _error;
   int? get _minor => parseAccountAmount(_amount.text, widget.goal.digits);
   int? get _next {
@@ -863,7 +928,8 @@ class _RecordSavingsSheetState extends State<_RecordSavingsSheet> {
           targetMinor: g.targetMinor,
           savedMinor: next,
           deadline: g.deadline,
-          funding: GoalFunding.manual,
+          funding: g.funding,
+          accountId: g.accountId,
         ),
         existing: g,
         now: widget.now,
@@ -893,24 +959,29 @@ class _RecordSavingsSheetState extends State<_RecordSavingsSheet> {
     final g = widget.goal;
     final next = _next;
     return SheetPage(
-      header: const SheetHeader('Record savings'),
+      header: SheetHeader(
+        g.reserved
+            ? (_adding ? 'Set aside money' : 'Release money')
+            : 'Record savings',
+      ),
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          SegmentedPill<bool>(
-            segments: const [
-              PillSegment(true, 'Add'),
-              PillSegment(false, 'Reduce'),
-            ],
-            value: _adding,
-            onChanged: _saving
-                ? null
-                : (v) => setState(() {
-                    _adding = v;
-                    _error = null;
-                  }),
-          ),
-          const SizedBox(height: 16),
+          if (!g.reserved)
+            SegmentedPill<bool>(
+              segments: [
+                PillSegment(true, g.reserved ? 'Set aside' : 'Add'),
+                PillSegment(false, g.reserved ? 'Release' : 'Reduce'),
+              ],
+              value: _adding,
+              onChanged: _saving
+                  ? null
+                  : (v) => setState(() {
+                      _adding = v;
+                      _error = null;
+                    }),
+            ),
+          if (!g.reserved) const SizedBox(height: 16),
           appFormField(
             context,
             key: const Key('goal-contribution'),
@@ -926,9 +997,17 @@ class _RecordSavingsSheetState extends State<_RecordSavingsSheet> {
           const SizedBox(height: 12),
           DetailFacts(
             facts: [
-              DetailFact('Current savings', _money(g, g.recordedMinor)),
               DetailFact(
-                'New savings total',
+                g.reserved ? 'Currently reserved' : 'Current savings',
+                _money(g, g.recordedMinor),
+              ),
+              if (g.reserved && _adding)
+                DetailFact(
+                  'Available to set aside',
+                  _money(g, g.accountAvailableMinor),
+                ),
+              DetailFact(
+                g.reserved ? 'New reservation' : 'New savings total',
                 next == null || next < 0 ? '—' : _money(g, next),
                 emphasized: true,
               ),
@@ -936,7 +1015,13 @@ class _RecordSavingsSheetState extends State<_RecordSavingsSheet> {
           ),
           const SizedBox(height: 12),
           Text(
-            'Only this goal’s recorded total changes. No account balance or transaction changes.',
+            g.reserved
+                ? 'Money stays in ${g.accountLabel ?? 'the account'}. ${_adding
+                      ? 'No money is transferred.'
+                      : g.accountShortfallMinor > 0
+                      ? 'Releasing money first reduces any shortfall.'
+                      : 'Releasing it makes it available to spend.'}'
+                : 'Only this goal’s recorded total changes. No account balance or transaction changes.',
             style: Theme.of(context).textTheme.bodySmall,
           ),
           if (_error != null) ...[
@@ -951,7 +1036,11 @@ class _RecordSavingsSheetState extends State<_RecordSavingsSheet> {
       actions: ActionButtonBar(
         secondaryLabel: 'Cancel',
         onSecondary: _saving ? null : () => Navigator.pop(context),
-        primaryLabel: _saving ? 'Saving' : 'Save',
+        primaryLabel: _saving
+            ? 'Saving'
+            : g.reserved
+            ? (_adding ? 'Set aside' : 'Release')
+            : 'Save',
         onPrimary: _saving ? null : _save,
       ),
     );
@@ -982,7 +1071,7 @@ class _GoalEditorState extends State<_GoalEditor> {
   late DateTime _deadline =
       widget.existing?.deadline ??
       DateTime(widget.now.year, widget.now.month, widget.now.day + 30);
-  late GoalFunding _funding = widget.existing?.funding ?? GoalFunding.manual;
+  late GoalFunding _funding = widget.existing?.funding ?? GoalFunding.reserved;
   int? _account;
   late String _currency;
   late int _digits;
@@ -1012,7 +1101,7 @@ class _GoalEditorState extends State<_GoalEditor> {
         digits: g.digits,
         currency: g.currency,
       ).replaceAll(',', '');
-      _saved.text = g.funding == GoalFunding.manual
+      _saved.text = g.funding != GoalFunding.linked
           ? formatAccountAmount(
               g.recordedMinor,
               digits: g.digits,
@@ -1070,7 +1159,8 @@ class _GoalEditorState extends State<_GoalEditor> {
     final other = widget.allGoals.any(
       (g) =>
           g.active &&
-          g.funding == GoalFunding.linked &&
+          (g.funding == GoalFunding.linked ||
+              (_funding == GoalFunding.linked && g.reserved)) &&
           g.accountId == id &&
           g.id != widget.existing?.id,
     );
@@ -1078,6 +1168,24 @@ class _GoalEditorState extends State<_GoalEditor> {
     return other &&
         !(widget.existing?.accountId == id &&
             widget.existing?.linkState == GoalLinkState.available);
+  }
+
+  int _available(Account a) {
+    final total = widget.allGoals
+        .where(
+          (g) =>
+              g.active &&
+              g.reserved &&
+              g.accountId == a.id &&
+              g.id != widget.existing?.id &&
+              g.currency == a.currency &&
+              g.digits == a.digits,
+        )
+        .fold<int>(0, (sum, g) => sum + g.recordedMinor);
+    return (a.balanceMinor - total).clamp(
+      0,
+      a.balanceMinor < 0 ? 0 : a.balanceMinor,
+    );
   }
 
   List<Account> get _eligible => widget.accounts.accounts
@@ -1102,6 +1210,16 @@ class _GoalEditorState extends State<_GoalEditor> {
       setState(() => _error = 'Enter valid amounts.');
       return;
     }
+    if (widget.existing != null && widget.existing!.funding != _funding) {
+      final confirmed = await showConfirmationAlert(
+        context,
+        title: 'Change how this goal is funded?',
+        message: 'This replaces the previous tracking amount or reservation. No money moves between accounts.',
+        confirmLabel: 'Change funding',
+        destructive: false,
+      );
+      if (!confirmed || !mounted) return;
+    }
     final draft = SavingsGoalDraft(
       name: _name.text,
       currency: _currency,
@@ -1110,7 +1228,7 @@ class _GoalEditorState extends State<_GoalEditor> {
       savedMinor: saved,
       deadline: _deadline,
       funding: _funding,
-      accountId: _funding == GoalFunding.linked ? _account : null,
+      accountId: _funding != GoalFunding.manual ? _account : null,
     );
     setState(() {
       _saving = true;
@@ -1211,13 +1329,35 @@ class _GoalEditorState extends State<_GoalEditor> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                SegmentedPill<GoalFunding>(
-                  segments: const [
-                    PillSegment(GoalFunding.manual, 'Manual'),
-                    PillSegment(GoalFunding.linked, 'Linked account'),
-                  ],
+                AppChoiceField<GoalFunding>(
+                  label: 'Funding',
                   value: _funding,
-                  onChanged: (v) => setState(() => _funding = v),
+                  items: const [
+                    ChoiceItem(
+                      value: GoalFunding.reserved,
+                      icon: Icon(Icons.savings_outlined),
+                      label: 'Set aside from account',
+                      subtitle: 'Reserve part of an existing balance',
+                    ),
+                    ChoiceItem(
+                      value: GoalFunding.linked,
+                      icon: Icon(Icons.account_balance_outlined),
+                      label: 'Dedicated savings account',
+                      subtitle: 'Track the whole account balance',
+                    ),
+                    ChoiceItem(
+                      value: GoalFunding.manual,
+                      icon: Icon(Icons.edit_note_rounded),
+                      label: 'Track manually',
+                      subtitle: 'For savings outside your accounts',
+                    ),
+                  ],
+                  onChanged: (v) => setState(() {
+                    if (v == _funding) return;
+                    _funding = v;
+                    _saved.clear();
+                    _account = null;
+                  }),
                 ),
                 const SizedBox(height: 14),
                 if (_funding == GoalFunding.manual) ...[
@@ -1253,16 +1393,47 @@ class _GoalEditorState extends State<_GoalEditor> {
                           ),
                           label: a.name,
                           subtitle: _taken(a.id)
-                              ? 'Already linked to a goal'
+                              ? 'Dedicated to another goal'
+                              : _funding == GoalFunding.reserved
+                              ? '${formatAccountMoney(_available(a), currency: a.currency, digits: a.digits)} available'
                               : a.formattedBalance,
                           enabled: !_taken(a.id),
                         ),
                     ],
-                    onChanged: (v) => setState(() => _account = v),
+                    onChanged: (v) => setState(() {
+                      if (_account != v) _saved.clear();
+                      _account = v;
+                    }),
                   ),
+                  if (_funding == GoalFunding.reserved) ...[
+                    if (widget.accounts.byId(_account) case final account?)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: Text(
+                          '${formatAccountMoney(_available(account), currency: account.currency, digits: account.digits)} available to allocate',
+                          style: theme.textTheme.bodySmall,
+                        ),
+                      ),
+                    const SizedBox(height: 12),
+                    appFormField(
+                      context,
+                      key: const Key('goal-saved'),
+                      controller: _saved,
+                      decoration: InputDecoration(
+                        labelText: 'Set aside now',
+                        hintText: '0',
+                        prefixText: currencyPrefix(_currency),
+                      ),
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 8),
                   Text(
-                    'Uses the current nonnegative account balance as progress. Only one active goal may use it. No money is moved.',
+                    _funding == GoalFunding.reserved
+                        ? 'Set aside money already in this account. You can use the same account for several goals; the real balance never changes.'
+                        : 'Uses the whole account balance. Only one dedicated goal can use it. No money is moved.',
                     style: theme.textTheme.bodySmall,
                   ),
                   if (_eligible.isEmpty)

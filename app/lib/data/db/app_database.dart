@@ -39,7 +39,7 @@ class AppDatabase extends GeneratedDatabase {
   /// solely so the profile-seed behavior can be verified in tests.
   final bool _seedProfileData;
   @override
-  int get schemaVersion => 60;
+  int get schemaVersion => 61;
   @override
   Iterable<TableInfo<Table, Object?>> get allTables => const [];
   @override
@@ -65,6 +65,7 @@ class AppDatabase extends GeneratedDatabase {
           if (await _tableExists(table)) await createSyncTriggers(this, table);
         }
         await _createSavingsGoals();
+        await _upgradeSavingsGoalFunding();
         if (await _tableExists('sync_state') &&
             await _hasColumn('sync_state', 'applying')) {
           await createSyncTriggers(this, 'savings_goals');
@@ -453,6 +454,11 @@ class AppDatabase extends GeneratedDatabase {
         await _createSavingsGoalGuards();
       }
       if (from < 60) await createScopedSyncState(this);
+      if (from >= 59 && from < 61) {
+        await _upgradeSavingsGoalFunding();
+        await createSyncTriggers(this, 'savings_goals');
+        await _createSavingsGoalGuards();
+      }
     },
     beforeOpen: (_) async {
       await customStatement('PRAGMA busy_timeout = 5000');
@@ -470,13 +476,13 @@ class AppDatabase extends GeneratedDatabase {
         target_minor INTEGER NOT NULL CHECK(target_minor BETWEEN 1 AND 9000000000000),
         saved_minor INTEGER NOT NULL DEFAULT 0 CHECK(saved_minor >= 0),
         deadline TEXT NOT NULL CHECK(length(deadline)=10),
-        funding TEXT NOT NULL CHECK(funding IN ('manual','linked')),
+        funding TEXT NOT NULL CHECK(funding IN ('manual','linked','reserved')),
         account_id INTEGER,
         account_label TEXT,
         status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active','completed','archived')),
         created_at INTEGER NOT NULL,
         updated_at INTEGER NOT NULL,
-        CHECK(funding='linked' OR account_id IS NULL)
+        CHECK(funding!='manual' OR account_id IS NULL)
       )
     """);
     await customStatement(
@@ -492,13 +498,34 @@ class AppDatabase extends GeneratedDatabase {
     """);
   }
 
+  /// Rebuild the small goal table to widen its funding constraint, preserving
+  /// IDs, history, timestamps and pending sync versions. No ledger rows change.
+  Future<void> _upgradeSavingsGoalFunding() async {
+    final definition = await customSelect(
+      "SELECT sql FROM sqlite_master WHERE type='table' AND name='savings_goals'",
+    ).getSingle();
+    if (definition.read<String>('sql').contains("'reserved'")) return;
+    await transaction(() async {
+      await customStatement('DROP VIEW IF EXISTS savings_goal_links');
+      await customStatement('DROP INDEX IF EXISTS savings_goals_account');
+      await customStatement(
+        'ALTER TABLE savings_goals RENAME TO savings_goals_v60',
+      );
+      await _createSavingsGoals();
+      await customStatement(
+        'INSERT INTO savings_goals SELECT * FROM savings_goals_v60',
+      );
+      await customStatement('DROP TABLE savings_goals_v60');
+    });
+  }
+
   Future<void> _createSavingsGoalGuards() async {
     for (final operation in ['INSERT', 'UPDATE']) {
       final trigger = 'savings_goal_guard_${operation.toLowerCase()}';
       await customStatement('DROP TRIGGER IF EXISTS $trigger');
       await customStatement("""
         CREATE TRIGGER $trigger BEFORE $operation ON savings_goals
-        WHEN NEW.status='active' AND NEW.funding='linked'
+        WHEN NEW.status='active' AND NEW.funding!='manual'
           AND (SELECT applying FROM sync_state WHERE id=1)=0
           ${operation == 'UPDATE' ? "AND (NEW.account_id IS NOT OLD.account_id OR NEW.status IS NOT OLD.status OR NEW.funding IS NOT OLD.funding OR NEW.currency IS NOT OLD.currency OR NEW.digits IS NOT OLD.digits)" : ''}
         BEGIN
@@ -510,8 +537,26 @@ class AppDatabase extends GeneratedDatabase {
           ) THEN RAISE(ABORT,'Choose an active cash or bank account in the goal currency') END;
           SELECT CASE WHEN NEW.account_id IS NOT NULL AND EXISTS(
             SELECT 1 FROM savings_goals WHERE id IS NOT NEW.id
-              AND status='active' AND funding='linked' AND account_id=NEW.account_id
+              AND status='active' AND funding IN ('linked','reserved') AND account_id=NEW.account_id
+              AND (NEW.funding='linked' OR funding='linked')
           ) THEN RAISE(ABORT,'This account is already linked to an active goal') END;
+        END
+      """);
+      final reserveTrigger = 'savings_goal_reserve_${operation.toLowerCase()}';
+      await customStatement('DROP TRIGGER IF EXISTS $reserveTrigger');
+      await customStatement("""
+        CREATE TRIGGER $reserveTrigger BEFORE $operation ON savings_goals
+        WHEN NEW.status='active' AND NEW.funding='reserved'
+          AND (SELECT applying FROM sync_state WHERE id=1)=0
+          AND NEW.account_id IS NOT NULL
+          ${operation == 'UPDATE' ? "AND (NEW.saved_minor>OLD.saved_minor OR NEW.account_id IS NOT OLD.account_id OR NEW.currency IS NOT OLD.currency OR NEW.digits IS NOT OLD.digits OR NEW.status IS NOT OLD.status OR NEW.funding IS NOT OLD.funding)" : ''}
+        BEGIN
+          SELECT CASE WHEN NEW.saved_minor > max(0,
+            coalesce((SELECT balance_minor FROM accounts WHERE id=NEW.account_id),0)
+            - coalesce((SELECT sum(saved_minor) FROM savings_goals
+                WHERE status='active' AND funding='reserved' AND account_id=NEW.account_id
+                  AND currency=NEW.currency AND digits=NEW.digits AND id IS NOT NEW.id),0)
+          ) THEN RAISE(ABORT,'Not enough unallocated money in this account') END;
         END
       """);
     }

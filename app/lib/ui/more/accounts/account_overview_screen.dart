@@ -3,6 +3,10 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../../../data/repositories/home_repository.dart';
+import '../../../data/repositories/savings_goal_repository.dart';
+import '../../components/private_amount.dart';
+import '../../components/money_amount_text.dart';
+import '../savings_goals/savings_goals_screen.dart';
 import '../../../domain/account.dart';
 import '../../../domain/category.dart';
 import '../../../domain/transaction.dart';
@@ -66,8 +70,29 @@ class _AccountOverviewScreenState extends State<AccountOverviewScreen> {
     widget.transactionStore,
   ]);
 
+  late final _goals = SavingsGoalRepository(
+    widget.accountStore.repository.database,
+  );
+  Future<({int reserved, int available, int shortfall, int count})>?
+  _allocation;
+  @override
+  void initState() {
+    super.initState();
+    widget.accountStore.addListener(_refreshAllocation);
+    _refreshAllocation();
+  }
+
+  void _refreshAllocation() {
+    final account = _account;
+    if (mounted && account != null)
+      setState(() {
+        _allocation = _goals.allocationFor(account);
+      });
+  }
+
   @override
   void dispose() {
+    widget.accountStore.removeListener(_refreshAllocation);
     _period.dispose();
     super.dispose();
   }
@@ -204,6 +229,60 @@ class _AccountOverviewScreenState extends State<AccountOverviewScreen> {
                         currency: (account.currency, account.digits),
                         format: money,
                       ),
+                    ),
+                  ),
+                  SliverToBoxAdapter(
+                    child: FutureBuilder(
+                      future: _allocation,
+                      builder: (context, snapshot) {
+                        final value = snapshot.data;
+                        if (value == null || value.count == 0)
+                          return const SizedBox.shrink();
+                        Widget line(String label, int amount) => Row(
+                          children: [
+                            Expanded(child: Text(label)),
+                            Expanded(
+                              child: Align(
+                                alignment: Alignment.centerRight,
+                                child: PrivateAmount(
+                                  label: label,
+                                  height: 34,
+                                  alignment: Alignment.centerRight,
+                                  child: MoneyAmountText(money(amount)),
+                                ),
+                              ),
+                            ),
+                          ],
+                        );
+                        return Padding(
+                          padding: const EdgeInsets.fromLTRB(18, 0, 18, 10),
+                          child: MoneyCard(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                line('Set aside for goals', value.reserved),
+                                line('Available to spend', value.available),
+                                if (value.shortfall > 0)
+                                  line('Shortfall', value.shortfall),
+                                TextButton(
+                                  onPressed: () async {
+                                    await Navigator.of(context).push(
+                                      FeatureRoute<void>(
+                                        SavingsGoalsScreen(
+                                          accounts: widget.accountStore,
+                                          repository: _goals,
+                                        ),
+                                      ),
+                                    );
+                                    if (mounted) _refreshAllocation();
+                                  },
+                                  child: const Text('Manage savings goals'),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
                     ),
                   ),
                 ],
