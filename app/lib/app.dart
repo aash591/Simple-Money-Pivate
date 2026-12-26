@@ -349,7 +349,6 @@ class _SimpleMoneyAppState extends State<SimpleMoneyApp>
     // A launcher sheet uses a separate engine and may have changed the ledger.
     if (state == AppLifecycleState.resumed && _quickAction == null) {
       _reloadLedger();
-      _themeMode.expirePreviews();
       unawaited(ProController.instance.restoreLocalPreview());
       if (_monetized) ProController.instance.refresh();
     }

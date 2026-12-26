@@ -10,7 +10,7 @@ import '../../components/common.dart';
 import '../../components/feature_page.dart';
 import '../../components/menu_list.dart';
 import '../../theme/app_theme.dart';
-import '../pro/pro_screen.dart';
+import '../pro/appearance_access.dart';
 
 class ThemeScreen extends StatelessWidget {
   const ThemeScreen({super.key});
@@ -40,14 +40,14 @@ class ThemeScreen extends StatelessWidget {
       child: ListenableBuilder(
         listenable: ProController.instance,
         builder: (context, _) {
-          final pro = ProController.instance.featuresUnlocked;
+          final pro = ProController.instance;
           final showBadge =
               !ProController.instance.isPro && ProController.enforceLimits;
           return ListView(
             padding: const EdgeInsets.fromLTRB(18, 20, 18, 32),
             children: [
-              if (!pro && settings.nextPreviewEnd != null)
-                _PreviewNotice(end: settings.nextPreviewEnd!),
+              if (pro.previewActive && !pro.isPro)
+                _PreviewNotice(remaining: pro.previewRemaining),
               const _SectionHeader('Style', ''),
               MenuGroup(
                 children: [
@@ -119,14 +119,18 @@ class ThemeScreen extends StatelessWidget {
     AppearanceController settings,
     AppStyle style,
   ) async {
-    await settings.chooseStyle(
-      style,
-      currentBrightness: Theme.of(context).brightness,
-    );
+    final brightness = Theme.of(context).brightness;
+    if (!await ensureAppearanceAccess(
+          context,
+          free: style == AppearanceController.freeStyle,
+        ) ||
+        !context.mounted)
+      return;
+    await settings.chooseStyle(style, currentBrightness: brightness);
   }
 
   /// A colour from either row. The first row (and Purple, the default) is
-  /// free; the rest, and any shade, are a Pro look previewed for an hour.
+  /// free; the rest use the shared 48-hour Pro preview.
   static Future<void> _pickColor(
     BuildContext context,
     AppearanceController settings,
@@ -134,10 +138,9 @@ class ThemeScreen extends StatelessWidget {
   ) async {
     if (settings.accentColor == color) return;
     final free = freeColors.containsValue(color);
-    await settings.setAccent(
-      color,
-      preview: !free && !ProController.instance.featuresUnlocked,
-    );
+    if (!await ensureAppearanceAccess(context, free: free) || !context.mounted)
+      return;
+    await settings.setAccent(color);
   }
 
   static Future<void> _pickCustom(
@@ -155,12 +158,7 @@ class ThemeScreen extends StatelessWidget {
 
 /// The exact same permanent and Pro accent choices in onboarding and Settings.
 class AppearanceAccentPalette extends StatelessWidget {
-  const AppearanceAccentPalette({
-    super.key,
-    required this.settings,
-    this.compact = false,
-  });
-  final bool compact;
+  const AppearanceAccentPalette({super.key, required this.settings});
   final AppearanceController settings;
 
   @override
@@ -168,7 +166,7 @@ class AppearanceAccentPalette extends StatelessWidget {
     final showBadge =
         !ProController.instance.isPro && ProController.enforceLimits;
     return MoneyCard(
-      padding: EdgeInsets.fromLTRB(10, compact ? 8 : 14, 10, compact ? 8 : 14),
+      padding: const EdgeInsets.fromLTRB(12, 14, 12, 14),
       child: Column(
         children: [
           Wrap(
@@ -178,7 +176,6 @@ class AppearanceAccentPalette extends StatelessWidget {
             children: [
               for (final entry in ThemeScreen.freeColors.entries)
                 _AccentSwatch(
-                  size: compact ? 44 : 54,
                   name: entry.key,
                   color: entry.value,
                   selected: settings.accentColor == entry.value,
@@ -187,7 +184,7 @@ class AppearanceAccentPalette extends StatelessWidget {
                 ),
             ],
           ),
-          SizedBox(height: compact ? 4 : 12),
+          const SizedBox(height: 12),
           Wrap(
             alignment: WrapAlignment.spaceEvenly,
             spacing: 10,
@@ -195,7 +192,6 @@ class AppearanceAccentPalette extends StatelessWidget {
             children: [
               for (final entry in ThemeScreen.proColors.entries)
                 _AccentSwatch(
-                  size: compact ? 44 : 54,
                   name: entry.key,
                   color: entry.value,
                   pro: showBadge,
@@ -204,7 +200,6 @@ class AppearanceAccentPalette extends StatelessWidget {
                       ThemeScreen._pickColor(context, settings, entry.value),
                 ),
               _PaletteSwatch(
-                size: compact ? 44 : 54,
                 locked: showBadge,
                 custom: ThemeScreen.colors.containsValue(settings.accentColor)
                     ? null
@@ -222,13 +217,13 @@ class AppearanceAccentPalette extends StatelessWidget {
 /// While a Pro look is being tried: what it is, how long is left, and the
 /// way to keep it.
 class _PreviewNotice extends StatelessWidget {
-  const _PreviewNotice({required this.end});
-  final DateTime end;
+  const _PreviewNotice({required this.remaining});
+  final Duration remaining;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final left = end.difference(DateTime.now());
+    final left = remaining;
     final minutes = left.inMinutes + (left.inSeconds % 60 > 0 ? 1 : 0);
     return Padding(
       padding: const EdgeInsets.only(bottom: appCardGap),
@@ -240,16 +235,9 @@ class _PreviewNotice extends StatelessWidget {
             const SizedBox(width: 12),
             Expanded(
               child: Text(
-                'Trying a Pro look. It goes back to your free look in '
-                '${minutes < 1 ? 'under a minute' : '$minutes min'}.',
+                'Your Pro preview includes these looks. ${minutes < 60 ? '$minutes min' : '${(minutes / 60).ceil()} h'} left.',
                 style: theme.textTheme.bodyMedium,
               ),
-            ),
-            TextButton(
-              onPressed: () =>
-                  Navigator.of(context)
-                      .push(FeatureRoute<void>(const ProScreen())),
-              child: const Text('Keep it'),
             ),
           ],
         ),
@@ -346,9 +334,7 @@ class _Ring extends StatelessWidget {
     required this.selected,
     required this.child,
     this.fill,
-    this.size = 54,
   });
-  final double size;
   final Color color;
   final bool selected;
   final Widget? child;
@@ -359,8 +345,8 @@ class _Ring extends StatelessWidget {
   @override
   Widget build(BuildContext context) => AnimatedContainer(
     duration: const Duration(milliseconds: 180),
-    width: size,
-    height: size,
+    width: 54,
+    height: 54,
     padding: EdgeInsets.all(selected ? 4 : 0),
     decoration: BoxDecoration(
       shape: BoxShape.circle,
@@ -407,9 +393,7 @@ class _AccentSwatch extends StatelessWidget {
     required this.selected,
     required this.onTap,
     this.pro = false,
-    this.size = 54,
   });
-  final double size;
   final String name;
   final Color color;
   final bool selected, pro;
@@ -429,7 +413,6 @@ class _AccentSwatch extends StatelessWidget {
           clipBehavior: Clip.none,
           children: [
             _Ring(
-              size: size,
               color: color,
               selected: selected,
               child: selected
@@ -455,9 +438,7 @@ class _PaletteSwatch extends StatelessWidget {
     required this.locked,
     required this.custom,
     required this.onTap,
-    this.size = 54,
   });
-  final double size;
   final bool locked;
 
   /// The accent when it was picked here rather than from a swatch.
@@ -493,7 +474,6 @@ class _PaletteSwatch extends StatelessWidget {
             clipBehavior: Clip.none,
             children: [
               _Ring(
-                size: size,
                 color: custom ?? const Color(0xff8e24aa),
                 selected: custom != null,
                 fill: custom == null ? rainbow : null,

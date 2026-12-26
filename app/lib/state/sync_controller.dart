@@ -1028,8 +1028,7 @@ class SyncController extends ChangeNotifier with WidgetsBindingObserver {
     if (controller == null ||
         !wallpaperBackupAvailable ||
         !_foreground ||
-        !ProController.instance.featuresUnlocked ||
-        controller.previewEnd(PreviewLook.wallpaper) != null)
+        !ProController.instance.featuresUnlocked)
       return;
     final now = DateTime.now();
     if (_wallpaperEmail != status?.email) {
@@ -1083,7 +1082,7 @@ class SyncController extends ChangeNotifier with WidgetsBindingObserver {
           if (!WallpaperSyncLocal.same(prefs, linked) ||
               prefs.getString('aurora_wallpaper') != savedPreference ||
               !wallpaperBackupAvailable ||
-              controller.previewEnd(PreviewLook.wallpaper) != null ||
+              !ProController.instance.featuresUnlocked ||
               await repository.subject() != subject)
             return;
           if (remote?.digest != digest)
@@ -1104,14 +1103,14 @@ class SyncController extends ChangeNotifier with WidgetsBindingObserver {
           if (!WallpaperSyncLocal.same(prefs, choice) ||
               prefs.getString('aurora_wallpaper') != savedPreference ||
               !wallpaperBackupAvailable ||
-              controller.previewEnd(PreviewLook.wallpaper) != null ||
+              !ProController.instance.featuresUnlocked ||
               await repository.subject() != subject)
             return;
           final path = await AuroraWallpaper.saveBytes(bytes);
           if (!WallpaperSyncLocal.same(prefs, choice) ||
               prefs.getString('aurora_wallpaper') != savedPreference ||
               !wallpaperBackupAvailable ||
-              controller.previewEnd(PreviewLook.wallpaper) != null ||
+              !ProController.instance.featuresUnlocked ||
               await repository.subject() != subject) {
             await AuroraWallpaper.delete(path);
             return;

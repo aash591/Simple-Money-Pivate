@@ -86,8 +86,7 @@ class WidgetColors {
 /// The saved look for both of the phone's light and dark modes, as the
 /// native side takes it. Widgets sit on the home screen, so they follow the
 /// phone's mode whatever the app is set to; the black theme, when picked, is
-/// their dark one. A Pro look being tried for an hour is never saved, so
-/// never shows here.
+/// their dark one. Preview choices use the same 48-hour access as the app.
 Map<String, int> savedWidgetTheme(SharedPreferences prefs) {
   final look = AppearanceController.savedLook(prefs);
   WidgetColors colors(Brightness brightness) => WidgetColors.forLook(

@@ -17,9 +17,6 @@ typedef SavedLook = ({
   bool black,
 });
 
-/// The looks a free user can try for an hour.
-enum PreviewLook { accent, style, wallpaper }
-
 class AppearanceController extends ValueNotifier<ThemeMode> {
   AppearanceController() : super(ThemeMode.system) {
     _lastUnlocked = ProController.instance.featuresUnlocked;
@@ -46,12 +43,9 @@ class AppearanceController extends ValueNotifier<ThemeMode> {
     final unlocked = ProController.instance.featuresUnlocked;
     if (unlocked == _lastUnlocked) return;
     _lastUnlocked = unlocked;
-    unawaited(() async {
-      // Convert a one-hour look sample to the selected, saved look if the
-      // local preview or paid plan arrives while trying it.
-      await expirePreviews();
-      if (!_disposed) await restore();
-    }());
+    // The shared Pro preview owns the expiry. Reload the saved look on an
+    // entitlement transition; tagged preview choices remain saved but hidden.
+    if (!_disposed) unawaited(restore());
   }
 
   Color accentColor = accent;
@@ -71,77 +65,9 @@ class AppearanceController extends ValueNotifier<ThemeMode> {
   bool _disposed = false;
   int _revision = 0;
 
-  /// How long a Pro look stays on for someone without Pro.
-  /// Stands in for the clock in tests.
-  @visibleForTesting
-  DateTime Function() clock = DateTime.now;
-
-  static const previewLength = Duration(hours: 1);
-
-  // The last free look: what comes back when a preview ends. Only this is
-  // saved, so a preview also ends when the app is closed from recents.
+  // Preserve the user's previous free accent during the shared Pro preview.
   Color _freeAccent = accent;
-  AppStyle _freeStyle = freeStyle;
-
-  /// The one free style; Glassy and Aurora are Pro, tried for an hour.
   static const freeStyle = AppStyle.simple;
-  final _previewEnds = <PreviewLook, DateTime>{};
-  Timer? _previewTimer;
-
-  /// When [look] is a Pro preview, the time it ends.
-  DateTime? previewEnd(PreviewLook look) => _previewEnds[look];
-
-  /// The soonest preview end, for "N min left".
-  DateTime? get nextPreviewEnd => _previewEnds.values.isEmpty
-      ? null
-      : _previewEnds.values.reduce((a, b) => a.isBefore(b) ? a : b);
-
-  /// Puts back the free look for every preview that has run out. Called by a
-  /// timer, and when the app comes back to the front.
-  Future<void> expirePreviews() async {
-    final now = clock();
-    final over = [
-      for (final e in _previewEnds.entries)
-        if (!e.value.isAfter(now) || ProController.instance.featuresUnlocked)
-          e.key,
-    ];
-    for (final look in over) {
-      _previewEnds.remove(look);
-      if (ProController.instance.featuresUnlocked) {
-        // Pro arrived meanwhile: keep the look and save it.
-        await _save(look);
-        continue;
-      }
-      switch (look) {
-        case PreviewLook.accent:
-          accentColor = _freeAccent;
-        case PreviewLook.style:
-          style = _freeStyle;
-        case PreviewLook.wallpaper:
-          final prefs = await SharedPreferences.getInstance();
-          final saved = prefs.getString('aurora_wallpaper');
-          wallpaperPath = _effectiveWallpaper(prefs);
-          // A temporary one-hour sample may coexist with a saved photo.
-          // Never delete that saved choice when the temporary sample expires.
-          await AuroraWallpaper.tidy(keep: saved);
-      }
-    }
-    _schedulePreviewTimer();
-    if (over.isNotEmpty && !_disposed) notifyListeners();
-  }
-
-  Future<void> _save(PreviewLook look) async {
-    final sample = _savingPreview;
-    final prefs = await SharedPreferences.getInstance();
-    switch (look) {
-      case PreviewLook.accent:
-        await _persistAccent(prefs, accentColor, sample: sample);
-      case PreviewLook.style:
-        await _persistStyle(prefs, style, sample: sample);
-      case PreviewLook.wallpaper:
-        await _persistWallpaper(prefs, wallpaperPath, sample: sample);
-    }
-  }
 
   Future<void> _persistStyle(
     SharedPreferences prefs,
@@ -149,7 +75,6 @@ class AppearanceController extends ValueNotifier<ThemeMode> {
     required bool sample,
   }) async {
     final tagged = sample && style != freeStyle;
-    _freeStyle = tagged ? freeStyle : style;
     await prefs.setBool(_previewStyleKey, tagged);
     await prefs.setString('ui_style', style.name);
   }
@@ -189,23 +114,6 @@ class AppearanceController extends ValueNotifier<ThemeMode> {
     return wallpaper != null && AuroraWallpaper.exists(wallpaper, prefs)
         ? wallpaper
         : null;
-  }
-
-  void _startPreview(PreviewLook look) {
-    _previewEnds[look] = clock().add(previewLength);
-    _schedulePreviewTimer();
-  }
-
-  void _schedulePreviewTimer() {
-    _previewTimer?.cancel();
-    _previewTimer = null;
-    final next = nextPreviewEnd;
-    if (next == null) return;
-    final wait = next.difference(clock());
-    _previewTimer = Timer(
-      wait.isNegative ? Duration.zero : wait + const Duration(seconds: 1),
-      expirePreviews,
-    );
   }
 
   /// Settings read before the app starts, so the first frame already has
@@ -276,7 +184,6 @@ class AppearanceController extends ValueNotifier<ThemeMode> {
     _freeAccent = free != null && free >= 0xff000000 && free <= 0xffffffff
         ? Color(free)
         : accentColor;
-    _freeStyle = ProController.instance.featuresUnlocked ? style : freeStyle;
     wallpaperPath = _effectiveWallpaper(prefs);
     wallpaperDim =
         (prefs.getDouble('aurora_wallpaper_dim') ?? defaultWallpaperDim).clamp(
@@ -309,29 +216,21 @@ class AppearanceController extends ValueNotifier<ThemeMode> {
     AppStyle next, {
     required Brightness currentBrightness,
   }) async {
+    if (next != freeStyle && !ProController.instance.featuresUnlocked) return;
     if ((next == AppStyle.glassy && currentBrightness == Brightness.light) ||
         (next == AppStyle.aurora && (value != ThemeMode.dark || black))) {
       await setMode(ThemeMode.dark);
     }
-    if (style != next) {
-      await setStyle(
-        next,
-        preview: next != freeStyle && !ProController.instance.featuresUnlocked,
-      );
+    if (style != next &&
+        (next == freeStyle || ProController.instance.featuresUnlocked)) {
+      await setStyle(next);
     }
   }
 
-  /// A [preview] is a Pro look tried for an hour: it is not saved.
-  Future<void> setStyle(AppStyle style, {bool preview = false}) async {
+  /// Saves the choice, including a tagged choice made during the 48-hour preview.
+  Future<void> setStyle(AppStyle style) async {
     _revision++;
     this.style = style;
-    if (preview) {
-      _startPreview(PreviewLook.style);
-      notifyListeners();
-      return;
-    }
-    _previewEnds.remove(PreviewLook.style);
-    _schedulePreviewTimer();
     final sample = _savingPreview;
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
@@ -339,20 +238,9 @@ class AppearanceController extends ValueNotifier<ThemeMode> {
   }
 
   /// Shows [path] behind the Aurora style, or the glow again when null.
-  Future<void> setWallpaper(
-    String? path, {
-    bool preview = false,
-    bool syncOrigin = false,
-  }) async {
+  Future<void> setWallpaper(String? path, {bool syncOrigin = false}) async {
     _revision++;
     wallpaperPath = path;
-    if (preview && path != null) {
-      _startPreview(PreviewLook.wallpaper);
-      notifyListeners();
-      return;
-    }
-    _previewEnds.remove(PreviewLook.wallpaper);
-    _schedulePreviewTimer();
     notifyListeners();
     final sample = _savingPreview;
     final prefs = await SharedPreferences.getInstance();
@@ -377,16 +265,9 @@ class AppearanceController extends ValueNotifier<ThemeMode> {
     await prefs.setDouble('aurora_wallpaper_dim', wallpaperDim);
   }
 
-  Future<void> setAccent(Color color, {bool preview = false}) async {
+  Future<void> setAccent(Color color) async {
     _revision++;
     accentColor = color;
-    if (preview) {
-      _startPreview(PreviewLook.accent);
-      notifyListeners();
-      return;
-    }
-    _previewEnds.remove(PreviewLook.accent);
-    _schedulePreviewTimer();
     final sample = _savingPreview;
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
@@ -397,7 +278,6 @@ class AppearanceController extends ValueNotifier<ThemeMode> {
   void dispose() {
     _disposed = true;
     ProController.instance.removeListener(_entitlementChanged);
-    _previewTimer?.cancel();
     super.dispose();
   }
 }

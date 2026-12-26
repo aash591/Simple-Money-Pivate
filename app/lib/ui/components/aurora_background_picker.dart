@@ -8,6 +8,7 @@ import '../../state/sync_controller.dart';
 import 'app_toggle.dart';
 import 'common.dart';
 import 'menu_list.dart';
+import '../more/pro/appearance_access.dart';
 
 /// Shared Aurora wallpaper selector in onboarding and Settings. Choosing a
 /// photo updates the real background immediately; the original stays local.
@@ -58,6 +59,7 @@ class _AuroraBackgroundPickerState extends State<AuroraBackgroundPicker> {
   }
 
   Future<void> _choose() => _change(() async {
+    if (!await ensureAppearanceAccess(context, free: false) || !mounted) return;
     final path = await AuroraWallpaper.choose(pick: widget.pick);
     if (path == null) return;
     if (!mounted) {
@@ -66,11 +68,14 @@ class _AuroraBackgroundPickerState extends State<AuroraBackgroundPicker> {
       } catch (_) {}
       return;
     }
-    final preview = !ProController.instance.featuresUnlocked;
-    await settings.setWallpaper(path, preview: preview);
-    // Don't remove a previously saved paid wallpaper during an unauthenticated
-    // one-hour appearance sample.
-    if (!preview) await AuroraWallpaper.tidy(keep: path);
+    if (!ProController.instance.featuresUnlocked) {
+      try {
+        await AuroraWallpaper.delete(path);
+      } catch (_) {}
+      return;
+    }
+    await settings.setWallpaper(path);
+    await AuroraWallpaper.tidy(keep: path);
   });
 
   Future<void> _useGlow() => _change(() async {
@@ -152,133 +157,6 @@ class _AuroraBackgroundPickerState extends State<AuroraBackgroundPicker> {
       on ? Icons.check_circle_rounded : Icons.circle_outlined,
       color: on ? scheme.primary : scheme.onSurfaceVariant,
     );
-    if (widget.onboarding) {
-      Widget option({
-        required Key key,
-        required String label,
-        required IconData icon,
-        required bool selected,
-        required VoidCallback? onTap,
-        bool pro = false,
-      }) => Expanded(
-        child: Semantics(
-          selected: selected,
-          button: true,
-          child: OutlinedButton(
-            key: key,
-            style: OutlinedButton.styleFrom(
-              minimumSize: const Size(44, 48),
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
-              side: BorderSide(
-                color: selected ? scheme.primary : scheme.outlineVariant,
-              ),
-              backgroundColor: selected
-                  ? scheme.primary.withValues(alpha: .12)
-                  : null,
-              foregroundColor: scheme.onSurface,
-            ),
-            onPressed: onTap,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (_busy && key == const Key('aurora-photo'))
-                  const SizedBox.square(
-                    dimension: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                else
-                  Icon(selected ? Icons.check_circle_rounded : icon, size: 18),
-                const SizedBox(height: 3),
-                Text(label, textAlign: TextAlign.center),
-                if (pro) Text('Pro', style: theme.textTheme.labelSmall),
-              ],
-            ),
-          ),
-        ),
-      );
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const SectionTitle('Wallpaper'),
-          const SizedBox(height: 6),
-          MoneyCard(
-            padding: const EdgeInsets.all(8),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                IntrinsicHeight(
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      option(
-                        key: const Key('aurora-glow'),
-                        label: 'Aurora glow',
-                        icon: Icons.auto_awesome_outlined,
-                        selected: picture == null,
-                        onTap: _busy
-                            ? null
-                            : picture == null
-                            ? () {}
-                            : _useGlow,
-                      ),
-                      const SizedBox(width: 8),
-                      option(
-                        key: const Key('aurora-photo'),
-                        label: picture == null
-                            ? 'Choose a picture'
-                            : 'Change picture',
-                        icon: Icons.wallpaper_outlined,
-                        selected: picture != null,
-                        pro:
-                            paidBadge &&
-                            !ProController.instance.featuresUnlocked,
-                        onTap: _busy ? null : _choose,
-                      ),
-                    ],
-                  ),
-                ),
-                if (picture != null) ...[
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          'Dim the picture',
-                          style: theme.textTheme.bodyMedium,
-                        ),
-                      ),
-                      Text(
-                        '${(settings.wallpaperDim * 100).round()}%',
-                        style: theme.textTheme.bodySmall,
-                      ),
-                    ],
-                  ),
-                  AppDimSlider(
-                    value: settings.wallpaperDim,
-                    max: .85,
-                    divisions: 17,
-                    label: '${(settings.wallpaperDim * 100).round()}%',
-                    onChanged: settings.setWallpaperDim,
-                  ),
-                ],
-              ],
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            'Photos save locally. Linked Drive backs them up separately unless encrypted.',
-            style: theme.textTheme.bodySmall,
-          ),
-          if (_error != null) ...[
-            const SizedBox(height: 4),
-            Text(
-              _error!,
-              style: theme.textTheme.bodySmall?.copyWith(color: scheme.error),
-            ),
-          ],
-        ],
-      );
-    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -290,28 +168,33 @@ class _AuroraBackgroundPickerState extends State<AuroraBackgroundPicker> {
               SectionTitle(
                 widget.onboarding ? 'Wallpaper' : 'Aurora background',
               ),
-              const SizedBox(height: 4),
-              Text(
-                'Choose a local photo or keep the Aurora glow. Photos sync separately to Google Drive when linked and unencrypted.',
-                style: theme.textTheme.bodySmall,
-              ),
+              if (!widget.onboarding) ...[
+                const SizedBox(height: 4),
+                Text(
+                  'Choose a local photo or keep the Aurora glow. Photos sync separately to Google Drive when linked and unencrypted.',
+                  style: theme.textTheme.bodySmall,
+                ),
+              ],
             ],
           ),
         ),
         MenuGroup(
           children: [
-            Semantics(
-              selected: picture == null,
-              button: true,
-              child: MenuRow(
-                key: const Key('aurora-glow'),
-                icon: Icons.auto_awesome_outlined,
-                title: 'Aurora glow',
-                subtitle: 'Pools of your accent color',
-                onTap: picture == null || _busy ? null : _useGlow,
-                trailing: check(picture == null),
+            if (!widget.onboarding || picture != null)
+              Semantics(
+                selected: picture == null,
+                button: true,
+                child: MenuRow(
+                  key: const Key('aurora-glow'),
+                  icon: Icons.auto_awesome_outlined,
+                  title: 'Aurora glow',
+                  subtitle: widget.onboarding
+                      ? null
+                      : 'Pools of your accent color',
+                  onTap: picture == null || _busy ? null : _useGlow,
+                  trailing: check(picture == null),
+                ),
               ),
-            ),
             Semantics(
               selected: picture != null,
               button: true,
@@ -319,7 +202,9 @@ class _AuroraBackgroundPickerState extends State<AuroraBackgroundPicker> {
                 key: const Key('aurora-photo'),
                 icon: Icons.wallpaper_outlined,
                 title: picture == null ? 'Choose a picture' : 'Change picture',
-                subtitle: 'Pick a wallpaper or any photo',
+                subtitle: widget.onboarding
+                    ? (picture == null ? 'Aurora glow is active' : null)
+                    : 'Pick a wallpaper or any photo',
                 proBadge: paidBadge,
                 onTap: _busy ? null : _choose,
                 trailing: _busy
@@ -380,6 +265,14 @@ class _AuroraBackgroundPickerState extends State<AuroraBackgroundPicker> {
               ),
           ],
         ),
+        if (widget.onboarding && sync?.status?.enabled != true)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(
+              'Saved locally. Optional Drive backup.',
+              style: theme.textTheme.bodySmall,
+            ),
+          ),
         if (sync?.status?.enabled == true &&
             ProController.instance.featuresUnlocked) ...[
           const SizedBox(height: 12),

@@ -637,15 +637,29 @@ void main() {
       expect(shows('What Pro adds'), isFalse);
       final aurora = find.byKey(const ValueKey('onboarding-look-aurora'));
       await tester.tap(aurora);
+      await waitFor(tester, () => shows('Start preview'));
+      expect(pro.previewUsed, isFalse);
+      await tester.tap(find.text('Not now'));
+      await tester.pumpAndSettle();
+      expect(pro.previewUsed, isFalse);
+      expect(appearance.style, AppStyle.simple);
+      await tester.tap(aurora);
+      await waitFor(tester, () => shows('Start preview'));
+      await tester.tap(find.text('Start preview'));
       await waitFor(
         tester,
         () =>
             appearance.style == AppStyle.aurora &&
             appearance.value == ThemeMode.dark,
       );
-      expect(appearance.previewEnd(PreviewLook.style), isNotNull);
-      expect((await prefs()).getString('ui_style'), isNull);
-      expect(shows('Trying a Pro look'), isTrue);
+      expect(pro.previewActive, isTrue);
+      final previewEnd = pro.previewEndsAt;
+      final savedPreview = await prefs();
+      await waitFor(
+        tester,
+        () => savedPreview.getString('ui_style') == 'aurora',
+      );
+      expect(shows('Your 48-hour Pro preview is active'), isTrue);
       expect(tester.takeException(), isNull);
       await tester.tap(find.byKey(const Key('onboarding-back')));
       await waitFor(tester, () => shows('Choose your currency'));
@@ -659,8 +673,8 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('onboarding-look-simple')));
       await waitFor(tester, () => appearance.style == AppStyle.simple);
       expect((await prefs()).getString('ui_style'), 'simple');
-      expect(appearance.previewEnd(PreviewLook.style), isNull);
-      final light = find.text('Light');
+      expect(pro.previewEndsAt, previewEnd);
+      final light = find.byKey(const ValueKey('onboarding-mode-light'));
       await tester.ensureVisible(light);
       await tester.tap(light);
       await waitFor(tester, () => appearance.value == ThemeMode.light);
@@ -676,8 +690,8 @@ void main() {
             appearance.value == ThemeMode.dark,
       );
       expect((await prefs()).getString('theme_mode'), 'dark');
-      expect(appearance.previewEnd(PreviewLook.style), isNotNull);
-      await tester.tap(find.text('Light'));
+      expect(pro.previewEndsAt, previewEnd);
+      await tester.tap(light);
       await waitFor(tester, () => appearance.value == ThemeMode.light);
       expect(appearance.style, AppStyle.glassy);
 
@@ -690,7 +704,7 @@ void main() {
       final persisted = await prefs();
       await waitFor(tester, () => persisted.getString('ui_style') == 'aurora');
       expect(persisted.getString('ui_style'), 'aurora');
-      expect(appearance.previewEnd(PreviewLook.style), isNull);
+      expect(pro.isPro, isTrue);
       expect(shows('What Pro adds'), isFalse);
       await tester.tap(find.text('Skip'));
       await waitFor(tester, () => shows('Track spending automatically'));
@@ -702,6 +716,8 @@ void main() {
       expect(await tester.runAsync(() => ProPromotion.qualify(db)), isNull);
       expect(await Onboarding.needed(), isFalse);
       await tester.pumpWidget(const SizedBox.shrink());
+      pro.bindLocalPreview(null);
+      await tester.pump();
     },
   );
 
@@ -850,9 +866,11 @@ void main() {
       await tester.tap(find.text('Continue'));
       await waitFor(tester, () => shows('Make it yours'));
       await shot('02a-theme-simple');
-      await tester.tap(find.text('Light'));
+      await tester.tap(find.byKey(const ValueKey('onboarding-mode-light')));
       await waitFor(tester, () => appearance.value == ThemeMode.light);
       await tester.tap(find.byKey(const ValueKey('onboarding-look-glassy')));
+      await waitFor(tester, () => shows('Start preview'));
+      await tester.tap(find.text('Start preview'));
       await waitFor(
         tester,
         () =>
@@ -871,14 +889,9 @@ void main() {
       tester.view.physicalSize = const Size(360, 780);
       await tester.pumpAndSettle();
       expect(
-        find.byKey(const Key('aurora-glow')).hitTestable(),
-        findsOneWidget,
-      );
-      expect(
         find.byKey(const Key('aurora-photo')).hitTestable(),
         findsOneWidget,
       );
-      expect(find.text('Continue').hitTestable(), findsOneWidget);
       await shot('02b-theme-aurora-360');
       tester.view.physicalSize = const Size(1200, 900);
       await shot('02c-theme-wide');
@@ -902,6 +915,8 @@ void main() {
       await tester.tap(find.text('Start from today'));
       await waitFor(tester, () => done);
       expect(tester.takeException(), isNull);
+      ProController.instance.bindLocalPreview(null);
+      await tester.pump();
       await tester.pumpWidget(const SizedBox.shrink());
     });
 

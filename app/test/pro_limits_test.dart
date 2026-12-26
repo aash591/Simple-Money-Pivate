@@ -1,6 +1,11 @@
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+// ignore: depend_on_referenced_packages
+import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
+// ignore: depend_on_referenced_packages
+import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 import 'package:simple_money/data/db/app_database.dart';
 import 'package:simple_money/data/repositories/budget_repository.dart';
 import 'package:simple_money/data/repositories/category_repository.dart';
@@ -18,9 +23,19 @@ import 'package:simple_money/ui/theme/app_theme.dart';
 
 void main() {
   final pro = ProController.instance;
-  setUp(() => ProController.enforceLimits = true);
+  final asyncPrefs = SharedPreferencesAsyncPlatform.instance;
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+    SharedPreferencesAsyncPlatform.instance =
+        InMemorySharedPreferencesAsync.empty();
+    pro.bindLocalPreview(null);
+    ProController.enforceLimits = true;
+  });
   tearDown(() {
     pro.subscribed = false;
+    pro.bindLocalPreview(null);
+    pro.previewClock = DateTime.now;
+    SharedPreferencesAsyncPlatform.instance = asyncPrefs;
     ProController.enforceLimits = true;
   });
 
@@ -142,37 +157,61 @@ void main() {
       return settings;
     }
 
-    testWidgets('the first row is free, the rest is a one-hour preview', (
-      tester,
-    ) async {
-      final settings = await open(tester);
-      expect(find.byIcon(Icons.lock_rounded), findsNothing);
-      await tester.tap(find.byTooltip('Pink'));
-      await tester.pumpAndSettle();
-      expect(find.textContaining('Watch ad'), findsNothing);
-      expect(settings.accentColor, ThemeScreen.colors['Pink']);
-      expect(settings.nextPreviewEnd, isNull);
+    testWidgets(
+      'accent choices share the 48-hour local preview, with no reset',
+      (tester) async {
+        final settings = await open(tester);
+        await tester.tap(find.byTooltip('Pink'));
+        await tester.pumpAndSettle();
+        expect(settings.accentColor, ThemeScreen.colors['Pink']);
+        expect(pro.previewUsed, isFalse);
 
-      var now = DateTime(2026, 1, 1, 9);
-      settings.clock = () => now;
-      await tester.tap(find.byTooltip('Teal'));
-      await tester.pumpAndSettle();
-      expect(find.textContaining('Watch ad'), findsNothing);
-      expect(settings.accentColor, ThemeScreen.colors['Teal']);
-      expect(
-        settings.nextPreviewEnd,
-        now.add(AppearanceController.previewLength),
-      );
-      expect(find.textContaining('Trying a Pro look'), findsOneWidget);
-
-      // An hour on, it goes back to the last free color.
-      now = now.add(const Duration(hours: 1, minutes: 1));
-      await settings.expirePreviews();
-      await tester.pumpAndSettle();
-      expect(settings.accentColor, ThemeScreen.colors['Pink']);
-      expect(settings.nextPreviewEnd, isNull);
-      expect(find.textContaining('Trying a Pro look'), findsNothing);
-    });
+        var now = DateTime.now();
+        pro.previewClock = () => now;
+        await tester.tap(find.byTooltip('Teal'));
+        await tester.pumpAndSettle();
+        expect(find.text('Start preview'), findsOneWidget);
+        await tester.tap(find.text('Start preview'));
+        for (
+          var i = 0;
+          i < 30 && settings.accentColor != ThemeScreen.colors['Teal'];
+          i++
+        ) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 10)),
+          );
+          await tester.pump(const Duration(milliseconds: 50));
+        }
+        expect(settings.accentColor, ThemeScreen.colors['Teal']);
+        expect(pro.previewActive, isTrue);
+        final end = pro.previewEndsAt;
+        now = now.add(const Duration(hours: 2));
+        await pro.restoreLocalPreview();
+        await settings.restore();
+        await tester.pumpAndSettle();
+        expect(settings.accentColor, ThemeScreen.colors['Teal']);
+        expect(pro.previewEndsAt, end);
+        await tester.tap(find.byTooltip('Orange'));
+        await tester.pumpAndSettle();
+        expect(settings.accentColor, ThemeScreen.colors['Orange']);
+        expect(pro.previewEndsAt, end);
+        now = now.add(const Duration(hours: 47));
+        await pro.restoreLocalPreview();
+        await settings.restore();
+        await tester.pumpAndSettle();
+        expect(pro.previewExpired, isTrue);
+        expect(settings.accentColor, ThemeScreen.colors['Pink']);
+        await tester.tap(find.byTooltip('Teal'));
+        await tester.pumpAndSettle();
+        expect(find.text('Your Pro preview has ended'), findsOneWidget);
+        expect(find.text('Start preview'), findsNothing);
+        await tester.tap(find.text('Not now'));
+        await tester.pumpAndSettle();
+        expect(settings.accentColor, ThemeScreen.colors['Pink']);
+        pro.bindLocalPreview(null);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
 
     testWidgets('with the limits off, every color is open', (tester) async {
       ProController.enforceLimits = false;

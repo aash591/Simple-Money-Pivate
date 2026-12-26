@@ -5,15 +5,12 @@ import '../../state/pro_controller.dart';
 import '../components/aurora_background_picker.dart';
 import '../components/common.dart';
 import '../components/glass_surface.dart';
-import '../components/segmented_pill.dart';
 import '../theme/app_theme.dart';
-import '../more/settings/theme_screen.dart'
-    show AppearanceAccentPalette, ThemeScreen;
+import '../more/settings/theme_screen.dart' show AppearanceAccentPalette;
 import 'onboarding_pro_benefits.dart';
+import '../more/pro/appearance_access.dart';
 
-/// The same appearance controller and one-hour style preview as Settings.
-/// The one-hour local look sample is distinct from the 48-hour local
-/// Pro preview. Neither starts a subscription.
+/// Appearance choices use the same optional local 48-hour Pro preview as Settings.
 class OnboardingAppearance extends StatefulWidget {
   const OnboardingAppearance({super.key, this.includeProIntroduction = true});
   final bool includeProIntroduction;
@@ -25,13 +22,6 @@ class OnboardingAppearance extends StatefulWidget {
 class _OnboardingAppearanceState extends State<OnboardingAppearance> {
   bool _changing = false;
   String? _error;
-
-  String _accentName(Color color) =>
-      ThemeScreen.colors.entries
-          .where((entry) => entry.value == color)
-          .firstOrNull
-          ?.key ??
-      'Custom';
 
   Future<void> _change(Future<void> Function() action) async {
     if (_changing) return;
@@ -61,16 +51,15 @@ class _OnboardingAppearanceState extends State<OnboardingAppearance> {
       builder: (context, _) {
         final pro = ProController.instance;
         final unlocked = pro.featuresUnlocked;
-        final preview = !unlocked && settings.nextPreviewEnd != null;
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const SizedBox(height: 6),
+            const SizedBox(height: 12),
             Semantics(
               header: true,
               child: Text(
                 'Make it yours',
-                style: text.headlineSmall?.copyWith(
+                style: text.headlineMedium?.copyWith(
                   fontWeight: FontWeight.w700,
                   letterSpacing: -.5,
                 ),
@@ -78,8 +67,8 @@ class _OnboardingAppearanceState extends State<OnboardingAppearance> {
             ),
             const SizedBox(height: 6),
             Text(
-              'Pick a look. Change it anytime in Settings.',
-              style: text.bodyMedium?.copyWith(
+              'Choose your look. Change it anytime in Settings.',
+              style: text.bodyLarge?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
               ),
             ),
@@ -98,69 +87,78 @@ class _OnboardingAppearanceState extends State<OnboardingAppearance> {
                       style: style,
                       selected: settings.style == style,
                       paid:
-                          !unlocked &&
-                          pro.featureLimitsEnabled &&
+                          !pro.isPro &&
+                          ProController.enforceLimits &&
                           style != AppearanceController.freeStyle,
                       accentColor: settings.accentColor,
                       onTap: _changing
                           ? null
-                          : () => _change(
-                              () => settings.chooseStyle(
+                          : () => _change(() async {
+                              if (!await ensureAppearanceAccess(
+                                    context,
+                                    free:
+                                        style == AppearanceController.freeStyle,
+                                  ) ||
+                                  !mounted)
+                                return;
+                              await settings.chooseStyle(
                                 style,
                                 currentBrightness: theme.brightness,
-                              ),
-                            ),
+                              );
+                            }),
                     ),
                   ),
                 ],
               ],
             ),
-            const SizedBox(height: 6),
+            const SizedBox(height: 10),
             if (pro.previewActive && !pro.isPro)
               Text(
-                'Pro preview active. Your choices are saved.',
+                'Your 48-hour Pro preview is active.',
                 style: text.bodySmall?.copyWith(height: 1.35),
               )
             else if (!unlocked)
               Text(
-                preview
-                    ? 'Trying a Pro look for one hour. Simple returns afterward.'
-                    : 'Simple is free. Try Pro styles for one hour.',
+                pro.previewUsed
+                    ? 'Simple is free. Glassy and Aurora are included with Pro.'
+                    : 'Simple is free. Try Pro looks for 48 hours, without subscribing.',
                 style: text.bodySmall?.copyWith(height: 1.35),
               ),
-            const SizedBox(height: 12),
-            SectionTitle('Mode'),
-            const SizedBox(height: 6),
-            SizedBox(
-              height: 44,
-              child: SegmentedPill<ThemeMode>(
-                segments: const [
-                  PillSegment(ThemeMode.system, 'System'),
-                  PillSegment(ThemeMode.light, 'Light'),
-                  PillSegment(ThemeMode.dark, 'Dark'),
+            const SizedBox(height: 10),
+            MoneyCard(
+              padding: const EdgeInsets.all(6),
+              child: Wrap(
+                alignment: WrapAlignment.spaceEvenly,
+                spacing: 2,
+                children: [
+                  for (final (mode, label, icon) in const [
+                    (
+                      ThemeMode.system,
+                      'System',
+                      Icons.brightness_auto_outlined,
+                    ),
+                    (ThemeMode.light, 'Light', Icons.light_mode_outlined),
+                    (ThemeMode.dark, 'Dark', Icons.dark_mode_outlined),
+                  ])
+                    ChoiceChip(
+                      key: ValueKey('onboarding-mode-${mode.name}'),
+                      avatar: Icon(icon, size: 16),
+                      label: Text(label),
+                      selected: settings.value == mode,
+                      showCheckmark: false,
+                      onSelected: _changing
+                          ? null
+                          : (_) => _change(() => settings.setMode(mode)),
+                    ),
                 ],
-                value: settings.value,
-                onChanged: _changing
-                    ? null
-                    : (mode) => _change(() => settings.setMode(mode)),
               ),
             ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                const Expanded(child: SectionTitle('Accent color')),
-                Text(
-                  _accentName(settings.accentColor),
-                  style: text.bodySmall?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 6),
-            AppearanceAccentPalette(settings: settings, compact: true),
+            const SizedBox(height: 10),
+            SectionTitle('Accent color'),
+            const SizedBox(height: 8),
+            AppearanceAccentPalette(settings: settings),
             if (settings.style == AppStyle.aurora) ...[
-              const SizedBox(height: 12),
+              const SizedBox(height: 10),
               AuroraBackgroundPicker(settings: settings, onboarding: true),
             ],
             if (_error != null) ...[
@@ -185,7 +183,7 @@ class _OnboardingAppearanceState extends State<OnboardingAppearance> {
                 style: text.bodySmall?.copyWith(height: 1.35),
               ),
             ],
-            const SizedBox(height: 8),
+            const SizedBox(height: 16),
           ],
         );
       },
@@ -213,15 +211,10 @@ class _LookTile extends StatelessWidget {
       AppStyle.glassy => 'Glassy',
       AppStyle.aurora => 'Aurora',
     };
-    final description = switch (style) {
-      AppStyle.simple => 'Clean',
-      AppStyle.glassy => 'Frosted',
-      AppStyle.aurora => 'Glow / photo',
-    };
     return Semantics(
       button: true,
       selected: selected,
-      label: '$label, $description${paid ? ', Pro look' : ''}',
+      label: '$label${paid ? ', Pro look' : ''}',
       child: Material(
         color: Colors.transparent,
         child: InkWell(
@@ -246,37 +239,21 @@ class _LookTile extends StatelessWidget {
                   child: _LookMiniature(style: style, accentColor: accentColor),
                 ),
                 const SizedBox(height: 5),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    if (selected) ...[
-                      Icon(
-                        Icons.check_circle_rounded,
-                        size: 14,
-                        color: theme.colorScheme.primary,
-                      ),
-                      const SizedBox(width: 3),
-                    ],
-                    Flexible(
-                      child: Text(
-                        label,
-                        textAlign: TextAlign.center,
-                        style: theme.textTheme.labelMedium?.copyWith(
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
                 Text(
-                  paid
-                      ? '${style == AppStyle.aurora ? 'Glow' : description} · Pro'
-                      : description,
+                  label,
                   textAlign: TextAlign.center,
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: paid ? theme.colorScheme.primary : null,
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
+                if (paid)
+                  Text(
+                    'Pro',
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: theme.colorScheme.primary,
+                    ),
+                  ),
+                if (!paid) Text('Included', style: theme.textTheme.labelSmall),
               ],
             ),
           ),
@@ -296,21 +273,21 @@ class _LookMiniature extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final brightness = style == AppStyle.aurora || style == AppStyle.glassy
+    final brightness = style == AppStyle.aurora
         ? Brightness.dark
         : Theme.of(context).brightness;
     final sample = appTheme(brightness, accentColor: accentColor, style: style);
     return ClipRRect(
       borderRadius: BorderRadius.circular(11),
       child: AspectRatio(
-        aspectRatio: 1.6,
+        aspectRatio: 1.05,
         child: FittedBox(
           fit: BoxFit.cover,
           child: Theme(
             data: sample,
             child: SizedBox(
               width: 160,
-              height: 100,
+              height: 150,
               child: Stack(
                 fit: StackFit.expand,
                 children: [
@@ -331,9 +308,9 @@ class _LookMiniature extends StatelessWidget {
                             ),
                           ),
                         ),
-                        const SizedBox(height: 5),
+                        const SizedBox(height: 9),
                         MoneyCard(
-                          padding: const EdgeInsets.all(6),
+                          padding: const EdgeInsets.all(12),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
@@ -345,7 +322,7 @@ class _LookMiniature extends StatelessWidget {
                                   borderRadius: BorderRadius.circular(4),
                                 ),
                               ),
-                              const SizedBox(height: 4),
+                              const SizedBox(height: 7),
                               Container(
                                 width: 70,
                                 height: 10,
@@ -357,19 +334,19 @@ class _LookMiniature extends StatelessWidget {
                             ],
                           ),
                         ),
-                        const SizedBox(height: 4),
+                        const SizedBox(height: 7),
                         Expanded(
                           child: MoneyCard(
-                            padding: const EdgeInsets.all(3),
+                            padding: const EdgeInsets.all(10),
                             child: Row(
                               crossAxisAlignment: CrossAxisAlignment.end,
                               children: [
                                 for (final h in const [
-                                  7.0,
-                                  12.0,
-                                  9.0,
-                                  16.0,
-                                  11.0,
+                                  14.0,
+                                  25.0,
+                                  18.0,
+                                  32.0,
+                                  22.0,
                                 ]) ...[
                                   Expanded(
                                     child: Container(
