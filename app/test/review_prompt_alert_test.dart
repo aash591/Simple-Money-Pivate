@@ -45,28 +45,31 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('after a save it shows the star rating sheet', (tester) async {
-    await open(tester, savesBefore: review.saves - 1);
-    expect(find.text('Rate SimpleMoney'), findsOneWidget);
-    expect(find.bySemanticsLabel('5 stars'), findsOneWidget);
-    await tester.tap(find.text('Not now'));
-    await tester.pumpAndSettle();
-    expect(find.text('Rate SimpleMoney'), findsNothing);
-    expect(review.due, isFalse, reason: 'put off');
-  });
+  testWidgets(
+    'after a save the optional review and feedback choices are both available',
+    (tester) async {
+      await open(tester, savesBefore: review.saves - 1);
+      expect(find.text('Rate SimpleMoney'), findsOneWidget);
+      expect(find.text('Rate on Google Play'), findsOneWidget);
+      expect(find.text('Send feedback'), findsOneWidget);
+      expect(find.bySemanticsLabel('5 stars'), findsNothing);
+      await tester.tap(find.text('Not now'));
+      await tester.pumpAndSettle();
+      expect(find.text('Rate SimpleMoney'), findsNothing);
+      expect(review.due, isFalse, reason: 'put off');
+    },
+  );
 
   testWidgets('a sheet closed without saving never asks', (tester) async {
     await open(tester, savesBefore: review.saves);
     expect(find.text('Rate SimpleMoney'), findsNothing);
   });
 
-  testWidgets('a low rating opens feedback and ends the asking', (
+  testWidgets('feedback opens independently and ends the asking', (
     tester,
   ) async {
     await open(tester, savesBefore: review.saves - 1);
-    await tester.tap(find.bySemanticsLabel('2 stars'));
-    await tester.pump();
-    await tester.tap(find.text('Continue'));
+    await tester.tap(find.text('Send feedback'));
     await tester.pumpAndSettle();
     expect(find.byType(ReportIssueScreen), findsOneWidget);
     today = today.add(const Duration(days: 400));

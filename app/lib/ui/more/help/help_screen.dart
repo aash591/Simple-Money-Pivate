@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../data/app_links.dart';
+import '../../../data/platform_info.dart';
+import '../../../data/play_store.dart';
 import '../../components/app_toast.dart';
 import '../../components/feature_page.dart';
 import '../../components/menu_list.dart';
@@ -59,6 +61,21 @@ class HelpScreen extends StatelessWidget {
                     subtitle: 'Chat with other users, ask and share tips',
                     external: true,
                     onTap: () => _openCommunity(context),
+                  ),
+                if (isAndroidPlatform)
+                  MenuRow(
+                    icon: Icons.star_outline_rounded,
+                    title: 'Rate on Google Play',
+                    subtitle: 'Leave an honest review',
+                    external: true,
+                    onTap: () async {
+                      try {
+                        await openPlayStorePage();
+                      } catch (_) {
+                        if (context.mounted)
+                          showAppToast(context, 'Could not open Google Play');
+                      }
+                    },
                   ),
                 MenuRow(
                   icon: Icons.rate_review_outlined,

@@ -59,8 +59,10 @@ class HomeDashboard extends StatefulWidget {
     this.smsStore,
     this.onReviewSms,
     this.proPromotion,
+    this.onAddTransaction,
   });
   final Widget? proPromotion;
+  final VoidCallback? onAddTransaction;
   final LoanStore? loanStore;
   final RecurringPaymentStore? recurringPaymentStore;
   final DebtStore? debtStore;
@@ -101,6 +103,7 @@ class _HomeDashboardState extends State<HomeDashboard> {
   /// Used when no saved layout is provided, as in tests.
   static final _defaultLayout = HomeLayout();
   bool _pickingMonth = false;
+  bool _showEmptyCharts = false;
   late final Listenable stores = Listenable.merge([
     widget.accountStore,
     BalanceAdjustmentSettings.instance,
@@ -316,7 +319,16 @@ class _HomeDashboardState extends State<HomeDashboard> {
     ),
   );
   void _changeMonth(DateTime value) {
-    setState(() => month = DateTime(value.year, value.month));
+    final next = DateTime(value.year, value.month);
+    if (next == month) return;
+    setState(() {
+      month = next;
+      // Never display the previous month's figures under a new month label.
+      summary = null;
+      insights = null;
+      budget = null;
+      loading = true;
+    });
     _reload();
   }
 
@@ -466,6 +478,24 @@ class _HomeDashboardState extends State<HomeDashboard> {
     final scope = currency;
     final now = DateTime.now();
     final viewingPast = month.isBefore(DateTime(now.year, now.month));
+    final newLedger =
+        data != null &&
+        !viewingPast &&
+        month.year == now.year &&
+        month.month == now.month &&
+        !widget.transactionStore.loading &&
+        widget.transactionStore.loadError == null &&
+        widget.transactionStore.transactions.isEmpty &&
+        widget.accountStore.accounts.isNotEmpty &&
+        widget.onAddTransaction != null;
+    final simplifyEmpty = newLedger && layout.isDefault && !_showEmptyCharts;
+    const emptyCards = {
+      HomeCardId.spendingPace,
+      HomeCardId.spending,
+      HomeCardId.incomeCategories,
+      HomeCardId.cashFlow,
+      HomeCardId.recentTransactions,
+    };
     return StatusBarBlurScope(
       builder: (context, scrollController, topInset) => LayoutBuilder(
         builder: (context, constraints) {
@@ -477,12 +507,13 @@ class _HomeDashboardState extends State<HomeDashboard> {
             // that card is turned off.
             if (!layout.visible.contains(HomeCardId.overview))
               if (_balanceCards() case final card?) (null, card),
-            for (final id in layout.visible) ...[
-              if (_card(id, viewingPast, scope) case final card?)
-                (id, _KeptCard(key: _cardKeys[id], child: card)),
-              if (id == HomeCardId.overview)
-                if (_balanceCards() case final card?) (null, card),
-            ],
+            for (final id in layout.visible)
+              if (!simplifyEmpty || !emptyCards.contains(id)) ...[
+                if (_card(id, viewingPast, scope) case final card?)
+                  (id, _KeptCard(key: _cardKeys[id], child: card)),
+                if (id == HomeCardId.overview)
+                  if (_balanceCards() case final card?) (null, card),
+              ],
           ];
           return Center(
             child: ConstrainedBox(
@@ -535,6 +566,40 @@ class _HomeDashboardState extends State<HomeDashboard> {
                       Padding(
                         padding: const EdgeInsets.only(top: homeCardGap),
                         child: widget.proPromotion,
+                      ),
+                    if (newLedger)
+                      Padding(
+                        padding: const EdgeInsets.only(top: homeCardGap),
+                        child: HomeCard(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Start with one transaction',
+                                style: Theme.of(context).textTheme.titleLarge,
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                'Record something you spent or received. Your dashboard will update automatically.',
+                                style: Theme.of(context).textTheme.bodyMedium,
+                              ),
+                              const SizedBox(height: 12),
+                              FilledButton.icon(
+                                key: const Key('home-first-transaction'),
+                                onPressed: widget.onAddTransaction,
+                                icon: const Icon(Icons.add_rounded),
+                                label: const Text('Add a transaction'),
+                              ),
+                              if (simplifyEmpty)
+                                TextButton.icon(
+                                  onPressed: () =>
+                                      setState(() => _showEmptyCharts = true),
+                                  icon: const Icon(Icons.bar_chart_rounded),
+                                  label: const Text('Preview dashboard charts'),
+                                ),
+                            ],
+                          ),
+                        ),
                       ),
                     // Keep the existing lazy one-column list on phones.
                     // Wide Home aligns related cards, with the compact

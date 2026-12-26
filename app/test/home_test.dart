@@ -805,12 +805,20 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      expect(find.text('No spending this month.'), findsNothing);
+      expect(find.byKey(const Key('home-first-transaction')), findsOneWidget);
+      await tester.ensureVisible(find.text('Preview dashboard charts'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Preview dashboard charts'));
+      await tester.pumpAndSettle();
       expect(find.text('No spending this month.'), findsOneWidget);
+
       await tester.runAsync(() async {
         await expense(12345, DateTime.now(), title: 'Lunch today');
         await Future<void>.delayed(const Duration(milliseconds: 150));
       });
       await tester.pumpAndSettle();
+      expect(find.byKey(const Key('home-first-transaction')), findsNothing);
       expect(find.byType(CalloutDonutChart), findsNWidgets(2));
       await tester.scrollUntilVisible(
         find.text('Lunch today'),

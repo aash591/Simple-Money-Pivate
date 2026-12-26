@@ -299,6 +299,8 @@ void main() {
         250,
         scrollable: find.byType(Scrollable).first,
       );
+      await tester.ensureVisible(find.text('Plan extra repayments'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Plan extra repayments'));
       await tester.pumpAndSettle();
       expect(find.text('Explore Pro'), findsOneWidget);

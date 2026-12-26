@@ -55,11 +55,11 @@ void main() {
       ),
     );
     expect(find.text('Loading account…'), findsOneWidget);
-    expect(find.text('Sign in with Google'), findsNothing);
+    expect(find.text('Back up to Google Drive'), findsNothing);
 
     await tester.runAsync(sync.refresh);
     await tester.pump();
-    expect(find.text('Sign in with Google'), findsOneWidget);
+    expect(find.text('Back up to Google Drive'), findsOneWidget);
 
     await tester.runAsync(() async {
       await repository.connect('test@example.com', 'test-subject');
@@ -67,7 +67,7 @@ void main() {
     });
     await tester.pump();
     expect(find.text('Google Drive connected'), findsOneWidget);
-    expect(find.text('Sign in with Google'), findsNothing);
+    expect(find.text('Back up to Google Drive'), findsNothing);
     await tester.tap(find.byKey(const Key('profile-sync-now')));
     await tester.pumpAndSettle();
     expect(sync.syncs, 1);
@@ -85,6 +85,6 @@ void main() {
     await tester.pump();
     expect(find.text('test@example.com'), findsOneWidget);
     expect(find.text('Sync is off'), findsOneWidget);
-    expect(find.text('Sign in with Google'), findsNothing);
+    expect(find.text('Back up to Google Drive'), findsNothing);
   });
 }

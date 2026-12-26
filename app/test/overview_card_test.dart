@@ -45,7 +45,10 @@ void main() {
     expect(find.text("Spent 40% of this month's income"), findsOneWidget);
     expect(find.text('Money in'), findsOneWidget);
     expect(find.text('Money out'), findsOneWidget);
-    expect(find.text('Nothing recorded yet.'), findsNothing);
+    expect(
+      find.text('No income or expenses recorded this month.'),
+      findsNothing,
+    );
     expect(tester.takeException(), isNull);
   });
 
@@ -57,8 +60,7 @@ void main() {
     // A fifth went out: the filled part is a fifth of the 3px track.
     final fill = find.byWidgetPredicate(
       (w) =>
-          w is FractionallySizedBox &&
-          ((w.widthFactor ?? 0) - .2).abs() < .001,
+          w is FractionallySizedBox && ((w.widthFactor ?? 0) - .2).abs() < .001,
     );
     expect(fill, findsOneWidget);
     expect(tester.getSize(fill).height, 3);
@@ -78,13 +80,25 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('an empty month shows a preview instead of zeros', (
-    tester,
-  ) async {
-    await show(tester, summary(0, 0));
-    expect(find.text('Net savings'), findsOneWidget);
-    expect(find.text('Nothing recorded yet.'), findsOneWidget);
-    expect(find.textContaining('of this month'), findsNothing);
-    expect(tester.takeException(), isNull);
-  });
+  testWidgets(
+    'an empty month shows honest totals and an empty progress track',
+    (tester) async {
+      await show(tester, summary(0, 0));
+      expect(find.text('Net savings'), findsOneWidget);
+      expect(
+        find.text('No income or expenses recorded this month.'),
+        findsOneWidget,
+      );
+      expect(find.text('Money in'), findsOneWidget);
+      expect(find.text('Money out'), findsOneWidget);
+      expect(
+        find.byWidgetPredicate(
+          (w) => w is FractionallySizedBox && w.widthFactor == 0,
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining('of this month'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

@@ -22,6 +22,7 @@ import '../../components/segmented_pill.dart';
 import '../../components/settled_progress.dart';
 import '../accounts/currency_screen.dart';
 import '../pro/pro_screen.dart';
+import '../pro/pro_feature_intro.dart';
 
 String _money(SavedSavingsGoal goal, int value) =>
     formatAccountMoney(value, currency: goal.currency, digits: goal.digits);
@@ -163,35 +164,21 @@ class _SavingsGoalsScreenState extends State<SavingsGoalsScreen> {
                   label: const Text('New goal'),
                 )
               else
-                MoneyCard(
-                  featured: true,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Save toward what matters',
-                        style: Theme.of(context).textTheme.titleLarge,
-                      ),
-                      const SizedBox(height: 7),
-                      const Text(
-                        'Pro creates persistent goals with exact contributions to help reach a deadline. Existing goals and records remain available.',
-                      ),
-                      const SizedBox(height: 10),
-                      TextButton(
-                        onPressed: () => _create(goals),
-                        child: const Text('Explore Pro'),
-                      ),
-                    ],
-                  ),
+                const ProFeatureIntro(
+                  icon: Icons.savings_outlined,
+                  title: 'Save toward what matters',
+                  description: 'Set a target and date, track contributions manually or link a savings account.',
+                  example: 'Plan a holiday, emergency fund or a new phone and see how much to set aside each week.',
+                  freeNote: 'Existing goals and saved contributions remain available. Goals never move money.',
                 ),
               const SizedBox(height: 12),
-              if (goals.isEmpty)
+              if (goals.isEmpty && _pro.featuresUnlocked)
                 const MoneyCard(
                   child: Text(
                     'No savings goals yet. Track an amount manually or link an existing savings account. No money moves.',
                   ),
                 )
-              else ...[
+              else if (goals.isNotEmpty) ...[
                 if (goals.any((g) => g.active)) ...[
                   Text(
                     'Active',

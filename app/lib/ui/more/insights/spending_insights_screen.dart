@@ -25,7 +25,7 @@ import '../../components/feature_page.dart';
 import '../../components/money_amount_text.dart';
 import '../../components/transactions/transaction_list_row.dart';
 import '../../transactions/transaction_sheet.dart';
-import '../pro/pro_screen.dart';
+import '../pro/pro_feature_intro.dart';
 import '../recurring/recurring_payment_detail_screen.dart';
 
 class SpendingInsightsScreen extends StatefulWidget {
@@ -53,6 +53,14 @@ class SpendingInsightsScreen extends StatefulWidget {
 
 class _SpendingInsightsScreenState extends State<SpendingInsightsScreen> {
   final _pro = ProController.instance;
+  late bool _unlocked = _pro.featuresUnlocked;
+  void _entitlementChanged() {
+    final unlocked = _pro.featuresUnlocked;
+    if (_unlocked == unlocked) return;
+    _unlocked = unlocked;
+    _changed();
+  }
+
   late final repository = SpendingInsightsRepository(
     widget.transactionStore.repository.database,
   );
@@ -62,7 +70,6 @@ class _SpendingInsightsScreenState extends State<SpendingInsightsScreen> {
     widget.transactionStore,
     ?widget.recurringStore,
     ?widget.budgetStore,
-    _pro,
   ]);
   CurrencyScope? _scope;
   Future<SpendingInsights>? _data;
@@ -88,6 +95,8 @@ class _SpendingInsightsScreenState extends State<SpendingInsightsScreen> {
   @override
   void initState() {
     super.initState();
+    _unlocked = _pro.featuresUnlocked;
+    _pro.addListener(_entitlementChanged);
     changes.addListener(_changed);
   }
 
@@ -95,15 +104,20 @@ class _SpendingInsightsScreenState extends State<SpendingInsightsScreen> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     final value = scope;
-    final revision =
-        "${value.runtimeType}:${value.code}:${value.digits}:"
-        "${value is CombinedCurrency ? value.rateDate : null}:"
-        "${value is CombinedCurrency ? value.rates.toString() : ''}";
     if (_pro.featuresUnlocked &&
-        (_data == null || revision != _scopeRevision)) {
-      _scopeRevision = revision;
-      _data = repository.load(value, asOf: _now);
+        (_data == null || _revision(value) != _scopeRevision)) {
+      _load(value);
     }
+  }
+
+  String _revision(CurrencyScope value) =>
+      "${value.runtimeType}:${value.code}:${value.digits}:"
+      "${value is CombinedCurrency ? value.rateDate : null}:"
+      "${value is CombinedCurrency ? value.rates.toString() : ''}";
+
+  void _load(CurrencyScope value) {
+    _scopeRevision = _revision(value);
+    _data = repository.load(value, asOf: _now);
   }
 
   void _changed() {
@@ -115,7 +129,7 @@ class _SpendingInsightsScreenState extends State<SpendingInsightsScreen> {
     _refreshTimer = Timer(const Duration(milliseconds: 150), () {
       if (mounted)
         setState(() {
-          _data = repository.load(scope, asOf: _now);
+          _load(scope);
         });
     });
   }
@@ -123,6 +137,7 @@ class _SpendingInsightsScreenState extends State<SpendingInsightsScreen> {
   @override
   void dispose() {
     _refreshTimer?.cancel();
+    _pro.removeListener(_entitlementChanged);
     changes.removeListener(_changed);
     super.dispose();
   }
@@ -159,7 +174,7 @@ class _SpendingInsightsScreenState extends State<SpendingInsightsScreen> {
     if (picked != null && mounted)
       setState(() {
         _scope = picked;
-        _data = repository.load(picked, asOf: _now);
+        _load(picked);
       });
   }
 
@@ -169,11 +184,10 @@ class _SpendingInsightsScreenState extends State<SpendingInsightsScreen> {
     child: !_pro.featuresUnlocked
         ? _locked(context)
         : FutureBuilder<SpendingInsights>(
+            key: ValueKey(_scopeRevision),
             future: _data,
             builder: (context, snapshot) {
-              final data = snapshot.connectionState == ConnectionState.done
-                  ? snapshot.data
-                  : null;
+              final data = snapshot.data;
               return ListView(
                 padding: EdgeInsets.fromLTRB(
                   18,
@@ -255,38 +269,19 @@ class _SpendingInsightsScreenState extends State<SpendingInsightsScreen> {
   Widget _locked(BuildContext context) => ListView(
     padding: const EdgeInsets.all(18),
     children: [
-      MoneyCard(
-        featured: true,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Icon(
-              Icons.insights_rounded,
-              color: Theme.of(context).colorScheme.primary,
-              size: 34,
-            ),
-            const SizedBox(height: 12),
-            Text(
-              'See what changed in your spending',
-              style: Theme.of(context).textTheme.headlineSmall,
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              'See what you spend more or less on, where small payments add up, and how much is left in your budgets. Everything is calculated on your device.',
-            ),
-            const SizedBox(height: 16),
-            FilledButton(
-              onPressed: () =>
-                  Navigator.of(context)
-                      .push(FeatureRoute<void>(const ProScreen())),
-              child: const Text('Explore Pro'),
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              'Your existing charts and financial records stay available for free.',
-            ),
-          ],
-        ),
+      ProFeatureIntro(
+        icon: Icons.insights_rounded,
+        title: 'See what changed in your spending',
+        description: 'Compare the same days in two months, find repeat expenses and see how your budgets are doing. Calculated on your device.',
+        example: 'Find out whether eating out or groceries explain an increase in spending, then open the exact transactions.',
+        freeNote: 'Your existing charts and financial records stay available for free.',
+        readinessNote:
+            widget.transactionStore.transactions.any(
+              (t) =>
+                  t.type == TransactionType.expense && !t.isBalanceAdjustment,
+            )
+            ? null
+            : 'No expenses recorded yet. You may get more value from your preview after recording some spending.',
       ),
     ],
   );

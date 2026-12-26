@@ -55,7 +55,7 @@ class AppearanceController extends ValueNotifier<ThemeMode> {
   }
 
   Color accentColor = accent;
-  AppStyle style = AppStyle.glassy;
+  AppStyle style = freeStyle;
 
   /// Dark with true-black cards; only ever on while the mode is dark.
   bool black = false;
@@ -257,9 +257,8 @@ class AppearanceController extends ValueNotifier<ThemeMode> {
           ? freeStyle
           : AppStyle.values.firstWhere(
               (style) => style.name == prefs.getString('ui_style'),
-              orElse: () => ProController.instance.featuresUnlocked
-                  ? AppStyle.glassy
-                  : freeStyle,
+              // An upgrade or preview grants choices, not a new look.
+              orElse: () => freeStyle,
             ),
       accent: color != null && color >= 0xff000000 && color <= 0xffffffff
           ? Color(color)

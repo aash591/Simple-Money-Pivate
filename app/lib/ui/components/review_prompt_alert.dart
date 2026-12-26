@@ -5,15 +5,15 @@ import '../../state/review_prompt.dart';
 import '../more/help/report_issue_screen.dart';
 import '../theme/sheet_colors.dart';
 import 'adaptive_sheet.dart';
+import 'app_toast.dart';
 import 'feature_page.dart';
 
 /// Asks for a rating on Google Play if [ReviewPrompt] says it's time, having
 /// just added a transaction ([savesBefore] is the count before the sheet
 /// opened, so a sheet closed without saving never asks).
 ///
-/// Shown as a bottom sheet with five stars: 4–5 goes on to Google Play,
-/// 1–3 goes to feedback, so unhappy people reach us first and nobody is
-/// asked whether they like the app before being shown the store.
+/// The same review link is available to everyone. Feedback is independent
+/// from rating; no score is collected or used to route users.
 Future<void> maybeAskForReview(
   BuildContext context, {
   required int savesBefore,
@@ -26,46 +26,32 @@ Future<void> maybeAskForReview(
   if (!context.mounted || !(ModalRoute.of(context)?.isCurrent ?? true)) {
     return;
   }
-  final stars = await showRatingSheet(context);
-  final rate = stars != null && stars >= 4;
-  final feedback = stars != null && stars < 4;
-  await review.answer(
-    rate
-        ? ReviewAnswer.rate
-        : feedback
-        ? ReviewAnswer.feedback
-        : ReviewAnswer.later,
-  );
-  if (rate) {
-    await openPlayStorePage();
-  } else if (feedback && context.mounted) {
+  final answer =
+      await showAdaptiveSheet<ReviewAnswer>(
+        context,
+        builder: (_) => const _ReviewSheet(),
+      ) ??
+      ReviewAnswer.later;
+  await review.answer(answer);
+  if (answer == ReviewAnswer.rate) {
+    try {
+      await openPlayStorePage();
+    } catch (_) {
+      if (context.mounted) {
+        showAppToast(
+          context,
+          'Could not open Google Play. You can try again from Help.',
+        );
+      }
+    }
+  } else if (answer == ReviewAnswer.feedback && context.mounted) {
     await Navigator.of(context)
         .push(FeatureRoute<void>(const ReportIssueScreen()));
   }
 }
 
-/// The rating sheet. Returns the stars picked (1–5), or null if dismissed.
-Future<int?> showRatingSheet(BuildContext context) =>
-    showAdaptiveSheet<int>(context, builder: (_) => const _RatingSheet());
-
-class _RatingSheet extends StatefulWidget {
-  const _RatingSheet();
-
-  @override
-  State<_RatingSheet> createState() => _RatingSheetState();
-}
-
-class _RatingSheetState extends State<_RatingSheet> {
-  int _stars = 0;
-
-  static const _captions = [
-    'Tap a star to rate',
-    'Sorry to hear that',
-    'We can do better',
-    'Thanks for the honesty',
-    'Glad you like it',
-    'Wonderful, thank you!',
-  ];
+class _ReviewSheet extends StatelessWidget {
+  const _ReviewSheet();
 
   @override
   Widget build(BuildContext context) {
@@ -75,8 +61,10 @@ class _RatingSheetState extends State<_RatingSheet> {
       bodyPadding: const EdgeInsets.fromLTRB(24, 8, 24, 8),
       body: Column(
         children: [
+          Icon(Icons.rate_review_outlined, size: 40, color: colors.text),
+          const SizedBox(height: 12),
           Text(
-            'Enjoying SimpleMoney?',
+            'How is Simple Money working for you?',
             textAlign: TextAlign.center,
             style: TextStyle(
               fontSize: 20,
@@ -84,63 +72,27 @@ class _RatingSheetState extends State<_RatingSheet> {
               color: colors.text,
             ),
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 8),
           Text(
-            'A quick rating on Google Play helps others find it.',
+            'An honest review helps others decide. You can also send feedback directly or simply keep using the app.',
             textAlign: TextAlign.center,
             style: TextStyle(fontSize: 14, height: 1.4, color: colors.muted),
-          ),
-          const SizedBox(height: 18),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              for (var i = 1; i <= 5; i++)
-                Semantics(
-                  button: true,
-                  label: '$i star${i == 1 ? '' : 's'}',
-                  child: IconButton(
-                    iconSize: 40,
-                    padding: const EdgeInsets.all(4),
-                    onPressed: () => setState(() => _stars = i),
-                    icon: AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 150),
-                      child: Icon(
-                        i <= _stars
-                            ? Icons.star_rounded
-                            : Icons.star_outline_rounded,
-                        key: ValueKey(i <= _stars),
-                        color: i <= _stars
-                            ? const Color(0xFFFFB400)
-                            : colors.outline,
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          Text(
-            _captions[_stars],
-            style: TextStyle(fontSize: 13, color: colors.muted),
           ),
         ],
       ),
       actions: Padding(
         padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
         child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
           children: [
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton(
-                style: FilledButton.styleFrom(
-                  minimumSize: const Size.fromHeight(52),
-                ),
-                onPressed: _stars == 0
-                    ? null
-                    : () => Navigator.of(context).pop(_stars),
-                child: Text(_stars >= 4 ? 'Rate on Google Play' : 'Continue'),
-              ),
+            OutlinedButton(
+              onPressed: () => Navigator.of(context).pop(ReviewAnswer.rate),
+              child: const Text('Rate on Google Play'),
+            ),
+            OutlinedButton(
+              onPressed: () => Navigator.of(context).pop(ReviewAnswer.feedback),
+              child: const Text('Send feedback'),
             ),
             TextButton(
               onPressed: () => Navigator.of(context).pop(),

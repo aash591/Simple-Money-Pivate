@@ -27,13 +27,13 @@ class EmptyChartPreview extends StatelessWidget {
         ExcludeSemantics(
           child: IgnorePointer(
             child: Opacity(
-              opacity: .75,
+              opacity: .28,
               // No clip: the blur's soft edge is allowed to spill past the
               // chart's box instead of being cut off in a square.
               child: ImageFiltered(
                 imageFilter: ImageFilter.blur(
-                  sigmaX: 4,
-                  sigmaY: 4,
+                  sigmaX: 2,
+                  sigmaY: 2,
                   tileMode: TileMode.decal,
                 ),
                 child: sample,
@@ -51,6 +51,13 @@ class EmptyChartPreview extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              Text(
+                'Example preview',
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 4),
               Text(
                 title,
                 textAlign: TextAlign.center,

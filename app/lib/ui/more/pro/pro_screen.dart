@@ -40,20 +40,16 @@ class _ProScreenState extends State<ProScreen>
   late bool _wasPro = _pro.isPro;
   var _selected = ProPlanKind.yearly;
   bool _restoring = false;
-  Timer? _celebrateSoon;
 
   @override
   void initState() {
     super.initState();
     if (_pro.storeAvailable && _pro.plans.isEmpty) unawaited(_pro.loadPlans());
     _pro.addListener(_onProChanged);
-    if (_wasPro)
-      _celebrateSoon = Timer(const Duration(milliseconds: 350), _celebrate);
   }
 
   @override
   void dispose() {
-    _celebrateSoon?.cancel();
     _pro.removeListener(_onProChanged);
     _confetti.dispose();
     super.dispose();
@@ -96,45 +92,45 @@ class _ProScreenState extends State<ProScreen>
         Icons.assessment_outlined,
         Color(0xff0f9d7a),
         'Financial reports',
-        'Private reports and PDF summaries',
+        'Review any period and make a PDF you can keep or share',
       ),
       const ThanksPerk(
         Icons.calculate_outlined,
         Color(0xff0f9d7a),
         'Loan repayment planner',
-        'Compare extra payments on supported monthly EMI loans',
+        'See the interest and time extra payments could save on supported EMI loans',
       ),
       const ThanksPerk(
         Icons.savings_rounded,
         Color(0xff0f9d7a),
         'Savings goals',
-        'Track a target with manual savings or a linked account',
+        'Know how much to set aside to reach a target on time',
       ),
 
       const ThanksPerk(
         Icons.show_chart_rounded,
         Color(0xff0f9d7a),
         'Cash-flow forecast',
-        'Plan ahead with confirmed bills and optional spending estimates',
+        'Know what cash could be left after upcoming bills',
       ),
 
       const ThanksPerk(
         Icons.insights_rounded,
         Color(0xff2962ff),
         'Spending insights',
-        'Compare spending, review repeat expenses and check budget pace',
+        'Find what changed, what repeats and where your budgets stand',
       ),
       const ThanksPerk(
         Icons.pie_chart_rounded,
         Color(0xff0f9d7a),
         'Unlimited budgets',
-        'Free includes 7 budgets',
+        'Add more category budgets beyond the free monthly allowance',
       ),
       const ThanksPerk(
         Icons.palette_rounded,
         Color(0xffe0457b),
         'Premium appearance',
-        'All themes, colors and wallpaper options',
+        'Make Simple Money feel like yours with themes, colors and wallpapers',
       ),
       const ThanksPerk(
         Icons.stacked_line_chart_rounded,
@@ -226,6 +222,15 @@ class _ProScreenState extends State<ProScreen>
     return FeaturePage(
       title: 'Simple Money Pro',
       titleIcon: Icon(Icons.workspace_premium_rounded, color: scheme.primary),
+      actions: [
+        IconButton(
+          tooltip: 'Restore an existing purchase',
+          onPressed: _restoring || _pro.purchasing || _pro.pending
+              ? null
+              : _restore,
+          icon: const Icon(Icons.restore_rounded),
+        ),
+      ],
       child: ListView(
         key: const Key('pro-features-scroll'),
         padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
@@ -324,7 +329,7 @@ class _ProScreenState extends State<ProScreen>
           heading('Plans and pricing'),
           const SizedBox(height: 6),
           Text(
-            'Choose Pro only if you want the extras.',
+            'No ads on either plan. Choose Pro only if the extras are useful to you.',
             style: text.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
           ),
           const SizedBox(height: 12),

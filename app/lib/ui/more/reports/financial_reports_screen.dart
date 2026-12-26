@@ -18,7 +18,7 @@ import '../../components/common.dart';
 import '../../components/date_picker_sheet.dart';
 import '../../components/feature_page.dart';
 import '../../components/money_amount_text.dart';
-import '../pro/pro_screen.dart';
+import '../pro/pro_feature_intro.dart';
 
 class FinancialReportsScreen extends StatefulWidget {
   const FinancialReportsScreen({
@@ -41,14 +41,18 @@ class FinancialReportsScreen extends StatefulWidget {
 
 class _FinancialReportsScreenState extends State<FinancialReportsScreen> {
   final _pro = ProController.instance;
+  late bool _unlocked = _pro.featuresUnlocked;
+  void _entitlementChanged() {
+    final unlocked = _pro.featuresUnlocked;
+    if (_unlocked == unlocked) return;
+    _unlocked = unlocked;
+    _changed();
+  }
+
   late final repository = FinancialReportRepository(
     widget.transactions.repository.database,
   );
-  late final changes = Listenable.merge([
-    widget.accounts,
-    widget.transactions,
-    _pro,
-  ]);
+  late final changes = Listenable.merge([widget.accounts, widget.transactions]);
   DateTime get now => widget.now ?? DateTime.now();
   late ReportRange _range = ReportRange.month(now);
   int _account = 0;
@@ -110,6 +114,8 @@ class _FinancialReportsScreenState extends State<FinancialReportsScreen> {
   @override
   void initState() {
     super.initState();
+    _unlocked = _pro.featuresUnlocked;
+    _pro.addListener(_entitlementChanged);
     changes.addListener(_changed);
   }
 
@@ -122,6 +128,7 @@ class _FinancialReportsScreenState extends State<FinancialReportsScreen> {
   @override
   void dispose() {
     _reloadTimer?.cancel();
+    _pro.removeListener(_entitlementChanged);
     changes.removeListener(_changed);
     super.dispose();
   }
@@ -202,25 +209,12 @@ class _FinancialReportsScreenState extends State<FinancialReportsScreen> {
         padding: const EdgeInsets.fromLTRB(18, 12, 18, 28),
         children: [
           if (!_pro.featuresUnlocked)
-            MoneyCard(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text('Financial reports', style: theme.textTheme.titleLarge),
-                  const SizedBox(height: 8),
-                  const Text(
-                    'Review income, spending and account movements for a selected period, then save a private PDF. Your existing CSV and ledger exports remain free.',
-                  ),
-                  const SizedBox(height: 12),
-                  FilledButton(
-                    onPressed: () => Navigator.push(
-                      context,
-                      FeatureRoute<void>(const ProScreen()),
-                    ),
-                    child: const Text('Explore Pro'),
-                  ),
-                ],
-              ),
+            const ProFeatureIntro(
+              icon: Icons.assessment_outlined,
+              title: 'Financial reports',
+              description: 'Review income, spending, accounts and categories for a selected date range, then save a private PDF.',
+              example: 'Create a monthly spending report for yourself, or share an account summary without handing over your full ledger.',
+              freeNote: 'Your existing CSV and ledger exports remain free.',
             )
           else ...[
             MoneyCard(

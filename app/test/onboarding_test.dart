@@ -191,7 +191,7 @@ void main() {
   Future<void> leavePro(WidgetTester tester) async {
     await waitFor(tester, () => shows('Try Pro features'));
     expect(find.text('Free forever'), findsNothing);
-    await tester.tap(find.text('Continue'));
+    await tester.tap(find.text('Continue with Free'));
   }
 
   Future<SharedPreferences> prefs() => SharedPreferences.getInstance();
@@ -217,7 +217,9 @@ void main() {
       await tester.tap(find.text('Continue'));
       await waitFor(tester, () => shows('Sync and back up'));
       expect(find.text('Sign in with Google'), findsOneWidget);
+      expect(find.text('Continue without signing in'), findsOneWidget);
       expect(find.byKey(const Key('activate-pro-preview')), findsNothing);
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Sign in with Google'));
       await waitFor(tester, () => shows('Not now'));
       await tester.tap(find.text('Not now'));
@@ -288,7 +290,7 @@ void main() {
     );
 
     expect(shows('No subscription starts here'), isTrue);
-    await tester.tap(find.text('Continue'));
+    await tester.tap(find.text('Continue with Free'));
     await waitFor(tester, () => shows('Sync and back up'));
     expect(find.text('Sign in with Google'), findsOneWidget);
     expect(find.byKey(const Key('activate-pro-preview')), findsNothing);

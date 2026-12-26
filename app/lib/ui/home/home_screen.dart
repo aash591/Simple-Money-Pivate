@@ -1,3 +1,4 @@
+import '../../data/platform_info.dart';
 import '../../data/community/community_fixes.dart';
 
 import 'dart:async';
@@ -703,7 +704,9 @@ class _HomeScreenState extends State<HomeScreen>
       transactionStore: widget.transactionStore,
     );
     // Just after something went well is the one moment worth asking.
-    if (mounted) await maybeAskForReview(context, savesBefore: saves);
+    if (mounted && isAndroidPlatform) {
+      await maybeAskForReview(context, savesBefore: saves);
+    }
   }
 
   void _backToHome() => _selectTab(0);
@@ -757,6 +760,7 @@ class _HomeScreenState extends State<HomeScreen>
           child: PageMotionContent(
             child: _tabBody([
               HomeDashboard(
+                onAddTransaction: _openMoneyEntry,
                 proPromotion: _promoPlan == null
                     ? null
                     : ProPromotionCard(

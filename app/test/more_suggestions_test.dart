@@ -39,8 +39,17 @@ void main() {
     );
     expect(find.text('AI suggestions'), findsOneWidget);
     expect(find.text('AI assistant'), findsOneWidget);
-    // Pro is offered in one slim row under the profile card.
+    // Free tools lead; optional planning and Pro are discoverable but do
+    // not displace the day-to-day ledger.
     expect(find.text('SimpleMoney Pro'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text('Accounts')).dy,
+      lessThan(tester.getTopLeft(find.text('Spending insights')).dy),
+    );
+    expect(
+      tester.getTopLeft(find.text('Tools')).dy,
+      lessThan(tester.getTopLeft(find.text('SimpleMoney Pro')).dy),
+    );
     // Shared fixes now lives in Settings, not here.
     expect(find.text('Community rules'), findsNothing);
   });

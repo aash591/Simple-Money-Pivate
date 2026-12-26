@@ -23,7 +23,7 @@ import '../../components/money_amount_text.dart';
 import '../../components/segmented_pill.dart';
 import '../../transactions/transaction_sheet.dart';
 import '../loans/loan_detail_screen.dart';
-import '../pro/pro_screen.dart';
+import '../pro/pro_feature_intro.dart';
 import '../recurring/recurring_payment_detail_screen.dart';
 
 class CashFlowForecastScreen extends StatefulWidget {
@@ -51,11 +51,18 @@ class CashFlowForecastScreen extends StatefulWidget {
 
 class _CashFlowForecastScreenState extends State<CashFlowForecastScreen> {
   final _pro = ProController.instance;
+  late bool _unlocked = _pro.featuresUnlocked;
+  void _entitlementChanged() {
+    final unlocked = _pro.featuresUnlocked;
+    if (_unlocked == unlocked) return;
+    _unlocked = unlocked;
+    _changed();
+  }
+
   late final repository = CashFlowForecastRepository(
     widget.transactions.repository.database,
   );
   late final changes = Listenable.merge([
-    _pro,
     widget.accounts,
     widget.categories,
     widget.transactions,
@@ -93,6 +100,8 @@ class _CashFlowForecastScreenState extends State<CashFlowForecastScreen> {
   @override
   void initState() {
     super.initState();
+    _unlocked = _pro.featuresUnlocked;
+    _pro.addListener(_entitlementChanged);
     changes.addListener(_changed);
   }
 
@@ -123,6 +132,7 @@ class _CashFlowForecastScreenState extends State<CashFlowForecastScreen> {
   @override
   void dispose() {
     _refresh?.cancel();
+    _pro.removeListener(_entitlementChanged);
     changes.removeListener(_changed);
     super.dispose();
   }
@@ -164,11 +174,10 @@ class _CashFlowForecastScreenState extends State<CashFlowForecastScreen> {
     child: !_pro.featuresUnlocked
         ? _locked(context)
         : FutureBuilder<CashFlowForecast>(
+            key: ValueKey(_revision),
             future: _data,
             builder: (context, snapshot) {
-              final d = snapshot.connectionState == ConnectionState.done
-                  ? snapshot.data
-                  : null;
+              final d = snapshot.data;
               return ListView(
                 padding: EdgeInsets.fromLTRB(
                   18,
@@ -222,6 +231,8 @@ class _CashFlowForecastScreenState extends State<CashFlowForecastScreen> {
                       child: Center(child: CircularProgressIndicator()),
                     )
                   else ...[
+                    if (snapshot.connectionState == ConnectionState.waiting)
+                      const LinearProgressIndicator(),
                     CurrencyNotice(
                       scope: d.scope,
                       missing: d.missingCurrencies,
@@ -256,39 +267,13 @@ class _CashFlowForecastScreenState extends State<CashFlowForecastScreen> {
 
   Widget _locked(BuildContext context) => ListView(
     padding: const EdgeInsets.all(18),
-    children: [
-      MoneyCard(
-        featured: true,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Icon(
-              Icons.show_chart_rounded,
-              color: Theme.of(context).colorScheme.primary,
-              size: 34,
-            ),
-            const SizedBox(height: 12),
-            Text(
-              'Plan the next few weeks',
-              style: Theme.of(context).textTheme.headlineSmall,
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              'See how confirmed bills, incoming payments and historical spending could affect your available cash over 30, 60 or 90 days. Calculated locally.',
-            ),
-            const SizedBox(height: 16),
-            FilledButton(
-              onPressed: () =>
-                  Navigator.of(context)
-                      .push(FeatureRoute<void>(const ProScreen())),
-              child: const Text('Explore Pro'),
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              'Your balances, transactions and existing charts stay available for free.',
-            ),
-          ],
-        ),
+    children: const [
+      ProFeatureIntro(
+        icon: Icons.show_chart_rounded,
+        title: 'Plan the next few weeks',
+        description: 'See how scheduled payments and optional spending estimates could affect your available cash in 30, 60 or 90 days.',
+        example: 'Check whether rent and an EMI fall before your next salary, and see the lowest projected cash balance.',
+        freeNote: 'Your balances, transactions and existing charts stay available for free.',
       ),
     ],
   );

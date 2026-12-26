@@ -187,11 +187,12 @@ class MoreScreen extends StatelessWidget {
       return MenuRow(
         icon: Icons.workspace_premium_rounded,
         tint: menuProTint,
-        highlight: true,
         title: 'SimpleMoney Pro',
         subtitle: pro.previewActive
             ? 'Preview · ${hours > 0 ? '$hours h' : 'Under 1 h'} left'
-            : null,
+            : pro.isPro
+            ? 'Membership and purchases'
+            : 'Optional extras and plans',
         onTap: () =>
             Navigator.of(context).push(FeatureRoute<void>(const ProScreen())),
       );
@@ -226,75 +227,9 @@ class MoreScreen extends StatelessWidget {
                   child: _ProfileCard(sync: syncController, text: text),
                 ),
                 const SizedBox(height: appCardGap),
-                // Pro always sits in its own slim row under the profile,
-                // bought or not.
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 24),
-                  child: MenuGroup(children: [_proRow(context)]),
-                ),
                 MenuGroup(
-                  label: 'Money',
+                  label: 'Manage money',
                   children: [
-                    MenuRow(
-                      icon: Icons.insights_rounded,
-                      title: 'Spending insights',
-                      proBadge: ProController.instance.featureLimitsEnabled,
-                      onTap: () => Navigator.of(context).push(
-                        FeatureRoute<void>(
-                          SpendingInsightsScreen(
-                            accountStore: store,
-                            categoryStore: categoryStore,
-                            transactionStore: transactionStore,
-                            recurringStore: recurringPaymentStore,
-                            budgetStore: budgetStore,
-                          ),
-                        ),
-                      ),
-                    ),
-                    MenuRow(
-                      icon: Icons.assessment_outlined,
-                      title: 'Reports',
-                      proBadge: ProController.instance.featureLimitsEnabled,
-                      onTap: () => Navigator.of(context).push(
-                        FeatureRoute<void>(
-                          FinancialReportsScreen(
-                            accounts: store,
-                            transactions: transactionStore,
-                          ),
-                        ),
-                      ),
-                    ),
-                    MenuRow(
-                      icon: Icons.show_chart_rounded,
-                      title: 'Cash-flow forecast',
-                      proBadge: ProController.instance.featureLimitsEnabled,
-                      onTap: () => Navigator.of(context).push(
-                        FeatureRoute<void>(
-                          CashFlowForecastScreen(
-                            accounts: store,
-                            categories: categoryStore,
-                            transactions: transactionStore,
-                            loans: loanStore,
-                            recurring: recurringPaymentStore,
-                          ),
-                        ),
-                      ),
-                    ),
-                    MenuRow(
-                      icon: Icons.savings_rounded,
-                      title: 'Savings goals',
-                      proBadge: ProController.instance.featureLimitsEnabled,
-                      onTap: () => Navigator.of(context).push(
-                        FeatureRoute<void>(
-                          SavingsGoalsScreen(
-                            accounts: store,
-                            repository: SavingsGoalRepository(
-                              transactionStore.repository.database,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
                     MenuRow(
                       icon: Icons.account_balance_wallet_rounded,
                       title: 'Accounts',
@@ -367,8 +302,79 @@ class MoreScreen extends StatelessWidget {
                     MenuRow(
                       icon: Icons.calculate_rounded,
                       title: 'Tools',
+                      subtitle: 'Everyday calculators',
                       onTap: () => Navigator.of(context).push(
                         FeatureRoute<void>(ToolsScreen(debtStore: debtStore)),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 24),
+                MenuGroup(
+                  label: 'Understand & plan',
+                  children: [
+                    MenuRow(
+                      icon: Icons.insights_rounded,
+                      title: 'Spending insights',
+                      subtitle: 'See what changed',
+                      proBadge: ProController.instance.featureLimitsEnabled,
+                      onTap: () => Navigator.of(context).push(
+                        FeatureRoute<void>(
+                          SpendingInsightsScreen(
+                            accountStore: store,
+                            categoryStore: categoryStore,
+                            transactionStore: transactionStore,
+                            recurringStore: recurringPaymentStore,
+                            budgetStore: budgetStore,
+                          ),
+                        ),
+                      ),
+                    ),
+                    MenuRow(
+                      icon: Icons.assessment_outlined,
+                      title: 'Reports',
+                      subtitle: 'Review or share a PDF',
+                      proBadge: ProController.instance.featureLimitsEnabled,
+                      onTap: () => Navigator.of(context).push(
+                        FeatureRoute<void>(
+                          FinancialReportsScreen(
+                            accounts: store,
+                            transactions: transactionStore,
+                          ),
+                        ),
+                      ),
+                    ),
+                    MenuRow(
+                      icon: Icons.show_chart_rounded,
+                      title: 'Cash-flow forecast',
+                      subtitle: 'See upcoming bills and cash',
+                      proBadge: ProController.instance.featureLimitsEnabled,
+                      onTap: () => Navigator.of(context).push(
+                        FeatureRoute<void>(
+                          CashFlowForecastScreen(
+                            accounts: store,
+                            categories: categoryStore,
+                            transactions: transactionStore,
+                            loans: loanStore,
+                            recurring: recurringPaymentStore,
+                          ),
+                        ),
+                      ),
+                    ),
+                    MenuRow(
+                      icon: Icons.savings_rounded,
+                      title: 'Savings goals',
+                      subtitle: 'Track what you are saving for',
+                      proBadge: ProController.instance.featureLimitsEnabled,
+                      onTap: () => Navigator.of(context).push(
+                        FeatureRoute<void>(
+                          SavingsGoalsScreen(
+                            accounts: store,
+                            repository: SavingsGoalRepository(
+                              transactionStore.repository.database,
+                            ),
+                          ),
+                        ),
                       ),
                     ),
                   ],
@@ -409,6 +415,7 @@ class MoreScreen extends StatelessWidget {
                 MenuGroup(
                   label: 'App',
                   children: [
+                    _proRow(context),
                     MenuRow(
                       icon: Icons.settings_rounded,
                       title: 'Settings',
@@ -506,7 +513,7 @@ class _ProfileCard extends StatelessWidget {
         ? 'Google Drive connected'
         : email != null
         ? 'Sync is off'
-        : 'Sign in with Google';
+        : 'Back up to Google Drive';
     void openSync() =>
         Navigator.of(context)
             .push(FeatureRoute<void>(SyncScreen(controller: sync)));
@@ -515,7 +522,7 @@ class _ProfileCard extends StatelessWidget {
     final error = sync?.actionError ?? status?.error;
     final last = status?.lastSynced;
     final detail = !enabled
-        ? null
+        ? (loading ? null : 'Your money is saved on this device')
         : busy
         ? 'Syncing…'
         : blocked
@@ -551,7 +558,8 @@ class _ProfileCard extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          name ?? 'Your profile',
+                          name ??
+                              (email == null ? 'Your data' : 'Your profile'),
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: text.titleLarge,

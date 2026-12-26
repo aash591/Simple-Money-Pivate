@@ -304,6 +304,21 @@ void main() {
     client.close();
   });
 
+  test(
+    'starting a preview does not change the unsaved default appearance',
+    () async {
+      final appearance = AppearanceController();
+      addTearDown(appearance.dispose);
+      await appearance.restore();
+      expect(appearance.style, AppStyle.simple);
+      expect(await pro.startLocalPreview(), isTrue);
+      await Future<void>.delayed(Duration.zero);
+      await appearance.restore();
+      expect(appearance.style, AppStyle.simple);
+      expect(pro.isPro, isFalse);
+    },
+  );
+
   test('preview access separate from purchase; selected appearance saved, hidden after expiry and restored for paid account', () async {
     final record = await LocalProPreviewStore.start(now);
     final settings = AppearanceController();

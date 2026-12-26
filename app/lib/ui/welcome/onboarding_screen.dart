@@ -622,7 +622,11 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       child: SizedBox(
         width: double.infinity,
         child: PillButton(
-          label: 'Continue',
+          label:
+              ProController.instance.featuresUnlocked ||
+                  ProController.instance.isPro
+              ? 'Continue'
+              : 'Continue with Free',
           onPressed: ProController.instance.activatingLocalPreview
               ? null
               : _next,
@@ -729,14 +733,19 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                     onPressed: _connect,
                   ),
                 )
-              else if (sync.supported)
+              else if (sync.supported) ...[
                 GoogleSignInButton(
                   label: 'Sign in with Google',
                   busy: busy,
                   busyLabel: sync.restoring ? 'Restoring your data…' : null,
                   onPressed: _connect,
-                )
-              else
+                ),
+                const SizedBox(height: 6),
+                TextButton(
+                  onPressed: busy ? null : _next,
+                  child: const Text('Continue without signing in'),
+                ),
+              ] else
                 SizedBox(
                   width: double.infinity,
                   child: PillButton(

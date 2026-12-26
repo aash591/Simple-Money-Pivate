@@ -11,7 +11,6 @@ import '../../theme/app_typography.dart';
 import 'home_card.dart';
 import '../../components/private_amount.dart';
 import '../../components/animated_amount.dart';
-import '../../components/empty_chart_preview.dart';
 import '../../components/settled_progress.dart';
 
 /// The month at a glance: what was saved, the money in and out behind it,
@@ -72,28 +71,19 @@ class OverviewCard extends StatelessWidget {
                     ],
                   ),
                   const SizedBox(height: 12),
-                  if (empty)
-                    // Nothing this month yet: the card as it will look.
-                    EmptyChartPreview(
-                      title: 'Nothing recorded yet.',
-                      message:
-                          'Add income or an expense to see your month at a '
-                          'glance.',
-                      sample: _summary(
-                        context,
-                        net: 124000,
-                        income: 300000,
-                        spent: 176000,
-                        sample: true,
-                      ),
-                    )
-                  else
-                    _summary(
-                      context,
-                      net: net,
-                      income: data.income,
-                      spent: data.spent,
+                  _summary(
+                    context,
+                    net: net,
+                    income: data.income,
+                    spent: data.spent,
+                  ),
+                  if (empty) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      'No income or expenses recorded this month.',
+                      style: theme.textTheme.bodySmall,
                     ),
+                  ],
                 ],
               ),
             ),
@@ -156,43 +146,36 @@ class OverviewCard extends StatelessWidget {
   }
 
   /// The month in one look: the savings, how much of the income went out, and
-  /// the two totals behind it. [sample] draws it with made-up numbers, with
-  /// nothing hidden, for the empty state.
+  /// the two totals behind it.
   Widget _summary(
     BuildContext context, {
     required int net,
     required int income,
     required int spent,
-    bool sample = false,
   }) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final verdict = sample ? null : _verdict(context);
+    final verdict = _verdict(context);
     final hero = AnimatedAmount(
       value: net,
       format: (value) => '${value < 0 ? '-' : ''}${_amount(value.abs())}',
       style: AppTypography.heroAmount.copyWith(color: colors.onSurface),
     );
     // Share of the money in that went out; with none in, all of it did.
-    final spentShare = income <= 0 ? 1.0 : (spent / income).clamp(0.0, 1.0);
+    final spentShare = income <= 0
+        ? (spent > 0 ? 1.0 : 0.0)
+        : (spent / income).clamp(0.0, 1.0);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (sample)
-          FittedBox(
+        PrivateAmount(
+          label: 'Net savings',
+          child: FittedBox(
             fit: BoxFit.scaleDown,
             alignment: Alignment.centerLeft,
             child: hero,
-          )
-        else
-          PrivateAmount(
-            label: 'Net savings',
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
-              child: hero,
-            ),
           ),
+        ),
         const SizedBox(height: 20),
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -222,7 +205,9 @@ class OverviewCard extends StatelessWidget {
         const SizedBox(height: 16),
         // The bar is the month's money in: what went out, then what's left.
         Semantics(
-          label: 'Spent ${(spentShare * 100).round()}% of money in',
+          label: income <= 0
+              ? 'No recorded income'
+              : 'Spent ${(spentShare * 100).round()}% of money in',
           child: SizedBox(
             height: 3,
             child: SettledProgress(

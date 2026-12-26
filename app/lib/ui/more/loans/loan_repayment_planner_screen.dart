@@ -10,7 +10,7 @@ import '../../components/common.dart';
 import '../../components/date_picker_sheet.dart';
 import '../../components/feature_page.dart';
 import '../../components/money_amount_text.dart';
-import '../pro/pro_screen.dart';
+import '../pro/pro_feature_intro.dart';
 import 'loan_widgets.dart';
 
 class LoanRepaymentPlannerScreen extends StatefulWidget {
@@ -110,31 +110,7 @@ class _LoanRepaymentPlannerScreenState
         child: ListView(
           padding: const EdgeInsets.fromLTRB(18, 12, 18, 28),
           children: [
-            if (!_pro.featuresUnlocked)
-              MoneyCard(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text(
-                      'Plan extra repayments',
-                      style: theme.textTheme.titleLarge,
-                    ),
-                    const SizedBox(height: 10),
-                    const Text(
-                      'Compare your existing loan with one-time and regular extra payments. See estimated interest and time saved without recording any payments.',
-                    ),
-                    const SizedBox(height: 12),
-                    FilledButton(
-                      onPressed: () => Navigator.push(
-                        context,
-                        FeatureRoute<void>(const ProScreen()),
-                      ),
-                      child: const Text('Explore Pro'),
-                    ),
-                  ],
-                ),
-              )
-            else if (reason != null)
+            if (reason != null)
               MoneyCard(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -147,6 +123,14 @@ class _LoanRepaymentPlannerScreenState
                     Text(reason),
                   ],
                 ),
+              )
+            else if (!_pro.featuresUnlocked)
+              const ProFeatureIntro(
+                icon: Icons.calculate_outlined,
+                title: 'Plan extra repayments',
+                description: 'Compare your existing loan with one-time or regular extra payments, including estimated interest and time saved.',
+                example: 'See whether paying a little more each month or making one lump-sum payment could shorten your loan.',
+                freeNote: 'Loan tracking and EMI records remain free. Planning does not move or record any money.',
               )
             else ...[
               MoneyCard(
