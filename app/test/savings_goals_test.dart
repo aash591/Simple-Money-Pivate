@@ -939,9 +939,41 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('goal-continue')));
       await tester.pumpAndSettle();
-      expect(find.textContaining('Name your goal'), findsOneWidget);
+      expect(find.text('Give this goal a name.'), findsOneWidget);
       await tester.enterText(find.byKey(const Key('goal-name')), 'Rainy day');
+      await tester.tap(find.byKey(const Key('goal-continue')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('goal-continue')));
+      await tester.pumpAndSettle();
+      expect(find.text('Enter a positive target amount.'), findsOneWidget);
       await tester.enterText(find.byKey(const Key('goal-target')), '400');
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('The goal details you entered will not be saved.'),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Keep editing'));
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const Key('goal-target')))
+            .controller!
+            .text,
+        '400',
+      );
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('Rainy day'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('goal-continue')));
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const Key('goal-target')))
+            .controller!
+            .text,
+        '400',
+      );
       FocusManager.instance.primaryFocus?.unfocus();
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('goal-continue')));
@@ -1220,6 +1252,8 @@ void main() {
       await tester.tap(find.text('New goal'));
       await tester.pumpAndSettle();
       await tester.enterText(find.byKey(const Key('goal-name')), 'Holiday');
+      await tester.tap(find.byKey(const Key('goal-continue')));
+      await tester.pumpAndSettle();
       await tester.enterText(find.byKey(const Key('goal-target')), '1200');
       FocusManager.instance.primaryFocus?.unfocus();
       await tester.pumpAndSettle();

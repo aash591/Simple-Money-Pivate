@@ -98,6 +98,7 @@ class ActionButtonBar extends StatelessWidget {
     this.secondaryLabel,
     this.onSecondary,
     this.primaryLabel,
+    this.primaryButtonKey,
     this.onPrimary,
     this.primaryColor,
     this.secondaryForegroundColor,
@@ -107,6 +108,7 @@ class ActionButtonBar extends StatelessWidget {
   final String? secondaryLabel;
   final VoidCallback? onSecondary;
   final String? primaryLabel;
+  final Key? primaryButtonKey;
   final VoidCallback? onPrimary;
   final Color? primaryColor;
   final Color? secondaryForegroundColor;
@@ -126,6 +128,7 @@ class ActionButtonBar extends StatelessWidget {
         ),
       if (primaryLabel != null)
         PillButton(
+          key: primaryButtonKey,
           label: primaryLabel!,
           onPressed: onPrimary,
           color: primaryColor,

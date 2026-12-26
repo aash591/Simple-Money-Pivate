@@ -36,6 +36,7 @@ import '../../components/select_icon_screen.dart';
 import '../../components/transactions/filter_sheets.dart';
 import '../../transactions/transaction_widgets.dart';
 import '../accounts/currency_screen.dart';
+import '../loans/loan_widgets.dart' show LoanNote;
 import '../pro/pro_screen.dart';
 import '../pro/pro_feature_intro.dart';
 
@@ -1123,9 +1124,9 @@ class _GoalEditorState extends State<_GoalEditor> {
   late String _currency;
   late int _digits;
   String? _territory, _error;
-  bool _initialized = false, _saving = false;
+  bool _initialized = false, _saving = false, _cancelAlertOpen = false;
   int _step = 0;
-  static const _stepTitles = ['Goal details', 'Funding', 'Review'];
+  static const _stepTitles = ['Name', 'Target', 'Funding', 'Review'];
 
   String _format(int value) =>
       formatAccountMoney(value, currency: _currency, digits: _digits);
@@ -1179,11 +1180,30 @@ class _GoalEditorState extends State<_GoalEditor> {
   void _advance() {
     if (_saving) return;
     FocusScope.of(context).unfocus();
-    final error = _validation(detailsOnly: _step == 0);
+    final error = _step == 0
+        ? (_name.text.trim().isEmpty ? 'Give this goal a name.' : null)
+        : _validation(detailsOnly: _step == 1);
     setState(() {
       _error = error;
       if (error == null) _step++;
     });
+  }
+
+  Future<void> _cancel() async {
+    if (_saving || _cancelAlertOpen) return;
+    _cancelAlertOpen = true;
+    FocusScope.of(context).unfocus();
+    final discard = await showConfirmationAlert(
+      context,
+      title: 'Are you sure?',
+      message: widget.existing == null
+          ? 'The goal details you entered will not be saved.'
+          : 'Your changes to this goal will not be saved.',
+      cancelLabel: 'Keep editing',
+      confirmLabel: 'Discard',
+    );
+    _cancelAlertOpen = false;
+    if (discard && mounted) Navigator.pop(context);
   }
 
   void _back() {
@@ -1435,37 +1455,50 @@ class _GoalEditorState extends State<_GoalEditor> {
     children: [
       Text(
         title,
+        textAlign: TextAlign.center,
         style: Theme.of(context).textTheme.titleLarge
             ?.copyWith(fontWeight: FontWeight.w700),
       ),
-      const SizedBox(height: 6),
-      Text(caption, style: Theme.of(context).textTheme.bodyMedium),
-      const SizedBox(height: 18),
+      const SizedBox(height: 8),
+      Text(
+        caption,
+        textAlign: TextAlign.center,
+        style: Theme.of(context).textTheme.bodySmall,
+      ),
+      const SizedBox(height: 22),
     ],
   );
 
-  Widget _detailsPage() => _page(0, [
+  Widget _namePage() => _page(0, [
     _heading(
-      'What are you saving for?',
-      'Give your goal a name and target amount.',
+      'Name your goal',
+      'For example, "Emergency fund" or "New laptop".',
     ),
+    TransactionDetailsCard(
+      rows: [
+        TransactionTextRow(
+          key: const Key('goal-name'),
+          controller: _name,
+          icon: Icons.savings_outlined,
+          label: 'Goal name',
+          hintText: 'Type a name',
+          maxLength: 40,
+          onChanged: (_) => setState(() => _error = null),
+          leading: SheetIconTile(child: AppIcon(_icon, size: 30)),
+          onIconTap: _pickIcon,
+          iconTooltip: 'Change goal icon',
+        ),
+      ],
+    ),
+    const LoanNote('Tap the icon to change it.'),
+  ]);
+
+  Widget _targetPage() => _page(1, [
+    _heading('How much do you want to save?', _name.text.trim()),
     MoneyCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          TransactionTextRow(
-            key: const Key('goal-name'),
-            controller: _name,
-            icon: Icons.savings_outlined,
-            label: 'Goal name',
-            hintText: 'e.g. Emergency fund',
-            maxLength: 40,
-            onChanged: (_) => setState(() => _error = null),
-            leading: SheetIconTile(child: AppIcon(_icon, size: 30)),
-            onIconTap: _pickIcon,
-            iconTooltip: 'Change goal icon',
-          ),
-          const SizedBox(height: 12),
           _selector('Currency', _currency, _pickCurrency),
           const SizedBox(height: 12),
           appFormField(
@@ -1498,7 +1531,7 @@ class _GoalEditorState extends State<_GoalEditor> {
 
   Widget _fundingPage() {
     final theme = Theme.of(context);
-    return _page(1, [
+    return _page(2, [
       _heading(
         'Where will you save?',
         '${_name.text.trim()} • ${_format(_targetMinor ?? 0)} target',
@@ -1644,7 +1677,7 @@ class _GoalEditorState extends State<_GoalEditor> {
     final available = account == null
         ? 0
         : (_available(account) - saved).clamp(0, maxSavingsMinor);
-    return _page(2, [
+    return _page(3, [
       _heading('Review your goal', 'Check the details before saving.'),
       MoneyCard(
         child: Column(
@@ -1701,20 +1734,13 @@ class _GoalEditorState extends State<_GoalEditor> {
   }
 
   Widget _page(int index, List<Widget> children) => ListView(
-    padding: const EdgeInsets.fromLTRB(18, 8, 18, 18),
+    padding: const EdgeInsets.fromLTRB(18, 6, 18, 24),
     children: [
       ...children,
-      if (_step == index && _error != null)
-        Padding(
-          padding: const EdgeInsets.only(top: 14),
-          child: Semantics(
-            liveRegion: true,
-            child: Text(
-              _error!,
-              style: TextStyle(color: SheetColors.of(context).expense),
-            ),
-          ),
-        ),
+      if (_step == index && _error != null) ...[
+        const SizedBox(height: 4),
+        LoanNote(_error!, error: true),
+      ],
     ],
   );
 
@@ -1739,7 +1765,7 @@ class _GoalEditorState extends State<_GoalEditor> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(18, 4, 18, 14),
+              padding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -1747,7 +1773,7 @@ class _GoalEditorState extends State<_GoalEditor> {
                     TextSpan(
                       children: [
                         TextSpan(
-                          text: 'Step ${_step + 1} of 3',
+                          text: 'Step ${_step + 1} of ${_stepTitles.length}',
                           style: TextStyle(
                             color: SheetColors.of(context).muted,
                           ),
@@ -1765,7 +1791,7 @@ class _GoalEditorState extends State<_GoalEditor> {
                   ),
                   const SizedBox(height: 8),
                   TweenAnimationBuilder<double>(
-                    tween: Tween(end: (_step + 1) / 3),
+                    tween: Tween(end: (_step + 1) / _stepTitles.length),
                     duration: MediaQuery.disableAnimationsOf(context)
                         ? Duration.zero
                         : const Duration(milliseconds: 320),
@@ -1785,31 +1811,30 @@ class _GoalEditorState extends State<_GoalEditor> {
                 child: PageSlider(
                   index: _step,
                   pages: [
-                    Builder(builder: (_) => _detailsPage()),
+                    Builder(builder: (_) => _namePage()),
+                    Builder(builder: (_) => _targetPage()),
                     Builder(builder: (_) => _fundingPage()),
                     Builder(builder: (_) => _reviewPage()),
                   ],
                 ),
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(18, 8, 18, 12),
-              child: PillButton(
-                key: _step == 2
-                    ? const Key('save-savings-goal')
-                    : const Key('goal-continue'),
-                onPressed: _saving
-                    ? null
-                    : _step == 2
-                    ? _save
-                    : _advance,
-                label: _saving
-                    ? 'Saving...'
-                    : _step == 2
-                    ? (widget.existing == null ? 'Create goal' : 'Save changes')
-                    : 'Continue',
-                loading: _saving,
-              ),
+            ActionButtonBar(
+              secondaryLabel: 'Cancel',
+              onSecondary: _saving ? null : _cancel,
+              primaryButtonKey: _step == _stepTitles.length - 1
+                  ? const Key('save-savings-goal')
+                  : const Key('goal-continue'),
+              onPrimary: _saving
+                  ? null
+                  : _step == _stepTitles.length - 1
+                  ? _save
+                  : _advance,
+              primaryLabel: _saving
+                  ? 'Saving...'
+                  : _step == _stepTitles.length - 1
+                  ? (widget.existing == null ? 'Create goal' : 'Save changes')
+                  : 'Continue',
             ),
           ],
         ),
