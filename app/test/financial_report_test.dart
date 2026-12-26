@@ -25,6 +25,8 @@ import 'package:simple_money/state/account_store.dart';
 import 'package:simple_money/state/category_store.dart';
 import 'package:simple_money/state/pro_controller.dart';
 import 'package:simple_money/state/transaction_store.dart';
+import 'package:simple_money/ui/components/feature_page.dart';
+import 'package:simple_money/ui/components/app_toggle.dart';
 import 'package:simple_money/ui/more/more_screen.dart';
 import 'package:simple_money/ui/more/reports/financial_reports_screen.dart';
 import 'package:simple_money/ui/theme/app_theme.dart';
@@ -194,6 +196,11 @@ void main() {
     expect(p.income, 100000);
     expect(p.expense, 48500);
     expect(p.debt, 4000);
+    expect(p.debtIn, 4000);
+    expect(p.debtOut, 0);
+    expect(p.cashIn, 104000);
+    expect(p.cashOut, 48500);
+    expect(p.netCashFlow, 55500);
     expect(p.adjustments, -500);
     expect(p.internalTransfers, 2);
     expect(p.transferVariance, -1000);
@@ -206,6 +213,7 @@ void main() {
     expect(p.loanPayments, 21000);
     expect(p.categories.fold<int>(0, (n, c) => n + c.amount), p.expense);
     expect(p.netMovement, 54000);
+    expect(p.netCashFlow + p.adjustments + p.transferVariance, p.netMovement);
     expect(p.entries.fold<int>(0, (n, e) => n + e.amount), p.netMovement);
     expect(p.entries.toString(), isNot(contains('SECRET')));
     expect(report.scopeLabel, isNot(contains('SECRET')));
@@ -221,6 +229,10 @@ void main() {
     expect(selected.current.transferOut, 15000);
     expect(selected.current.transferIn, 0);
     expect(selected.current.expense, 36000);
+    expect(selected.current.cashIn, 104000);
+    expect(selected.current.cashOut, 51000);
+    expect(selected.current.netCashFlow, 53000);
+    expect(selected.current.netMovement, 52500);
     expect(selected.scopeLabel, isNot(contains('SECRET')));
     final destination = await repo.load(
       range,
@@ -231,6 +243,43 @@ void main() {
     expect(destination.current.transferIn, 5000);
     expect(destination.current.expense, 2500);
   });
+
+  test('gross debt flows and cross-currency scope reconcile exactly without double counting', () async {
+    await entry(6000, range.start, income: true, cat: debts);
+    await entry(2000, range.start, cat: debts);
+    // USD .50 received and .20 paid; saved rate .01 USD/INR.
+    await entry(50, range.start, income: true, id: foreign, cat: debts);
+    await entry(20, range.start, id: foreign, cat: debts);
+    await entry(1000, range.start, income: true, cat: adjust);
+    await transfer(cash, bank, 5000, 5000);
+    await transfer(cash, foreign, 10000, 90);
+    final all = (await repo.load(range, combined, now: today)).current;
+    expect(all.debtIn, 11000);
+    expect(all.debtOut, 4000);
+    expect(all.debt, 7000);
+    expect(all.cashIn, 11000);
+    expect(all.cashOut, 4000);
+    expect(all.netCashFlow, 7000);
+    expect(all.adjustments, 1000);
+    expect(all.transferVariance, -1000);
+    expect(
+      all.netMovement,
+      all.netCashFlow + all.adjustments + all.transferVariance,
+    );
+    final scoped = (await repo.load(
+      range,
+      inr,
+      accountId: cash,
+      now: today,
+    )).current;
+    expect(scoped.debtIn, 6000);
+    expect(scoped.debtOut, 2000);
+    expect(scoped.transferOut, 15000);
+    expect(scoped.cashOut, 17000);
+    expect(scoped.netCashFlow, -11000);
+    expect(scoped.netMovement, -10000);
+  });
+
   test(
     'missing current FX suppresses export and native scope still exact',
     () async {
@@ -250,6 +299,7 @@ void main() {
     },
   );
   test('equal calendar day prior coverage; today, sparse history and invalid dates', () async {
+    expect(ReportRange.month(today).last, today);
     expect(range.previous.days, range.days);
     expect(range.previous.start, DateTime(2026, 11, 7));
     final empty = await repo.load(range, inr, now: today);
@@ -463,30 +513,73 @@ void main() {
           child: MaterialApp(
             debugShowCheckedModeBanner: false,
             theme: appTheme(Brightness.dark),
-            home: FinancialReportsScreen(
-              accounts: accounts,
-              transactions: transactions,
-              initialScope: inr,
-              now: today,
-              exportPdf: (report, branding) async {
-                exported = report;
-              },
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => TextButton(
+                  onPressed: () => Navigator.of(context).push(
+                    FeatureRoute<void>(
+                      FinancialReportsScreen(
+                        accounts: accounts,
+                        transactions: transactions,
+                        initialScope: inr,
+                        now: today,
+                        exportPdf: (report, branding) async {
+                          exported = report;
+                        },
+                      ),
+                    ),
+                  ),
+                  child: const Text('Open fixture report'),
+                ),
+              ),
             ),
           ),
         ),
       );
-      await waitFor('Income minus spending');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Open fixture report'));
+      await tester.pump();
+      await waitFor('PDF report');
+      expect(find.text('1 Dec 2026 - 25 Dec 2026'), findsOneWidget);
+      Future<void> scrollTop() async {
+        tester
+            .state<ScrollableState>(find.byType(Scrollable).first)
+            .position
+            .jumpTo(0);
+        await tester.pumpAndSettle();
+      }
+
+      await scrollTop();
+      await capture('phone-scope');
       await tester.scrollUntilVisible(
-        find.text('Income minus spending'),
+        find.text('PDF report'),
         170,
         scrollable: find.byType(Scrollable).first,
       );
       await tester.pumpAndSettle();
       await capture('phone-dark');
+      expect(find.text('Income minus spending'), findsNothing);
+      expect(find.text('Categories'), findsNothing);
+      expect(find.text('Recorded cash flow'), findsOneWidget);
       tester.view.physicalSize = const Size(1200, 900);
       tester.platformDispatcher.textScaleFactorTestValue = 1;
       await tester.pumpAndSettle();
+      await scrollTop();
       await capture('wide-dark');
+      expect(
+        tester.getTopLeft(find.text('PDF report')).dy,
+        lessThan(tester.getTopLeft(find.text('Recorded cash flow')).dy),
+      );
+      expect(find.text('Money in'), findsOneWidget);
+      expect(find.text('Money out'), findsOneWidget);
+      expect(find.text('Net recorded movement'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Recorded cash flow'),
+        230,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      await capture('wide-cash-flow');
       expect(exported, isNull);
       await tester.scrollUntilVisible(
         find.text('Save / share PDF'),
@@ -500,16 +593,13 @@ void main() {
       expect(exported, isNotNull);
       expect(exported!.includesEntries, isFalse);
       expect(exported!.current.entries, isEmpty);
-      final tile = find.widgetWithText(
-        CheckboxListTile,
-        'Include entry details',
-      );
+      final tile = find.widgetWithText(AppToggleTile, 'Include entry details');
       await tester.ensureVisible(tile);
       await tester.pumpAndSettle();
       await tester.tap(tile);
       await tester.pump();
-      await waitFor('Income minus spending');
-      expect(tester.widget<CheckboxListTile>(tile).value, isTrue);
+      await waitFor('PDF report');
+      expect(tester.widget<AppToggleTile>(tile).value, isTrue);
       await tester.scrollUntilVisible(
         find.text('Save / share PDF'),
         250,
@@ -521,6 +611,28 @@ void main() {
       await tester.pumpAndSettle();
       expect(exported!.includesEntries, isTrue);
       expect(exported!.current.entries, isNotEmpty);
+      await scrollTop();
+      await tester.tap(find.text('This month'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Last 30 days'));
+      await tester.pump();
+      await waitFor('PDF report');
+      await scrollTop();
+      await tester.ensureVisible(find.text('All accounts'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('All accounts'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Second bank'));
+      await tester.pump();
+      await waitFor('PDF report');
+      await tester.ensureVisible(find.text('Save / share PDF'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save / share PDF'));
+      await tester.pumpAndSettle();
+      expect(exported!.range.days, 30);
+      expect(exported!.range.last, today);
+      expect(exported!.account?.id, bank);
+      expect(exported!.scopeLabel, isNot(contains('Second bank')));
       expect(tester.takeException(), isNull);
     },
   );

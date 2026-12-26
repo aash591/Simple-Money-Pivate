@@ -11,14 +11,19 @@ import '../../../state/account_store.dart';
 import '../../../state/main_currency_controller.dart';
 import '../../../state/pro_controller.dart';
 import '../../../state/transaction_store.dart';
+import '../../components/action_buttons.dart';
 import '../../components/app_form_controls.dart';
+import '../../components/glass_button.dart';
 import '../../components/app_toast.dart';
+import '../../components/app_toggle.dart';
 import '../../components/choice_list_sheet.dart';
 import '../../components/common.dart';
 import '../../components/date_picker_sheet.dart';
 import '../../components/feature_page.dart';
 import '../../components/money_amount_text.dart';
 import '../pro/pro_feature_intro.dart';
+
+enum _ReportPreset { thisMonth, lastMonth, last30, yearToDate, custom }
 
 class FinancialReportsScreen extends StatefulWidget {
   const FinancialReportsScreen({
@@ -55,15 +60,12 @@ class _FinancialReportsScreenState extends State<FinancialReportsScreen> {
   late final changes = Listenable.merge([widget.accounts, widget.transactions]);
   DateTime get now => widget.now ?? DateTime.now();
   late ReportRange _range = ReportRange.month(now);
+  _ReportPreset _preset = _ReportPreset.thisMonth;
   int _account = 0;
   CurrencyScope? _scope;
   Future<FinancialReport>? _data;
   String? _key;
-  bool _entries = false,
-      _branding = true,
-      _exporting = false,
-      _details = false,
-      _allCategories = false;
+  bool _entries = false, _branding = true, _exporting = false;
   String? _error;
   Timer? _reloadTimer;
   List<SingleCurrency> get singles => widget.accounts.allAccounts
@@ -162,8 +164,48 @@ class _FinancialReportsScreenState extends State<FinancialReportsScreen> {
       );
       return;
     }
-    _filters(() => _range = next);
+    _filters(() {
+      _range = next;
+      _preset = _ReportPreset.custom;
+    });
   }
+
+  void _choosePreset(_ReportPreset choice) {
+    final today = ReportRange.day(now);
+    final end = ReportRange.shift(today, 1);
+    _filters(() {
+      _preset = choice;
+      _range = switch (choice) {
+        _ReportPreset.thisMonth => ReportRange.month(now),
+        _ReportPreset.lastMonth => ReportRange(
+          DateTime(today.year, today.month - 1),
+          DateTime(today.year, today.month),
+        ),
+        _ReportPreset.last30 => ReportRange(ReportRange.shift(end, -30), end),
+        _ReportPreset.yearToDate => ReportRange(DateTime(today.year), end),
+        _ReportPreset.custom => _range,
+      };
+    });
+  }
+
+  Widget _dateControl(bool start) => GlassButton(
+    height: 54,
+    onPressed: () => _date(start),
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          start ? 'From' : 'To',
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+        Text(
+          DateFormat('d MMM yy').format(start ? _range.start : _range.last),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+      ],
+    ),
+  );
 
   Future<void> _export(FinancialReport report) async {
     if (_exporting || !_pro.featuresUnlocked || !report.current.complete)
@@ -212,8 +254,8 @@ class _FinancialReportsScreenState extends State<FinancialReportsScreen> {
             const ProFeatureIntro(
               icon: Icons.assessment_outlined,
               title: 'Financial reports',
-              description: 'Review income, spending, accounts and categories for a selected date range, then save a private PDF.',
-              example: 'Create a monthly spending report for yourself, or share an account summary without handing over your full ledger.',
+              description: 'Reconcile money movements for a selected account and date range, then save a private PDF.',
+              example: 'See how debt, transfers and corrections affect recorded balances, then share only the report details you choose.',
               freeNote: 'Your existing CSV and ledger exports remain free.',
             )
           else ...[
@@ -221,50 +263,49 @@ class _FinancialReportsScreenState extends State<FinancialReportsScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text('Report period', style: theme.textTheme.titleMedium),
+                  Text('Report scope', style: theme.textTheme.titleMedium),
                   const SizedBox(height: 10),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 4,
-                    children: [
-                      OutlinedButton(
-                        onPressed: () =>
-                            _filters(() => _range = ReportRange.month(now)),
-                        child: const Text('This month'),
+                  AppChoiceField<_ReportPreset>(
+                    label: 'Period',
+                    value: _preset,
+                    items: const [
+                      ChoiceItem(
+                        value: _ReportPreset.thisMonth,
+                        icon: Icon(Icons.calendar_month_outlined),
+                        label: 'This month',
+                        subtitle: 'Through today',
                       ),
-                      OutlinedButton(
-                        onPressed: () => _filters(
-                          () => _range = ReportRange(
-                            DateTime(now.year, now.month - 1),
-                            DateTime(now.year, now.month),
-                          ),
-                        ),
-                        child: const Text('Last month'),
+                      ChoiceItem(
+                        value: _ReportPreset.lastMonth,
+                        icon: Icon(Icons.calendar_month_outlined),
+                        label: 'Last month',
+                      ),
+                      ChoiceItem(
+                        value: _ReportPreset.last30,
+                        icon: Icon(Icons.date_range_outlined),
+                        label: 'Last 30 days',
+                        subtitle: 'Including today',
+                      ),
+                      ChoiceItem(
+                        value: _ReportPreset.yearToDate,
+                        icon: Icon(Icons.calendar_today_outlined),
+                        label: 'Year to date',
+                        subtitle: 'Through today',
+                      ),
+                      ChoiceItem(
+                        value: _ReportPreset.custom,
+                        icon: Icon(Icons.edit_calendar_outlined),
+                        label: 'Custom dates',
                       ),
                     ],
+                    onChanged: _choosePreset,
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 10),
                   Row(
                     children: [
-                      Expanded(
-                        child: OutlinedButton(
-                          onPressed: () => _date(true),
-                          child: Text(
-                            'From\n${DateFormat('d MMM yy').format(_range.start)}',
-                            textAlign: TextAlign.center,
-                          ),
-                        ),
-                      ),
+                      Expanded(child: _dateControl(true)),
                       const SizedBox(width: 8),
-                      Expanded(
-                        child: OutlinedButton(
-                          onPressed: () => _date(false),
-                          child: Text(
-                            'To\n${DateFormat('d MMM yy').format(_range.last)}',
-                            textAlign: TextAlign.center,
-                          ),
-                        ),
-                      ),
+                      Expanded(child: _dateControl(false)),
                     ],
                   ),
                   const SizedBox(height: 12),
@@ -371,13 +412,21 @@ class _FinancialReportsScreenState extends State<FinancialReportsScreen> {
 
   Widget _preview(FinancialReport report) {
     final theme = Theme.of(context), p = report.current;
+    final muted = theme.colorScheme.onSurfaceVariant;
     String money(int v) => reportMoney(report, v);
     Widget row(String label, int value, {bool strong = false}) => Padding(
       padding: const EdgeInsets.symmetric(vertical: 5),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Expanded(child: Text(label, style: theme.textTheme.bodyMedium)),
+          Expanded(
+            child: Text(
+              label,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                fontWeight: strong ? FontWeight.w700 : FontWeight.w400,
+              ),
+            ),
+          ),
           const SizedBox(width: 12),
           Expanded(
             child: MoneyAmountText(
@@ -391,7 +440,40 @@ class _FinancialReportsScreenState extends State<FinancialReportsScreen> {
         ],
       ),
     );
-    Widget section(String title, List<Widget> children) => MoneyCard(
+    Widget caption(String value) => Text(
+      value,
+      style: theme.textTheme.bodySmall?.copyWith(color: muted, height: 1.4),
+    );
+    Widget subtotal(String name) => Padding(
+      padding: const EdgeInsets.only(top: 12, bottom: 4),
+      child: Text(
+        name,
+        style: theme.textTheme.titleSmall?.copyWith(
+          color: muted,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
+    Widget divider() => const Divider(height: 16);
+    Widget total(String label, int value) => Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        caption(label),
+        const SizedBox(height: 4),
+        MoneyAmountText(
+          money(value),
+          style: theme.textTheme.titleLarge?.copyWith(
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      ],
+    );
+    Widget section(
+      String title,
+      List<Widget> children, {
+      bool featured = false,
+    }) => MoneyCard(
+      featured: featured,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -404,162 +486,115 @@ class _FinancialReportsScreenState extends State<FinancialReportsScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        MoneyCard(
-          featured: true,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('Income minus spending', style: theme.textTheme.bodyMedium),
-              const SizedBox(height: 6),
-              MoneyAmountText(
-                money(p.netIncome),
-                style: theme.textTheme.headlineMedium?.copyWith(
-                  fontWeight: FontWeight.w700,
-                ),
+        // The PDF, rather than another spending dashboard, is the primary
+        // action. Its category totals and comparison remain in the document.
+        section('PDF report', [
+          Text(reportDates(report.range), style: theme.textTheme.titleSmall),
+          caption(report.scopeLabel),
+          const SizedBox(height: 8),
+          caption(
+            'Category totals, cash flow and comparison when available. Created on your device.',
+          ),
+          const SizedBox(height: 12),
+          PillButton(
+            onPressed: _exporting ? null : () => _export(report),
+            loading: _exporting,
+            label: _exporting ? 'Preparing PDF...' : 'Save / share PDF',
+          ),
+          ListTileTheme(
+            data: const ListTileThemeData(contentPadding: EdgeInsets.zero),
+            child: AppToggleTile(
+              title: const Text('Include entry details'),
+              subtitle: const Text(
+                'Dates, types, categories and amounts only.',
               ),
-              const SizedBox(height: 8),
-              row('Income', p.income),
-              row('Spending', p.expense),
-              Text(reportDates(report.range), style: theme.textTheme.bodySmall),
-              if (p.count == 0)
-                const Text(
-                  'No recorded entries. That does not establish no money moved.',
-                ),
-            ],
+              value: _entries,
+              onChanged: _exporting
+                  ? null
+                  : (v) => _filters(() => _entries = v),
+            ),
           ),
-        ),
+          if (report.includesEntries)
+            caption('${p.entries.length} entries in the PDF'),
+          ListTileTheme(
+            data: const ListTileThemeData(contentPadding: EdgeInsets.zero),
+            child: AppToggleTile(
+              title: const Text('Simple Money branding'),
+              value: _branding,
+              onChanged: _exporting
+                  ? null
+                  : (v) => setState(() => _branding = v),
+            ),
+          ),
+        ]),
         const SizedBox(height: 14),
-        section('Money movement', [
-          row('Net movement', p.netMovement, strong: true),
-          Text(
-            'Includes movements that are not income or spending.',
-            style: theme.textTheme.bodySmall,
+        section('Recorded cash flow', [
+          caption(
+            'Net before balance corrections and internal transfer differences',
           ),
-          TextButton.icon(
-            onPressed: () => setState(() => _details = !_details),
-            icon: Icon(_details ? Icons.expand_less : Icons.expand_more),
-            label: Text(_details ? 'Hide breakdown' : 'See breakdown'),
+          const SizedBox(height: 6),
+          MoneyAmountText(
+            money(p.netCashFlow),
+            style: theme.textTheme.headlineMedium?.copyWith(
+              fontWeight: FontWeight.w700,
+            ),
           ),
-          if (_details) ...[
-            row('Debt / loan movement', p.debt),
-            row('Balance corrections', p.adjustments),
-            row('Transfers in', p.transferIn),
-            row('Transfers out', -p.transferOut),
-            row('Internal transfer differences', p.transferVariance),
-            Text(
-              'Internal transfers cancel except differences in recorded or converted amounts. Opening balances and changes not recorded as entries are not included.',
-              style: theme.textTheme.bodySmall,
+          if (p.count == 0) ...[
+            const SizedBox(height: 8),
+            caption(
+              'No recorded entries in this period. This does not establish that no money moved.',
             ),
           ],
-        ]),
-        const SizedBox(height: 14),
-        section('Previous ${report.range.days} days', [
-          if (report.comparable) ...[
-            Text(
-              reportDates(report.range.previous),
-              style: theme.textTheme.bodySmall,
-            ),
-            row('Previous spending', report.previous.expense),
-            row(
-              'Spending change',
-              p.expense - report.previous.expense,
-              strong: true,
-            ),
-            row('Previous income', report.previous.income),
-            row(
-              'Income change',
-              p.income - report.previous.income,
-              strong: true,
-            ),
-          ] else
-            Text(report.comparisonNote),
-        ]),
-        if (p.categories.isNotEmpty || p.incomeCategories.isNotEmpty) ...[
-          const SizedBox(height: 14),
-          section('Categories', [
-            if (p.categories.isNotEmpty) ...[
-              Text('Spending', style: theme.textTheme.bodySmall),
-              for (final c
-                  in (_allCategories ? p.categories : p.categories.take(5)))
-                row(c.name, c.amount),
+          const SizedBox(height: 12),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: total('Money in', p.cashIn)),
+              const SizedBox(width: 12),
+              Expanded(child: total('Money out', p.cashOut)),
             ],
-            if (p.incomeCategories.isNotEmpty) ...[
-              const SizedBox(height: 8),
-              Text('Income', style: theme.textTheme.bodySmall),
-              for (final c
-                  in (_allCategories
-                      ? p.incomeCategories
-                      : p.incomeCategories.take(5)))
-                row(c.name, c.amount),
-            ],
-            if (p.categories.length > 5 || p.incomeCategories.length > 5)
-              TextButton(
-                onPressed: () =>
-                    setState(() => _allCategories = !_allCategories),
-                child: Text(
-                  _allCategories ? 'Show less' : 'Show all categories',
-                ),
-              ),
-          ]),
-        ],
+          ),
+          divider(),
+          subtotal('Incoming breakdown'),
+          row('Income', p.income),
+          row('Debt / loan money received', p.debtIn),
+          row('Transfers from outside selection', p.transferIn),
+          subtotal('Outgoing breakdown'),
+          row('Spending', p.expense),
+          row('Debt / loan money paid', p.debtOut),
+          row('Transfers outside selection', p.transferOut),
+          divider(),
+          subtotal('Balance movement'),
+          row('Net cash flow', p.netCashFlow, strong: true),
+          row('Balance corrections', p.adjustments),
+          row('Internal transfer differences', p.transferVariance),
+          divider(),
+          row('Net recorded movement', p.netMovement, strong: true),
+          const SizedBox(height: 6),
+          caption(
+            'Internal transfers cancel within this scope, except amount or currency differences. Corrections are not cash flows. Opening balances and unrecorded changes are excluded. Not a bank statement.',
+          ),
+        ], featured: true),
         if (p.loanPayments > 0) ...[
           const SizedBox(height: 14),
-          section('Loan payments', [
-            row('Included in spending', p.loanPayments, strong: true),
+          section('Loan payments included in spending', [
             row('Principal', p.loanPrincipal),
             row('Interest', p.loanInterest),
             row('Fees', p.loanFees),
             if (p.loanUnsplit > 0) row('No verified breakdown', p.loanUnsplit),
-            const Text('Loan-only records are excluded. No double counting.'),
+            divider(),
+            row('Total loan payments', p.loanPayments, strong: true),
+            caption(
+              'These payments are already counted in outflows. Loan-only records are excluded.',
+            ),
           ]),
         ],
         if (report.scope is CombinedCurrency) ...[
           const SizedBox(height: 12),
-          Text(
+          caption(
             'Combined values use saved exchange rates${(report.scope as CombinedCurrency).rateDate == null ? '' : ' dated ${DateFormat.yMMMd().format((report.scope as CombinedCurrency).rateDate!)}'}; not historical exchange rates.',
-            style: theme.textTheme.bodySmall,
           ),
         ],
-        const SizedBox(height: 14),
-        section('PDF report', [
-          Text(report.scopeLabel, style: theme.textTheme.bodySmall),
-          CheckboxListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Include entry details'),
-            subtitle: const Text(
-              'Date, direction, category and amount. No titles, notes or account names.',
-            ),
-            value: _entries,
-            onChanged: _exporting
-                ? null
-                : (v) => _filters(() => _entries = v ?? false),
-          ),
-          if (report.includesEntries) ...[
-            Text(
-              '${p.entries.length} entries in the PDF',
-              style: theme.textTheme.bodySmall,
-            ),
-            for (final e in p.entries.take(3))
-              row(
-                '${DateFormat('d MMM').format(e.date)} · ${e.kind}\n${e.category}',
-                e.amount,
-              ),
-          ],
-          CheckboxListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Simple Money branding'),
-            value: _branding,
-            onChanged: _exporting
-                ? null
-                : (v) => setState(() => _branding = v ?? true),
-          ),
-          const SizedBox(height: 8),
-          FilledButton.icon(
-            onPressed: _exporting ? null : () => _export(report),
-            icon: const Icon(Icons.picture_as_pdf_outlined),
-            label: Text(_exporting ? 'Preparing PDF...' : 'Save / share PDF'),
-          ),
-        ]),
       ],
     );
   }

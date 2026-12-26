@@ -26,10 +26,7 @@ class ReportRange {
 
   static ReportRange month(DateTime now) {
     final today = day(now);
-    if (today.day == 1) {
-      return ReportRange(today, shift(today, 1));
-    }
-    return ReportRange(DateTime(today.year, today.month), today);
+    return ReportRange(DateTime(today.year, today.month), shift(today, 1));
   }
 }
 
@@ -46,6 +43,8 @@ class ReportPeriod {
   int income = 0,
       expense = 0,
       debt = 0,
+      debtIn = 0,
+      debtOut = 0,
       adjustments = 0,
       transferIn = 0,
       transferOut = 0,
@@ -63,6 +62,12 @@ class ReportPeriod {
   final _categoryExpense = <int, ReportCategory>{};
   final entries = <ReportEntry>[];
   int get netIncome => income - expense;
+
+  /// Gross recorded movements excluding balance corrections and internal
+  /// transfer/FX differences. The latter are reconciled separately.
+  int get cashIn => income + debtIn + transferIn;
+  int get cashOut => expense + debtOut + transferOut;
+  int get netCashFlow => cashIn - cashOut;
   int get netMovement =>
       netIncome +
       debt +
@@ -304,6 +309,11 @@ class FinancialReportRepository {
             label = 'Balance correction';
           } else {
             period.debt += movement;
+            if (credit) {
+              period.debtIn += sent;
+            } else {
+              period.debtOut += sent;
+            }
             label = 'Debt / loan movement';
           }
         } else {

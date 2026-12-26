@@ -125,15 +125,19 @@ List<_PaperRow> _rows(FinancialReport report) {
   String money(int n) => reportMoney(report, n);
   _PaperRow amount(String label, int n) => _PaperRow(label, money(n));
   return [
-    _PaperRow('Money in and out', '', heading: true),
+    _PaperRow('Cash flow in the selected scope', '', heading: true),
     amount('Recorded income', p.income),
-    amount('Recorded spending', p.expense),
-    amount('Income less spending', p.netIncome),
-    _PaperRow('Recorded balance movement', '', heading: true),
-    amount('Debt and loan movements (net)', p.debt),
-    amount('Balance corrections (net)', p.adjustments),
+    amount('Debt and loan inflows', p.debtIn),
     amount('Transfers in from outside scope', p.transferIn),
-    amount('Transfers out of scope', -p.transferOut),
+    amount('Total recorded inflows', p.cashIn),
+    amount('Recorded spending', p.expense),
+    amount('Debt and loan outflows', p.debtOut),
+    amount('Transfers out of scope', p.transferOut),
+    amount('Total recorded outflows', p.cashOut),
+    amount('Net cash flow before corrections', p.netCashFlow),
+    amount('Income less spending (excluding other flows)', p.netIncome),
+    _PaperRow('Reconciliation to recorded balance movement', '', heading: true),
+    amount('Balance corrections (net)', p.adjustments),
     amount('Internal transfer differences', p.transferVariance),
     amount('Net recorded balance movement', p.netMovement),
     _PaperRow(
