@@ -171,7 +171,7 @@ class _SavingsGoalsScreenState extends State<SavingsGoalsScreen> {
             ? EmptyState(
                 icon: Icons.savings_outlined,
                 title: 'Save for something special',
-                message: 'Set a target and a date, then watch your savings grow. Goals track progress without moving money.',
+                message: 'Track a target and deadline. No money moves.',
                 actionLabel: 'New goal',
                 onAction: () => _create(goals),
               )

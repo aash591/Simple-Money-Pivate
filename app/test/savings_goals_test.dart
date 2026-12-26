@@ -844,6 +844,8 @@ void main() {
 
       // Wait for DB I/O in real async zone without allowing infinite spinner settle.
       await render(const Size(320, 740), Brightness.dark, 1.3);
+      await tester.ensureVisible(find.text('New goal'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('New goal'));
       await tester.pumpAndSettle();
       await tester.enterText(find.byKey(const Key('goal-name')), 'Holiday');
