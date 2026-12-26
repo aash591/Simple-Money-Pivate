@@ -22,6 +22,7 @@ class SavedSavingsGoal {
     required this.linkState,
     required this.createdAt,
     required this.updatedAt,
+    this.icon = 'deposit',
     this.accountId,
     this.accountLabel,
     this.linkedBalance,
@@ -30,7 +31,7 @@ class SavedSavingsGoal {
     this.unfundedMinor = 0,
   });
   final int id, digits, targetMinor, recordedMinor, createdAt, updatedAt;
-  final String name, currency;
+  final String name, currency, icon;
   final DateTime? deadline;
   final GoalFunding funding;
   final GoalStatus status;
@@ -98,14 +99,18 @@ class SavingsGoalDraft {
     required this.deadline,
     required this.funding,
     this.accountId,
+    this.icon,
   });
   final String name, currency;
+  final String? icon;
   final int digits, targetMinor, savedMinor;
   final DateTime? deadline;
   final GoalFunding funding;
   final int? accountId;
 
   void validate(DateTime today, {DateTime? previousDeadline}) {
+    if (icon != null && (icon!.trim().isEmpty || icon!.length > 256))
+      throw ArgumentError('Choose a valid icon.');
     if (name.trim().isEmpty || name.trim().length > 40)
       throw ArgumentError('Name your goal (up to 40 characters).');
     if (!RegExp(r'^[A-Z]{3}$').hasMatch(currency) || digits < 0 || digits > 4)

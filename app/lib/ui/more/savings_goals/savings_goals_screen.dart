@@ -32,6 +32,9 @@ import '../../components/feature_page.dart';
 import '../../components/money_amount_text.dart';
 import '../../components/segmented_pill.dart';
 import '../../components/settled_progress.dart';
+import '../../components/select_icon_screen.dart';
+import '../../components/transactions/filter_sheets.dart';
+import '../../transactions/transaction_widgets.dart';
 import '../accounts/currency_screen.dart';
 import '../pro/pro_screen.dart';
 import '../pro/pro_feature_intro.dart';
@@ -355,7 +358,7 @@ class _GoalCard extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  const AppIcon('deposit', size: 46),
+                  AppIcon(goal.icon, size: 46),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(
@@ -686,7 +689,7 @@ class _GoalDetailsState extends State<_GoalDetails> {
           padding: const EdgeInsets.fromLTRB(18, 12, 18, 40),
           children: [
             DetailHero(
-              leading: const AppIcon('deposit', size: 56),
+              leading: AppIcon(g.icon, size: 56),
               title: g.name,
               subtitle: _source(g),
               amount: g.needsRecovery ? 'Unavailable' : _money(g, g.savedMinor),
@@ -1111,6 +1114,7 @@ class _GoalEditor extends StatefulWidget {
 
 class _GoalEditorState extends State<_GoalEditor> {
   late final _name = TextEditingController(text: widget.existing?.name ?? '');
+  late String _icon = widget.existing?.icon ?? 'deposit';
   late final _target = TextEditingController();
   late final _saved = TextEditingController();
   late DateTime? _deadline = widget.existing?.deadline;
@@ -1135,6 +1139,7 @@ class _GoalEditorState extends State<_GoalEditor> {
 
   SavingsGoalDraft _draft({bool detailsOnly = false}) => SavingsGoalDraft(
     name: _name.text,
+    icon: _icon,
     currency: _currency,
     digits: _digits,
     targetMinor: _targetMinor ?? -1,
@@ -1283,6 +1288,43 @@ class _GoalEditorState extends State<_GoalEditor> {
     if (date != null && mounted) setState(() => _deadline = date);
   }
 
+  Future<void> _pickIcon() async {
+    FocusScope.of(context).unfocus();
+    final icon = await Navigator.of(context)
+        .push(FeatureRoute<String>(SelectIconScreen(selectedKey: _icon)));
+    if (icon != null && mounted) setState(() => _icon = icon);
+  }
+
+  Future<void> _pickFundingAccount() async {
+    FocusScope.of(context).unfocus();
+    final result = await pickAccountFilter(
+      context,
+      accounts: _eligible,
+      selected: _account,
+      includeAll: false,
+      canSelect: (a) => !_taken(a.id),
+      accountSubtitle: (a) => [
+        ?a.maskedDigits,
+        _taken(a.id)
+            ? 'Already used by another goal'
+            : _funding == GoalFunding.reserved
+            ? '${formatAccountMoney(_available(a), currency: a.currency, digits: a.digits)} available'
+            : a.formattedBalance,
+      ].join(' • '),
+    );
+    final id = result?.id;
+    if (!mounted ||
+        id == null ||
+        !_eligible.any((a) => a.id == id) ||
+        _taken(id))
+      return;
+    setState(() {
+      if (_account != id) _saved.clear();
+      _account = id;
+      _error = null;
+    });
+  }
+
   bool _taken(int id) {
     final other = widget.allGoals.any(
       (g) =>
@@ -1411,16 +1453,17 @@ class _GoalEditorState extends State<_GoalEditor> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          appFormField(
-            context,
+          TransactionTextRow(
             key: const Key('goal-name'),
             controller: _name,
-            decoration: const InputDecoration(
-              labelText: 'Goal name',
-              hintText: 'e.g. Emergency fund',
-            ),
-            textInputAction: TextInputAction.next,
+            icon: Icons.savings_outlined,
+            label: 'Goal name',
+            hintText: 'e.g. Emergency fund',
             maxLength: 40,
+            onChanged: (_) => setState(() => _error = null),
+            leading: SheetIconTile(child: AppIcon(_icon, size: 30)),
+            onIconTap: _pickIcon,
+            iconTooltip: 'Change goal icon',
           ),
           const SizedBox(height: 12),
           _selector('Currency', _currency, _pickCurrency),
@@ -1515,28 +1558,30 @@ class _GoalEditorState extends State<_GoalEditor> {
                 style: theme.textTheme.bodySmall,
               ),
             ] else ...[
-              AppChoiceField<int>(
-                label: 'Account',
-                value: _account,
-                placeholder: 'Choose a cash or bank account',
-                items: [
-                  for (final a in _eligible)
-                    ChoiceItem(
-                      value: a.id,
-                      icon: const Icon(Icons.account_balance_wallet_outlined),
-                      label: a.name,
-                      subtitle: _taken(a.id)
-                          ? 'Dedicated to another goal'
-                          : _funding == GoalFunding.reserved
-                          ? '${formatAccountMoney(_available(a), currency: a.currency, digits: a.digits)} available'
-                          : a.formattedBalance,
-                      enabled: !_taken(a.id),
-                    ),
-                ],
-                onChanged: (v) => setState(() {
-                  if (_account != v) _saved.clear();
-                  _account = v;
-                }),
+              InkWell(
+                onTap: _pickFundingAccount,
+                borderRadius: BorderRadius.circular(14),
+                child: InputDecorator(
+                  decoration: appFormDecoration(
+                    context,
+                    const InputDecoration(labelText: 'Account'),
+                  ),
+                  child: Row(
+                    children: [
+                      if (_selectedAccount case final account?) ...[
+                        AppIcon(account.icon, size: 30),
+                        const SizedBox(width: 10),
+                      ],
+                      Expanded(
+                        child: Text(
+                          _selectedAccount?.name ??
+                              'Choose a cash or bank account',
+                        ),
+                      ),
+                      const Icon(Icons.unfold_more_rounded),
+                    ],
+                  ),
+                ),
               ),
               if (_funding == GoalFunding.reserved) ...[
                 if (widget.accounts.byId(_account) case final account?)
@@ -1605,7 +1650,7 @@ class _GoalEditorState extends State<_GoalEditor> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            const AppIcon('deposit', size: 54),
+            AppIcon(_icon, size: 54),
             const SizedBox(height: 8),
             Text(
               _name.text.trim(),

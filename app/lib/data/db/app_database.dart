@@ -39,7 +39,7 @@ class AppDatabase extends GeneratedDatabase {
   /// solely so the profile-seed behavior can be verified in tests.
   final bool _seedProfileData;
   @override
-  int get schemaVersion => 62;
+  int get schemaVersion => 63;
   @override
   Iterable<TableInfo<Table, Object?>> get allTables => const [];
   @override
@@ -66,6 +66,7 @@ class AppDatabase extends GeneratedDatabase {
         }
         await _createSavingsGoals();
         await _upgradeSavingsGoalSchema();
+        await _addSavingsGoalIcon();
         if (await _tableExists('sync_state') &&
             await _hasColumn('sync_state', 'applying')) {
           await createSyncTriggers(this, 'savings_goals');
@@ -456,6 +457,9 @@ class AppDatabase extends GeneratedDatabase {
       if (from < 60) await createScopedSyncState(this);
       if (from >= 59 && from < 62) {
         await _upgradeSavingsGoalSchema();
+      }
+      if (from < 63) {
+        await _addSavingsGoalIcon();
         await createSyncTriggers(this, 'savings_goals');
         await _createSavingsGoalGuards();
       }
@@ -482,6 +486,7 @@ class AppDatabase extends GeneratedDatabase {
         status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active','completed','archived')),
         created_at INTEGER NOT NULL,
         updated_at INTEGER NOT NULL,
+        icon TEXT NOT NULL DEFAULT 'deposit',
         CHECK(funding!='manual' OR account_id IS NULL)
       )
     """);
@@ -515,10 +520,18 @@ class AppDatabase extends GeneratedDatabase {
       );
       await _createSavingsGoals();
       await customStatement(
-        'INSERT INTO savings_goals SELECT * FROM savings_goals_legacy',
+        'INSERT INTO savings_goals(id,name,currency,digits,target_minor,saved_minor,deadline,funding,account_id,account_label,status,created_at,updated_at) SELECT id,name,currency,digits,target_minor,saved_minor,deadline,funding,account_id,account_label,status,created_at,updated_at FROM savings_goals_legacy',
       );
       await customStatement('DROP TABLE savings_goals_legacy');
     });
+  }
+
+  Future<void> _addSavingsGoalIcon() async {
+    if (!await _hasColumn('savings_goals', 'icon')) {
+      await customStatement(
+        "ALTER TABLE savings_goals ADD COLUMN icon TEXT NOT NULL DEFAULT 'deposit'",
+      );
+    }
   }
 
   Future<void> _createSavingsGoalGuards() async {

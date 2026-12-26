@@ -222,6 +222,9 @@ Future<AccountSelection?> pickAccountFilter(
   required List<Account> accounts,
   required int? selected,
   Map<String, int> unassigned = const {},
+  bool includeAll = true,
+  bool Function(Account)? canSelect,
+  String Function(Account)? accountSubtitle,
 }) => showAdaptiveSheet<AccountSelection>(
   context,
   floating: true,
@@ -229,6 +232,9 @@ Future<AccountSelection?> pickAccountFilter(
     accounts: accounts,
     selectedId: selected,
     unassigned: unassigned,
+    includeAll: includeAll,
+    canSelect: canSelect,
+    accountSubtitle: accountSubtitle,
   ),
 );
 
@@ -311,7 +317,13 @@ class AccountSheet extends StatelessWidget {
     required this.accounts,
     required this.selectedId,
     this.unassigned = const {},
+    this.includeAll = true,
+    this.canSelect,
+    this.accountSubtitle,
   });
+  final bool includeAll;
+  final bool Function(Account)? canSelect;
+  final String Function(Account)? accountSubtitle;
   final Map<String, int> unassigned;
   final List<Account> accounts;
   final int? selectedId;
@@ -333,33 +345,41 @@ class AccountSheet extends StatelessWidget {
               child: SingleChildScrollView(
                 child: Column(
                   children: [
-                    _AccountOption(
-                      title: 'All accounts',
-                      subtitle: accounts.length == 1
-                          ? '1 account'
-                          : '${accounts.length} accounts',
-                      icon: const AllAccountsIcon(size: 34),
-                      selected: selectedId == null,
-                      onTap: () =>
-                          Navigator.pop(context, const AccountSelection(null)),
-                    ),
-                    for (final account in accounts) ...[
-                      const Padding(
-                        padding: EdgeInsets.only(left: 62),
-                        child: Divider(height: 1),
-                      ),
+                    if (includeAll)
                       _AccountOption(
-                        title: account.name,
-                        subtitle: [
-                          ?account.maskedDigits,
-                          '${account.currency}  ${account.formattedBalance}',
-                        ].join(' · '),
-                        icon: AppIcon(account.icon, size: 34),
-                        selected: selectedId == account.id,
+                        title: 'All accounts',
+                        subtitle: accounts.length == 1
+                            ? '1 account'
+                            : '${accounts.length} accounts',
+                        icon: const AllAccountsIcon(size: 34),
+                        selected: selectedId == null,
                         onTap: () => Navigator.pop(
                           context,
-                          AccountSelection(account.id),
+                          const AccountSelection(null),
                         ),
+                      ),
+                    for (final (index, account) in accounts.indexed) ...[
+                      if (includeAll || index > 0)
+                        const Padding(
+                          padding: EdgeInsets.only(left: 62),
+                          child: Divider(height: 1),
+                        ),
+                      _AccountOption(
+                        title: account.name,
+                        subtitle:
+                            accountSubtitle?.call(account) ??
+                            [
+                              ?account.maskedDigits,
+                              '${account.currency}  ${account.formattedBalance}',
+                            ].join(' · '),
+                        icon: AppIcon(account.icon, size: 34),
+                        selected: selectedId == account.id,
+                        onTap: canSelect?.call(account) == false
+                            ? null
+                            : () => Navigator.pop(
+                                context,
+                                AccountSelection(account.id),
+                              ),
                       ),
                     ],
                     if (unassigned.isNotEmpty) ...[
@@ -437,10 +457,11 @@ class _AccountOption extends StatelessWidget {
   final String subtitle;
   final Widget icon;
   final bool selected;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) => ListTile(
+    enabled: onTap != null,
     leading: SizedBox.square(dimension: 38, child: Center(child: icon)),
     title: Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
     subtitle: Text(subtitle),

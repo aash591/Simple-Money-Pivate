@@ -209,7 +209,7 @@ void main() {
     expect(account.balanceMinor, 25000);
     expect(await TransactionRepository(db).load(), isEmpty);
     final backup = parseLedgerExport(await exportLedger(db));
-    expect(backup.schemaVersion, 62);
+    expect(backup.schemaVersion, 63);
     expect(
       backup.tables['savings_goals']!.every((r) => r['funding'] == 'reserved'),
       isTrue,
@@ -410,6 +410,72 @@ void main() {
     );
   });
 
+  test(
+    'goal icon persists across progress updates, export and v62 migration',
+    () async {
+      final dir = await Directory.systemTemp.createTemp('goal-icon-');
+      addTearDown(() => dir.delete(recursive: true));
+      final path = File('${dir.path}/ledger.sqlite');
+      final old = AppDatabase(NativeDatabase(path), false);
+      final oldRepo = SavingsGoalRepository(old);
+      final id = await oldRepo.save(draft(), now: now);
+      await old.customStatement('DROP VIEW savings_goal_links');
+      await old.customStatement('DROP INDEX savings_goals_account');
+      await old.customStatement(
+        'ALTER TABLE savings_goals RENAME TO old_goal_icon_fixture',
+      );
+      await old.customStatement("""
+      CREATE TABLE savings_goals (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL,
+        currency TEXT NOT NULL, digits INTEGER NOT NULL, target_minor INTEGER NOT NULL,
+        saved_minor INTEGER NOT NULL DEFAULT 0, deadline TEXT,
+        funding TEXT NOT NULL CHECK(funding IN ('manual','linked','reserved')), account_id INTEGER,
+        account_label TEXT, status TEXT NOT NULL DEFAULT 'active', created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL, CHECK(funding!='manual' OR account_id IS NULL))
+    """);
+      await old.customStatement(
+        'INSERT INTO savings_goals SELECT id,name,currency,digits,target_minor,saved_minor,deadline,funding,account_id,account_label,status,created_at,updated_at FROM old_goal_icon_fixture',
+      );
+      await old.customStatement('DROP TABLE old_goal_icon_fixture');
+      await old.customStatement(
+        "CREATE VIEW savings_goal_links AS SELECT account_id,MIN(id) AS goal_id FROM savings_goals WHERE funding='linked' AND status='active' AND account_id IS NOT NULL GROUP BY account_id",
+      );
+      await old.customStatement('PRAGMA user_version=62');
+      await old.close();
+      final upgraded = AppDatabase(NativeDatabase(path), false);
+      addTearDown(upgraded.close);
+      final repo = SavingsGoalRepository(upgraded);
+      final goal = (await repo.load()).single;
+      expect(goal.id, id);
+      expect(goal.icon, 'deposit');
+      SavingsGoalDraft update({String? icon, int? saved}) => SavingsGoalDraft(
+        name: goal.name,
+        currency: goal.currency,
+        digits: goal.digits,
+        targetMinor: goal.targetMinor,
+        savedMinor: saved ?? goal.savedMinor,
+        deadline: goal.deadline,
+        funding: goal.funding,
+        icon: icon,
+      );
+      await repo.save(
+        update(icon: 'laptop'),
+        existing: goal,
+        now: now,
+      );
+      final edited = (await repo.load()).single;
+      expect(edited.icon, 'laptop');
+      await repo.save(update(saved: 500), existing: edited, now: now);
+      expect((await repo.load()).single.icon, 'laptop');
+      expect(
+        parseLedgerExport(await exportLedger(upgraded))
+            .tables['savings_goals']!
+            .single['icon'],
+        'laptop',
+      );
+    },
+  );
+
   test('v60 savings table migration preserves manual and linked data, sync versions and ledger', () async {
     final dir = await Directory.systemTemp.createTemp('savings-goals-v60-');
     addTearDown(() => dir.delete(recursive: true));
@@ -444,7 +510,7 @@ void main() {
         CHECK(funding='linked' OR account_id IS NULL))
     """);
     await old.customStatement(
-      'INSERT INTO savings_goals SELECT * FROM new_goal_fixture',
+      'INSERT INTO savings_goals SELECT id,name,currency,digits,target_minor,saved_minor,deadline,funding,account_id,account_label,status,created_at,updated_at FROM new_goal_fixture',
     );
     await old.customStatement('DROP TABLE new_goal_fixture');
     await old.customStatement(
@@ -536,7 +602,7 @@ void main() {
         updated_at INTEGER NOT NULL, CHECK(funding!='manual' OR account_id IS NULL))
     """);
     await old.customStatement(
-      'INSERT INTO savings_goals SELECT * FROM goal_fixture_v62',
+      'INSERT INTO savings_goals SELECT id,name,currency,digits,target_minor,saved_minor,deadline,funding,account_id,account_label,status,created_at,updated_at FROM goal_fixture_v62',
     );
     await old.customStatement('DROP TABLE goal_fixture_v62');
     await old.customStatement(
@@ -559,7 +625,7 @@ void main() {
     expect(noDate.estimate(now), isNull);
     await goals.save(reserve('Dated', null, 20000), existing: dated, now: now);
     final backup = parseLedgerExport(await exportLedger(upgraded));
-    expect(backup.schemaVersion, 62);
+    expect(backup.schemaVersion, 63);
     expect(
       backup.tables['savings_goals']!.every((g) => g['deadline'] == null),
       isTrue,
@@ -615,7 +681,7 @@ void main() {
     );
     final a = await section(db, 'savings_goals', drive, 2);
     final b = await section(other, 'savings_goals', drive, 2);
-    expect(a.schemaVersion, 62);
+    expect(a.schemaVersion, 63);
     expect(v58Tables.contains('savings_goals'), isFalse);
     expect(a.tables['savings_goals']!.single['name'], 'Phone one');
     await otherSync.mergeSnapshot('source/savings_goals', 2, a);
@@ -704,7 +770,7 @@ void main() {
     final sourceSync = SyncRepository(source);
     expect(await sourceSync.hasLedgerData(), isTrue);
     final backup = parseLedgerExport(await exportLedger(source));
-    expect(backup.schemaVersion, 62);
+    expect(backup.schemaVersion, 63);
     expect(backup.hasLedgerData, isTrue);
     expect(backup.count('savings_goals'), 1);
     await repo.save(draft(name: 'Existing'), now: now);
@@ -744,7 +810,7 @@ void main() {
       await section(other, 'savings_goals', drive, 2);
       final backup = await findLatestBackup(drive);
       expect(backup, isNotNull);
-      expect(backup!.schemaVersion, 62);
+      expect(backup!.schemaVersion, 63);
       expect(backup.count('savings_goals'), 1);
       await repo.save(draft(name: 'Local existing'), now: now);
       final sync = SyncRepository(db);
@@ -785,7 +851,7 @@ void main() {
       expect(
         (await upgraded.customSelect('PRAGMA user_version').getSingle())
             .read<int>('user_version'),
-        62,
+        63,
       );
       final goalRepo = SavingsGoalRepository(upgraded);
       await goalRepo.save(draft(account: id), now: now);
@@ -907,6 +973,7 @@ void main() {
       );
       await waitFor(row);
       final created = (await tester.runAsync(() => repo.load()))!.single;
+      expect(created.icon, 'deposit');
       expect(created.funding, GoalFunding.linked);
       expect(created.savedMinor, 45000);
       await tester.tap(row);

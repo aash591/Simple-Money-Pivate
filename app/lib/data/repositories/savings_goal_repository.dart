@@ -69,6 +69,7 @@ class SavingsGoalRepository {
     return SavedSavingsGoal(
       id: id,
       name: r.read<String>('name'),
+      icon: r.read<String>('icon'),
       currency: r.read<String>('currency'),
       digits: r.read<int>('digits'),
       targetMinor: r.read<int>('target_minor'),
@@ -246,20 +247,21 @@ class SavingsGoalRepository {
       Variable(draft.funding.name),
       Variable(draft.accountId),
       Variable(label),
+      Variable(draft.icon ?? old?.icon ?? 'deposit'),
     ];
     if (old == null)
       return database.customInsert(
         """
         INSERT INTO savings_goals(id,name,currency,digits,target_minor,saved_minor,
-          deadline,funding,account_id,account_label,created_at,updated_at)
-        VALUES (${newRowId('savings_goals')},?,?,?,?,?,?,?,?,?,?,?)
+          deadline,funding,account_id,account_label,icon,created_at,updated_at)
+        VALUES (${newRowId('savings_goals')},?,?,?,?,?,?,?,?,?,?,?,?)
       """,
         variables: [...values, Variable(at), Variable(at)],
       );
     await database.customUpdate(
       """
         UPDATE savings_goals SET name=?,currency=?,digits=?,target_minor=?,saved_minor=?,
-          deadline=?,funding=?,account_id=?,account_label=?,updated_at=? WHERE id=?
+          deadline=?,funding=?,account_id=?,account_label=?,icon=?,updated_at=? WHERE id=?
       """,
       variables: [...values, Variable(at), Variable(old.id)],
     );

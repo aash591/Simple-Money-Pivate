@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../domain/currency.dart';
 import '../../components/currency_flag.dart';
+import '../../components/common.dart';
 import '../../components/feature_page.dart';
 import '../../components/search_field.dart';
 
@@ -147,7 +148,7 @@ class _CurrencyScreenState extends State<CurrencyScreen> {
                 controller: query.isEmpty ? _scrollController : null,
                 keyboardDismissBehavior:
                     ScrollViewKeyboardDismissBehavior.onDrag,
-                padding: const EdgeInsets.fromLTRB(18, 0, 18, 24),
+                padding: EdgeInsets.zero,
                 // A fixed row height lets the list (and the jump in
                 // _scrollToSelection) compute scroll offsets from arithmetic
                 // instead of having to build every row in between.
@@ -161,7 +162,13 @@ class _CurrencyScreenState extends State<CurrencyScreen> {
               final pending = query.isEmpty && !_revealed;
               return Stack(
                 children: [
-                  Offstage(offstage: pending, child: list),
+                  Offstage(
+                    offstage: pending,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(18, 0, 18, 16),
+                      child: MoneyCard(padding: EdgeInsets.zero, child: list),
+                    ),
+                  ),
                   if (pending) const Center(child: CircularProgressIndicator()),
                 ],
               );
@@ -179,7 +186,7 @@ class _CurrencyScreenState extends State<CurrencyScreen> {
     Currency currency,
     bool selected,
   ) => Material(
-    color: Theme.of(context).colorScheme.surface,
+    color: Colors.transparent,
     child: Column(
       children: [
         ListTile(

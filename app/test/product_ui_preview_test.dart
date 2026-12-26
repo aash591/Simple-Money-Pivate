@@ -6,6 +6,9 @@ import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:simple_money/data/rates/exchange_rates.dart';
+import 'package:simple_money/state/main_currency_controller.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:simple_money/data/db/app_database.dart';
 import 'package:simple_money/data/repositories/account_repository.dart';
@@ -39,6 +42,16 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     final db = AppDatabase(NativeDatabase.memory(), false);
     final accounts = AccountStore(AccountRepository(db));
+    final client = http.Client();
+    final mainCurrency = MainCurrencyController(
+      accounts,
+      ExchangeRates(db, client),
+      isOnline: () async => false,
+    );
+    addTearDown(() {
+      mainCurrency.dispose();
+      client.close();
+    });
     final categories = CategoryStore(CategoryRepository(db));
     final tx = TransactionRepository(db);
     final transactions = TransactionStore(tx, accounts);
@@ -61,12 +74,16 @@ void main() {
       await transactions.load();
       await accounts.save(
         name: 'Salary account',
+        icon: 'wallet_one',
+        lastDigits: '1234',
         currency: 'INR',
         digits: 2,
         openingBalance: 2300000,
       );
       await accounts.save(
         name: 'Savings bank',
+        icon: 'bank',
+        lastDigits: '6789',
         currency: 'INR',
         digits: 2,
         openingBalance: 5400000,
@@ -164,6 +181,8 @@ void main() {
         key: key,
         child: MaterialApp(
           debugShowCheckedModeBanner: false,
+          builder: (_, child) =>
+              MainCurrencyScope(controller: mainCurrency, child: child!),
           theme: appTheme(Brightness.dark, style: AppStyle.aurora),
           home: Scaffold(
             body: Builder(
@@ -228,6 +247,11 @@ void main() {
     }
 
     Future<void> capture(String name) async {
+      await tester.pumpAndSettle();
+      // Real engine asset decoding may finish after the fake test clock settles.
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 350)),
+      );
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       final boundary =
@@ -364,12 +388,29 @@ void main() {
     await tester.tap(find.text('Remove date'));
     await tester.pumpAndSettle();
     expect(find.text('No target date'), findsOneWidget);
+    await tester.tap(find.byTooltip('Change goal icon'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Search icons'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('icon-search')), 'laptop');
+    await tester.pumpAndSettle();
+    await tester.tap(find.bySemanticsLabel('laptop'));
+    await tester.pumpAndSettle();
     await capture('11-goal-step-details');
+    await tester.tap(find.text('INR'));
+    await tester.pumpAndSettle();
+    await waitFor('India');
+    await capture('11b-currency-aurora');
+    await tester.pageBack();
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('goal-continue')));
     await tester.pumpAndSettle();
     await scrollTo('Choose a cash or bank account');
     await tester.tap(find.text('Choose a cash or bank account'));
     await tester.pumpAndSettle();
+    expect(find.text('Select account'), findsOneWidget);
+    expect(find.text('All accounts'), findsNothing);
+    await capture('12a-goal-account-picker');
     await tester.tap(find.text('Savings bank'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const Key('goal-saved')), '5000');
@@ -415,6 +456,7 @@ void main() {
       final laptop = (await goals.load()).firstWhere(
         (g) => g.name == 'New laptop',
       );
+      expect(laptop.icon, 'laptop');
       expect(laptop.funding, GoalFunding.reserved);
       expect(laptop.savedMinor, 500000);
       expect(laptop.deadline, isNull);
