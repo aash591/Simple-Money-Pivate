@@ -8,7 +8,7 @@ import 'pro_preview.dart';
 const scopedSectionFileFormat = 'simple-money-section-v4';
 const scopedSectionSnapshotFormat = 'simple-money-section-snapshot-v4';
 const syncProofFormat = 'simple-money-pro-sync-v1';
-const ledgerSchemaVersion = 61;
+const ledgerSchemaVersion = 62;
 
 String _digest(String value) => sha256.convert(utf8.encode(value)).toString();
 String syncOwner(String subject) => _digest('simple-money-owner-v1:$subject');

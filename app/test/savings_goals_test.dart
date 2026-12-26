@@ -209,7 +209,7 @@ void main() {
     expect(account.balanceMinor, 25000);
     expect(await TransactionRepository(db).load(), isEmpty);
     final backup = parseLedgerExport(await exportLedger(db));
-    expect(backup.schemaVersion, 61);
+    expect(backup.schemaVersion, 62);
     expect(
       backup.tables['savings_goals']!.every((r) => r['funding'] == 'reserved'),
       isTrue,
@@ -494,7 +494,98 @@ void main() {
     expect(await TransactionRepository(upgraded).load(), isEmpty);
   });
 
-  test('v61 goals section only; old common section exact schema 58 and v61 read/merge, two-device link conflict lossless', () async {
+  test('v61 migration keeps dated reservation; no-date goals sync and restore exactly', () async {
+    final dir = await Directory.systemTemp.createTemp('savings-goals-v61-');
+    addTearDown(() => dir.delete(recursive: true));
+    final path = File('${dir.path}/ledger.sqlite');
+    final old = AppDatabase(NativeDatabase(path), false);
+    final accountId = await AccountRepository(old).save(
+      name: 'Existing bank',
+      currency: 'INR',
+      digits: 2,
+      openingBalance: 90000,
+    );
+    final oldRepo = SavingsGoalRepository(old);
+    SavingsGoalDraft reserve(String name, DateTime? end, int saved) =>
+        SavingsGoalDraft(
+          name: name,
+          currency: 'INR',
+          digits: 2,
+          targetMinor: 120000,
+          savedMinor: saved,
+          deadline: end,
+          funding: GoalFunding.reserved,
+          accountId: accountId,
+        );
+    final datedId = await oldRepo.save(
+      reserve('Dated', deadline, 20000),
+      now: now,
+    );
+    await old.customStatement('DROP VIEW savings_goal_links');
+    await old.customStatement('DROP INDEX savings_goals_account');
+    await old.customStatement(
+      'ALTER TABLE savings_goals RENAME TO goal_fixture_v62',
+    );
+    await old.customStatement("""
+      CREATE TABLE savings_goals (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL,
+        currency TEXT NOT NULL, digits INTEGER NOT NULL, target_minor INTEGER NOT NULL,
+        saved_minor INTEGER NOT NULL DEFAULT 0, deadline TEXT NOT NULL CHECK(length(deadline)=10),
+        funding TEXT NOT NULL CHECK(funding IN ('manual','linked','reserved')), account_id INTEGER,
+        account_label TEXT, status TEXT NOT NULL DEFAULT 'active', created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL, CHECK(funding!='manual' OR account_id IS NULL))
+    """);
+    await old.customStatement(
+      'INSERT INTO savings_goals SELECT * FROM goal_fixture_v62',
+    );
+    await old.customStatement('DROP TABLE goal_fixture_v62');
+    await old.customStatement(
+      "CREATE VIEW savings_goal_links AS SELECT account_id,MIN(id) AS goal_id FROM savings_goals WHERE funding='linked' AND status='active' AND account_id IS NOT NULL GROUP BY account_id",
+    );
+    await old.customStatement('PRAGMA user_version=61');
+    await old.close();
+    final upgraded = AppDatabase(NativeDatabase(path), false);
+    addTearDown(upgraded.close);
+    final goals = SavingsGoalRepository(upgraded);
+    final dated = (await goals.load()).single;
+    expect(dated.id, datedId);
+    expect(dated.deadline, deadline);
+    expect(dated.savedMinor, 20000);
+    expect(dated.estimate(now)!.weeklyMinor, 20000);
+    final open = await goals.save(reserve('No date', null, 15000), now: now);
+    final noDate = (await goals.load()).firstWhere((g) => g.id == open);
+    expect(noDate.deadline, isNull);
+    expect(noDate.daysLeft(now), isNull);
+    expect(noDate.estimate(now), isNull);
+    await goals.save(reserve('Dated', null, 20000), existing: dated, now: now);
+    final backup = parseLedgerExport(await exportLedger(upgraded));
+    expect(backup.schemaVersion, 62);
+    expect(
+      backup.tables['savings_goals']!.every((g) => g['deadline'] == null),
+      isTrue,
+    );
+    final restored = AppDatabase(NativeDatabase.memory(), false);
+    addTearDown(restored.close);
+    final sync = SyncRepository(restored);
+    await sync.connect('test@example.invalid', 'synthetic');
+    await SyncEngine(
+      sync,
+      openTransport: (_) => throw StateError('Offline test'),
+    ).restore(backup);
+    final restoredGoals = await SavingsGoalRepository(restored).load();
+    expect(restoredGoals.length, 2);
+    expect(
+      restoredGoals.every((g) => g.deadline == null && g.estimate(now) == null),
+      isTrue,
+    );
+    expect(restoredGoals.fold<int>(0, (sum, g) => sum + g.savedMinor), 35000);
+    expect(
+      (await AccountRepository(restored).load()).single.balanceMinor,
+      90000,
+    );
+  });
+
+  test('v62 goals section only; old common section exact schema 58 and v62 read/merge, two-device link conflict lossless', () async {
     final other = AppDatabase(NativeDatabase.memory(), false);
     addTearDown(other.close);
     final otherGoals = SavingsGoalRepository(other),
@@ -524,7 +615,7 @@ void main() {
     );
     final a = await section(db, 'savings_goals', drive, 2);
     final b = await section(other, 'savings_goals', drive, 2);
-    expect(a.schemaVersion, 61);
+    expect(a.schemaVersion, 62);
     expect(v58Tables.contains('savings_goals'), isFalse);
     expect(a.tables['savings_goals']!.single['name'], 'Phone one');
     await otherSync.mergeSnapshot('source/savings_goals', 2, a);
@@ -605,7 +696,7 @@ void main() {
     );
   });
 
-  test('v61 export/restore round-trip and explicit wipe, goal-only data detectable', () async {
+  test('v62 export/restore round-trip and explicit wipe, goal-only data detectable', () async {
     final source = AppDatabase(NativeDatabase.memory(), false);
     addTearDown(source.close);
     await SavingsGoalRepository(source)
@@ -613,7 +704,7 @@ void main() {
     final sourceSync = SyncRepository(source);
     expect(await sourceSync.hasLedgerData(), isTrue);
     final backup = parseLedgerExport(await exportLedger(source));
-    expect(backup.schemaVersion, 61);
+    expect(backup.schemaVersion, 62);
     expect(backup.hasLedgerData, isTrue);
     expect(backup.count('savings_goals'), 1);
     await repo.save(draft(name: 'Existing'), now: now);
@@ -642,7 +733,7 @@ void main() {
   });
 
   test(
-    'streamed v61 restore replaces goals when section is explicitly present',
+    'streamed v62 restore replaces goals when section is explicitly present',
     () async {
       final other = AppDatabase(NativeDatabase.memory(), false);
       addTearDown(other.close);
@@ -653,7 +744,7 @@ void main() {
       await section(other, 'savings_goals', drive, 2);
       final backup = await findLatestBackup(drive);
       expect(backup, isNotNull);
-      expect(backup!.schemaVersion, 61);
+      expect(backup!.schemaVersion, 62);
       expect(backup.count('savings_goals'), 1);
       await repo.save(draft(name: 'Local existing'), now: now);
       final sync = SyncRepository(db);
@@ -694,7 +785,7 @@ void main() {
       expect(
         (await upgraded.customSelect('PRAGMA user_version').getSingle())
             .read<int>('user_version'),
-        61,
+        62,
       );
       final goalRepo = SavingsGoalRepository(upgraded);
       await goalRepo.save(draft(account: id), now: now);
@@ -780,8 +871,18 @@ void main() {
       await waitFor(find.text('New goal'));
       await tester.tap(find.text('New goal'));
       await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('goal-continue')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Name your goal'), findsOneWidget);
       await tester.enterText(find.byKey(const Key('goal-name')), 'Rainy day');
       await tester.enterText(find.byKey(const Key('goal-target')), '400');
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('goal-continue')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('goal-continue')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Choose the linked account'), findsOneWidget);
       await tester.ensureVisible(find.text('Set aside from account'));
       await tester.tap(find.text('Set aside from account'));
       await tester.pumpAndSettle();
@@ -793,6 +894,10 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Savings bank'));
       await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('goal-continue')));
+      await tester.pumpAndSettle();
+      expect(find.text('Review your goal'), findsOneWidget);
+      expect(await tester.runAsync(repo.load), isEmpty);
       final save = find.byKey(const Key('save-savings-goal'));
       await tester.ensureVisible(save);
       await tester.tap(save);
@@ -1049,6 +1154,10 @@ void main() {
       await tester.pumpAndSettle();
       await tester.enterText(find.byKey(const Key('goal-name')), 'Holiday');
       await tester.enterText(find.byKey(const Key('goal-target')), '1200');
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('goal-continue')));
+      await tester.pumpAndSettle();
       await tester.scrollUntilVisible(
         find.text('Set aside from account'),
         160,
@@ -1066,11 +1175,9 @@ void main() {
       await tester.enterText(find.byKey(const Key('goal-saved')), '300');
       FocusManager.instance.primaryFocus?.unfocus();
       await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(
-        find.byKey(const Key('save-savings-goal')),
-        150,
-        scrollable: find.byType(Scrollable).first,
-      );
+      await tester.tap(find.byKey(const Key('goal-continue')));
+      await tester.pumpAndSettle();
+      expect(find.text('Review your goal'), findsOneWidget);
       await tester.ensureVisible(find.byKey(const Key('save-savings-goal')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('save-savings-goal')));

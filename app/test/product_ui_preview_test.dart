@@ -275,7 +275,13 @@ void main() {
     await waitFor('Set aside');
     await capture('02-goal-detail');
     await scrollTo('Plan contributions');
+    await tester.tap(find.text('Plan contributions'));
+    await tester.pumpAndSettle();
+    expect(find.text('Per week'), findsOneWidget);
+    await scrollTo('Plan contributions');
     await capture('03-goal-plan');
+    await tester.tap(find.text('Plan contributions'));
+    await tester.pumpAndSettle();
     await scrollTo('Set aside');
     await tester.tap(find.text('Set aside'));
     await tester.pumpAndSettle();
@@ -350,6 +356,17 @@ void main() {
     await tester.enterText(find.byKey(const Key('goal-target')), '40000');
     FocusManager.instance.primaryFocus?.unfocus();
     await tester.pumpAndSettle();
+    await tester.tap(find.text('No target date'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Today'));
+    await tester.pumpAndSettle();
+    expect(find.text('Remove date'), findsOneWidget);
+    await tester.tap(find.text('Remove date'));
+    await tester.pumpAndSettle();
+    expect(find.text('No target date'), findsOneWidget);
+    await capture('11-goal-step-details');
+    await tester.tap(find.byKey(const Key('goal-continue')));
+    await tester.pumpAndSettle();
     await scrollTo('Choose a cash or bank account');
     await tester.tap(find.text('Choose a cash or bank account'));
     await tester.pumpAndSettle();
@@ -358,12 +375,41 @@ void main() {
     await tester.enterText(find.byKey(const Key('goal-saved')), '5000');
     FocusManager.instance.primaryFocus?.unfocus();
     await tester.pumpAndSettle();
-    await capture('11-create-goal');
+    await capture('12-goal-step-funding');
+    await tester.tap(find.byKey(const Key('goal-continue')));
+    await tester.pumpAndSettle();
+    await capture('13-goal-step-review');
+    // Going back preserves the entered account and amount, and nothing is saved yet.
+    expect((await tester.runAsync(goals.load))!.length, 2);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('Savings bank'), findsOneWidget);
+    expect(find.byKey(const Key('goal-saved')), findsOneWidget);
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const Key('goal-saved')))
+          .controller!
+          .text,
+      '5000',
+    );
+    await tester.tap(find.byKey(const Key('goal-continue')));
+    await tester.pumpAndSettle();
     // Actually save and verify it is account-backed, then delete only the demo
     // goal so the account screenshot still reflects the two initial goals.
     final save = find.byKey(const Key('save-savings-goal'));
     await tester.ensureVisible(save);
     await tester.tap(save);
+    for (
+      var i = 0;
+      i < 40 &&
+          find.byKey(const Key('save-savings-goal')).evaluate().isNotEmpty;
+      i++
+    ) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 30)),
+      );
+      await tester.pump(const Duration(milliseconds: 60));
+    }
     await waitFor('New laptop');
     await tester.runAsync(() async {
       final laptop = (await goals.load()).firstWhere(
@@ -371,6 +417,8 @@ void main() {
       );
       expect(laptop.funding, GoalFunding.reserved);
       expect(laptop.savedMinor, 500000);
+      expect(laptop.deadline, isNull);
+      expect(laptop.estimate(now), isNull);
       await goals.delete(laptop);
     });
     await tester.pageBack();

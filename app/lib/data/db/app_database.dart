@@ -39,7 +39,7 @@ class AppDatabase extends GeneratedDatabase {
   /// solely so the profile-seed behavior can be verified in tests.
   final bool _seedProfileData;
   @override
-  int get schemaVersion => 61;
+  int get schemaVersion => 62;
   @override
   Iterable<TableInfo<Table, Object?>> get allTables => const [];
   @override
@@ -65,7 +65,7 @@ class AppDatabase extends GeneratedDatabase {
           if (await _tableExists(table)) await createSyncTriggers(this, table);
         }
         await _createSavingsGoals();
-        await _upgradeSavingsGoalFunding();
+        await _upgradeSavingsGoalSchema();
         if (await _tableExists('sync_state') &&
             await _hasColumn('sync_state', 'applying')) {
           await createSyncTriggers(this, 'savings_goals');
@@ -454,8 +454,8 @@ class AppDatabase extends GeneratedDatabase {
         await _createSavingsGoalGuards();
       }
       if (from < 60) await createScopedSyncState(this);
-      if (from >= 59 && from < 61) {
-        await _upgradeSavingsGoalFunding();
+      if (from >= 59 && from < 62) {
+        await _upgradeSavingsGoalSchema();
         await createSyncTriggers(this, 'savings_goals');
         await _createSavingsGoalGuards();
       }
@@ -475,7 +475,7 @@ class AppDatabase extends GeneratedDatabase {
         digits INTEGER NOT NULL CHECK(digits BETWEEN 0 AND 4),
         target_minor INTEGER NOT NULL CHECK(target_minor BETWEEN 1 AND 9000000000000),
         saved_minor INTEGER NOT NULL DEFAULT 0 CHECK(saved_minor >= 0),
-        deadline TEXT NOT NULL CHECK(length(deadline)=10),
+        deadline TEXT CHECK(deadline IS NULL OR length(deadline)=10),
         funding TEXT NOT NULL CHECK(funding IN ('manual','linked','reserved')),
         account_id INTEGER,
         account_label TEXT,
@@ -498,24 +498,26 @@ class AppDatabase extends GeneratedDatabase {
     """);
   }
 
-  /// Rebuild the small goal table to widen its funding constraint, preserving
+  /// Rebuild the small goal table for reservations and optional deadlines, preserving
   /// IDs, history, timestamps and pending sync versions. No ledger rows change.
-  Future<void> _upgradeSavingsGoalFunding() async {
+  Future<void> _upgradeSavingsGoalSchema() async {
     final definition = await customSelect(
       "SELECT sql FROM sqlite_master WHERE type='table' AND name='savings_goals'",
     ).getSingle();
-    if (definition.read<String>('sql').contains("'reserved'")) return;
+    final sql = definition.read<String>('sql');
+    if (sql.contains("'reserved'") && !sql.contains('deadline TEXT NOT NULL'))
+      return;
     await transaction(() async {
       await customStatement('DROP VIEW IF EXISTS savings_goal_links');
       await customStatement('DROP INDEX IF EXISTS savings_goals_account');
       await customStatement(
-        'ALTER TABLE savings_goals RENAME TO savings_goals_v60',
+        'ALTER TABLE savings_goals RENAME TO savings_goals_legacy',
       );
       await _createSavingsGoals();
       await customStatement(
-        'INSERT INTO savings_goals SELECT * FROM savings_goals_v60',
+        'INSERT INTO savings_goals SELECT * FROM savings_goals_legacy',
       );
-      await customStatement('DROP TABLE savings_goals_v60');
+      await customStatement('DROP TABLE savings_goals_legacy');
     });
   }
 

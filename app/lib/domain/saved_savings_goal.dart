@@ -31,7 +31,7 @@ class SavedSavingsGoal {
   });
   final int id, digits, targetMinor, recordedMinor, createdAt, updatedAt;
   final String name, currency;
-  final DateTime deadline;
+  final DateTime? deadline;
   final GoalFunding funding;
   final GoalStatus status;
   final GoalLinkState linkState;
@@ -60,20 +60,30 @@ class SavedSavingsGoal {
   int get remainingMinor => math.max(0, targetMinor - savedMinor);
   bool get reached => remainingMinor == 0;
   double get progress => math.min(1.0, savedMinor / targetMinor);
-  int daysLeft(DateTime today) =>
-      savingsDate(deadline).difference(savingsDate(today)).inDays;
+  int? daysLeft(DateTime today) {
+    final end = deadline;
+    return end == null
+        ? null
+        : savingsDate(end).difference(savingsDate(today)).inDays;
+  }
 
   /// Reuse the free calculator's integer-ceiling, calendar-based math. The
   /// account balance can exceed the target; no additional deposit is needed.
   SavingsDeadlineEstimate? estimate(DateTime today) {
-    if (!active || needsRecovery || reached || daysLeft(today) < 0) return null;
+    final end = deadline;
+    if (!active ||
+        needsRecovery ||
+        reached ||
+        end == null ||
+        savingsDate(end).isBefore(savingsDate(today)))
+      return null;
     return estimateSavingsByDate(
       goal: SavingsGoal(
         goalMinor: targetMinor,
         savedMinor: math.min(targetMinor, savedMinor),
       ),
       today: today,
-      deadline: deadline,
+      deadline: end,
     );
   }
 }
@@ -91,7 +101,7 @@ class SavingsGoalDraft {
   });
   final String name, currency;
   final int digits, targetMinor, savedMinor;
-  final DateTime deadline;
+  final DateTime? deadline;
   final GoalFunding funding;
   final int? accountId;
 
@@ -104,12 +114,17 @@ class SavingsGoalDraft {
       throw ArgumentError('Enter a positive target amount.');
     if (savedMinor < 0 || savedMinor > maxSavingsMinor)
       throw ArgumentError('Enter a valid nonnegative saved amount.');
-    if (savingsDate(deadline).isBefore(savingsDate(today)) &&
-        (previousDeadline == null ||
-            savingsDate(previousDeadline) != savingsDate(deadline)))
-      throw ArgumentError('Choose today or a future deadline.');
-    if (deadline.year > 9999 || deadline.year < 1900)
-      throw ArgumentError('Choose a valid deadline.');
+    final end = deadline;
+    if (end != null) {
+      if (savingsDate(end).isBefore(savingsDate(today)) &&
+          (previousDeadline == null ||
+              savingsDate(previousDeadline) != savingsDate(end))) {
+        throw ArgumentError('Choose today or a future deadline.');
+      }
+      if (end.year > 9999 || end.year < 1900) {
+        throw ArgumentError('Choose a valid deadline.');
+      }
+    }
     if (funding != GoalFunding.manual && accountId == null)
       throw ArgumentError('Choose the linked account.');
     if (funding == GoalFunding.manual && accountId != null)

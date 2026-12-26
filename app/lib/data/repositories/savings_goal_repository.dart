@@ -73,7 +73,9 @@ class SavingsGoalRepository {
       digits: r.read<int>('digits'),
       targetMinor: r.read<int>('target_minor'),
       recordedMinor: r.read<int>('saved_minor'),
-      deadline: dateFromStorage(r.read<String>('deadline')),
+      deadline: r.readNullable<String>('deadline') == null
+          ? null
+          : dateFromStorage(r.read<String>('deadline')),
       funding: funding,
       status: status,
       linkState: state,
@@ -240,7 +242,7 @@ class SavingsGoalRepository {
       Variable(draft.digits),
       Variable(draft.targetMinor),
       Variable(saved),
-      Variable(dateToStorage(draft.deadline)),
+      Variable(draft.deadline == null ? null : dateToStorage(draft.deadline!)),
       Variable(draft.funding.name),
       Variable(draft.accountId),
       Variable(label),

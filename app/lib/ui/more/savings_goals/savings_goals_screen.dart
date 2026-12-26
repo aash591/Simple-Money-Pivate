@@ -7,6 +7,10 @@ import '../../../data/repositories/savings_goal_repository.dart';
 import '../../../domain/account.dart';
 import '../../../domain/currency.dart';
 import '../../../domain/saved_savings_goal.dart';
+import '../../../domain/savings_planner.dart';
+import '../../components/app_back_button.dart';
+import '../../components/page_slider.dart';
+import '../../components/secondary_header.dart';
 import '../../../state/account_store.dart';
 import '../../../state/main_currency_controller.dart';
 import '../../../state/pro_controller.dart';
@@ -34,11 +38,13 @@ import '../pro/pro_feature_intro.dart';
 
 String _money(SavedSavingsGoal goal, int value) =>
     formatAccountMoney(value, currency: goal.currency, digits: goal.digits);
-String _date(DateTime day) => DateFormat.yMMMd().format(day);
+String _date(DateTime? day) =>
+    day == null ? 'No target date' : DateFormat.yMMMd().format(day);
 String _time(SavedSavingsGoal goal, DateTime now) {
   if (!goal.active)
     return goal.status == GoalStatus.completed ? 'Completed' : 'Archived';
   final days = goal.daysLeft(now);
+  if (days == null) return 'No target date';
   return days < 0
       ? '${-days} ${-days == 1 ? 'day' : 'days'} overdue'
       : days == 0
@@ -186,7 +192,12 @@ class _SavingsGoalsScreenState extends State<SavingsGoalsScreen> {
       ..sort((a, b) {
         if (a.needsRecovery != b.needsRecovery) return a.needsRecovery ? -1 : 1;
         if (a.reached != b.reached) return a.reached ? -1 : 1;
-        return a.deadline.compareTo(b.deadline);
+        final aEnd = a.deadline, bEnd = b.deadline;
+        if (aEnd == null && bEnd == null)
+          return b.createdAt.compareTo(a.createdAt);
+        if (aEnd == null) return 1;
+        if (bEnd == null) return -1;
+        return aEnd.compareTo(bEnd);
       });
     final closed = goals.where((g) => !g.active);
     return ListView(
@@ -196,7 +207,7 @@ class _SavingsGoalsScreenState extends State<SavingsGoalsScreen> {
           const ProFeatureIntro(
             icon: Icons.savings_outlined,
             title: 'Save toward what matters',
-            description: 'Set a target and date, and reserve money from an existing account.',
+            description: 'Set a target, optionally add a date, and reserve money from an existing account.',
             example: 'Plan a holiday, emergency fund or a new phone and see how much to set aside each week.',
             freeNote: 'Existing goals and saved contributions remain available. Goals never move money.',
           ),
@@ -254,7 +265,7 @@ Color _statusColor(BuildContext context, SavedSavingsGoal g, DateTime now) {
   if (g.needsRecovery || g.shortfallMinor > 0) return c.expense;
   if (g.status == GoalStatus.completed || (g.active && g.reached))
     return c.income;
-  if (g.active && g.daysLeft(now) < 0) return c.expense;
+  if (g.active && (g.daysLeft(now) ?? 0) < 0) return c.expense;
   return c.muted;
 }
 
@@ -422,12 +433,14 @@ class _GoalCard extends StatelessWidget {
                             color: statusColor,
                           ),
                         ),
-                        const SizedBox(height: 3),
-                        Text(
-                          _date(goal.deadline),
-                          textAlign: TextAlign.end,
-                          style: theme.textTheme.bodySmall,
-                        ),
+                        if (goal.deadline != null) ...[
+                          const SizedBox(height: 3),
+                          Text(
+                            _date(goal.deadline),
+                            textAlign: TextAlign.end,
+                            style: theme.textTheme.bodySmall,
+                          ),
+                        ],
                       ],
                     ),
                   ),
@@ -493,7 +506,7 @@ class _GoalDetailsState extends State<_GoalDetails> {
   late Future<List<SavedSavingsGoal>> _goals = widget.repository.load();
   final _pro = ProController.instance;
   late bool _unlocked = _pro.featuresUnlocked;
-  bool _busy = false;
+  bool _busy = false, _planOpen = false;
   void _reload() {
     if (mounted)
       setState(() {
@@ -673,7 +686,7 @@ class _GoalDetailsState extends State<_GoalDetails> {
           padding: const EdgeInsets.fromLTRB(18, 12, 18, 40),
           children: [
             DetailHero(
-              leading: const AppIcon('deposit', size: 76),
+              leading: const AppIcon('deposit', size: 56),
               title: g.name,
               subtitle: _source(g),
               amount: g.needsRecovery ? 'Unavailable' : _money(g, g.savedMinor),
@@ -683,17 +696,26 @@ class _GoalDetailsState extends State<_GoalDetails> {
                   ? 'Money set aside'
                   : 'Saved so far',
               amountColor: g.reached && !g.needsRecovery ? colors.income : null,
-              banner: DetailBanner(
-                icon: g.needsRecovery
-                    ? Icons.warning_amber_rounded
-                    : canComplete || g.status == GoalStatus.completed
-                    ? Icons.check_circle_outline_rounded
-                    : g.status == GoalStatus.archived
-                    ? Icons.archive_outlined
-                    : Icons.event_available_outlined,
-                color: statusColor,
-                text: _status(g, widget.now),
-              ),
+              banner:
+                  g.active &&
+                      g.deadline == null &&
+                      !g.reached &&
+                      !g.needsRecovery &&
+                      g.shortfallMinor == 0
+                  ? null
+                  : DetailBanner(
+                      icon: g.needsRecovery
+                          ? Icons.warning_amber_rounded
+                          : canComplete || g.status == GoalStatus.completed
+                          ? Icons.check_circle_outline_rounded
+                          : g.status == GoalStatus.archived
+                          ? Icons.archive_outlined
+                          : Icons.event_available_outlined,
+                      color: statusColor,
+                      text: g.active && g.deadline != null
+                          ? '${_date(g.deadline)} • ${_status(g, widget.now)}'
+                          : _status(g, widget.now),
+                    ),
               footer: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -719,42 +741,51 @@ class _GoalDetailsState extends State<_GoalDetails> {
             ),
             if (g.active) ...[
               const SizedBox(height: 14),
-              DetailActions(
-                primaryLabel: canComplete
-                    ? 'Mark complete'
-                    : reserve
-                    ? 'Set aside'
-                    : manual
-                    ? 'Record savings'
-                    : g.needsRecovery
-                    ? 'Recover link'
-                    : 'Edit goal',
-                primaryIcon: canComplete
-                    ? Icons.check_circle_outline_rounded
-                    : manual || reserve
-                    ? Icons.add_rounded
-                    : Icons.edit_outlined,
-                onPrimary: _busy
-                    ? null
-                    : canComplete
-                    ? () => _act(g, 'complete')
-                    : manual || reserve
-                    ? () => _record(g)
-                    : () => _edit(g, snapshot.data!),
-                secondaryLabel: reserve
-                    ? 'Release'
-                    : canComplete || manual
-                    ? 'Edit goal'
-                    : null,
-                secondaryIcon: reserve
-                    ? Icons.remove_rounded
-                    : Icons.edit_outlined,
-                onSecondary: _busy
-                    ? null
-                    : reserve
-                    ? () => _record(g, adding: false)
-                    : () => _edit(g, snapshot.data!),
-              ),
+              if (reserve && !canComplete)
+                ActionButtonBar(
+                  padding: EdgeInsets.zero,
+                  secondaryLabel: 'Release',
+                  onSecondary: _busy ? null : () => _record(g, adding: false),
+                  primaryLabel: 'Set aside',
+                  onPrimary: _busy ? null : () => _record(g),
+                )
+              else
+                DetailActions(
+                  primaryLabel: canComplete
+                      ? 'Mark complete'
+                      : reserve
+                      ? 'Set aside'
+                      : manual
+                      ? 'Record savings'
+                      : g.needsRecovery
+                      ? 'Recover link'
+                      : 'Edit goal',
+                  primaryIcon: canComplete
+                      ? Icons.check_circle_outline_rounded
+                      : manual || reserve
+                      ? Icons.add_rounded
+                      : Icons.edit_outlined,
+                  onPrimary: _busy
+                      ? null
+                      : canComplete
+                      ? () => _act(g, 'complete')
+                      : manual || reserve
+                      ? () => _record(g)
+                      : () => _edit(g, snapshot.data!),
+                  secondaryLabel: reserve
+                      ? 'Release'
+                      : canComplete || manual
+                      ? 'Edit goal'
+                      : null,
+                  secondaryIcon: reserve
+                      ? Icons.remove_rounded
+                      : Icons.edit_outlined,
+                  onSecondary: _busy
+                      ? null
+                      : reserve
+                      ? () => _record(g, adding: false)
+                      : () => _edit(g, snapshot.data!),
+                ),
               if ((manual || reserve) && canComplete)
                 Padding(
                   padding: const EdgeInsets.only(top: 8),
@@ -766,23 +797,20 @@ class _GoalDetailsState extends State<_GoalDetails> {
                 ),
             ],
             if (reserve) ...[
-              const SizedBox(height: 18),
-              const DetailSectionHeading('Account allocation'),
-              const SizedBox(height: 10),
+              const SizedBox(height: 14),
               DetailFacts(
                 facts: [
-                  DetailFact(
-                    'Reserved for this goal',
-                    _money(g, g.recordedMinor),
-                  ),
+                  if (g.shortfallMinor > 0)
+                    DetailFact('Reserved amount', _money(g, g.recordedMinor)),
                   DetailFact(
                     'Available to spend',
                     _money(g, g.accountAvailableMinor),
                     emphasized: true,
                   ),
-                  if (g.accountShortfallMinor > 0)
+                  if (g.accountShortfallMinor > 0 &&
+                      g.accountShortfallMinor != g.shortfallMinor)
                     DetailFact(
-                      'Account shortfall',
+                      'Total account shortfall',
                       _money(g, g.accountShortfallMinor),
                     ),
                 ],
@@ -791,81 +819,98 @@ class _GoalDetailsState extends State<_GoalDetails> {
                 Padding(
                   padding: const EdgeInsets.only(top: 8),
                   child: Text(
-                    'The account no longer covers all reservations. Older goals have priority. Release money or top up the account.',
+                    'Top up the account or release reservations. Older goals have priority.',
                     style: Theme.of(context).textTheme.bodySmall
                         ?.copyWith(color: colors.expense),
                   ),
                 ),
             ],
-            const SizedBox(height: 22),
-            const DetailSectionHeading('Goal details'),
-            const SizedBox(height: 10),
-            DetailFacts(
-              facts: [
-                DetailFact('Target date', _date(g.deadline)),
-                DetailFact('Tracking', _source(g)),
-                DetailFact(
-                  g.active ? 'Last updated' : 'Closed on',
-                  _date(DateTime.fromMillisecondsSinceEpoch(g.updatedAt)),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Text(
-              g.active && g.funding == GoalFunding.linked
-                  ? g.needsRecovery
-                        ? 'No account balance counts until the link is recovered.'
-                        : 'Progress follows the current nonnegative balance of the linked account, not money reserved for this goal.'
-                  : 'Money stays in your account. Setting aside and releasing money do not create transactions.',
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-            if (g.active) ...[
-              const SizedBox(height: 22),
-              const DetailSectionHeading('Plan contributions'),
-              const SizedBox(height: 10),
-              if (estimate != null) ...[
-                DetailFacts(
-                  facts: [
-                    DetailFact('Per day', _money(g, estimate.dailyMinor)),
-                    DetailFact(
-                      'Per week',
-                      _money(g, estimate.weeklyMinor),
-                      emphasized: true,
+            if (estimate != null) ...[
+              const SizedBox(height: 14),
+              MoneyCard(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    InkWell(
+                      borderRadius: BorderRadius.circular(12),
+                      onTap: () => setState(() => _planOpen = !_planOpen),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Plan contributions',
+                                  style: Theme.of(context).textTheme.titleSmall,
+                                ),
+                                if (!_planOpen) ...[
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    estimate.daysLeft == 0
+                                        ? 'Due today'
+                                        : '${_money(g, estimate.daysLeft < 7
+                                              ? estimate.dailyMinor
+                                              : estimate.daysLeft < 30
+                                              ? estimate.weeklyMinor
+                                              : estimate.monthlyMinor)} / ${estimate.daysLeft < 7
+                                              ? 'day'
+                                              : estimate.daysLeft < 30
+                                              ? 'week'
+                                              : 'month'}',
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .bodyMedium
+                                        ?.copyWith(color: colors.primary),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                          Icon(
+                            _planOpen
+                                ? Icons.expand_less_rounded
+                                : Icons.expand_more_rounded,
+                            color: colors.muted,
+                          ),
+                        ],
+                      ),
                     ),
-                    DetailFact('Per month', _money(g, estimate.monthlyMinor)),
+                    if (_planOpen) ...[
+                      const Divider(height: 20),
+                      for (final row in [
+                        ('Per day', estimate.dailyMinor),
+                        if (estimate.daysLeft > 0)
+                          ('Per week', estimate.weeklyMinor),
+                        if (estimate.daysLeft > 0)
+                          ('Per month', estimate.monthlyMinor),
+                      ])
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 6),
+                          child: Row(
+                            children: [
+                              Expanded(child: Text(row.$1)),
+                              Expanded(
+                                child: Align(
+                                  alignment: Alignment.centerRight,
+                                  child: MoneyAmountText(
+                                    _money(g, row.$2),
+                                    textAlign: TextAlign.end,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      Text(
+                        'Estimated from the remaining amount and target date.',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ],
                   ],
                 ),
-                const SizedBox(height: 8),
-                Text(
-                  estimate.daysLeft == 0
-                      ? 'Due today; this is the remaining amount to save today.'
-                      : 'Estimated from the remaining amount and deadline, rounded up. No interest or income assumed.',
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-              ] else
-                MoneyCard(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Text(
-                        g.reached && !g.needsRecovery
-                            ? 'You have reached your target!'
-                            : g.needsRecovery
-                            ? 'Recover the link before estimating contributions.'
-                            : !_unlocked
-                            ? 'Pro shows recommended contributions to meet this deadline. Your saved progress remains available.'
-                            : 'The deadline has passed. Edit the date to make a new plan.',
-                      ),
-                      if (!_unlocked && !g.reached && !g.needsRecovery)
-                        TextButton(
-                          onPressed: () =>
-                              Navigator.of(context)
-                                  .push(FeatureRoute<void>(const ProScreen())),
-                          child: const Text('Explore Pro'),
-                        ),
-                    ],
-                  ),
-                ),
+              ),
             ],
           ],
         ),
@@ -1068,15 +1113,93 @@ class _GoalEditorState extends State<_GoalEditor> {
   late final _name = TextEditingController(text: widget.existing?.name ?? '');
   late final _target = TextEditingController();
   late final _saved = TextEditingController();
-  late DateTime _deadline =
-      widget.existing?.deadline ??
-      DateTime(widget.now.year, widget.now.month, widget.now.day + 30);
+  late DateTime? _deadline = widget.existing?.deadline;
   late GoalFunding _funding = widget.existing?.funding ?? GoalFunding.reserved;
   int? _account;
   late String _currency;
   late int _digits;
   String? _territory, _error;
   bool _initialized = false, _saving = false;
+  int _step = 0;
+  static const _stepTitles = ['Goal details', 'Funding', 'Review'];
+
+  String _format(int value) =>
+      formatAccountMoney(value, currency: _currency, digits: _digits);
+  int? get _targetMinor => parseAccountAmount(_target.text, _digits);
+  int? get _savedMinor =>
+      _funding == GoalFunding.linked || _saved.text.trim().isEmpty
+      ? 0
+      : parseAccountAmount(_saved.text, _digits);
+  Account? get _selectedAccount =>
+      _eligible.where((a) => a.id == _account).firstOrNull;
+
+  SavingsGoalDraft _draft({bool detailsOnly = false}) => SavingsGoalDraft(
+    name: _name.text,
+    currency: _currency,
+    digits: _digits,
+    targetMinor: _targetMinor ?? -1,
+    savedMinor: detailsOnly ? 0 : _savedMinor ?? -1,
+    deadline: _deadline,
+    funding: detailsOnly ? GoalFunding.manual : _funding,
+    accountId: detailsOnly || _funding == GoalFunding.manual ? null : _account,
+  );
+
+  String? _validation({bool detailsOnly = false}) {
+    try {
+      _draft(detailsOnly: detailsOnly)
+          .validate(widget.now, previousDeadline: widget.existing?.deadline);
+      if (detailsOnly || _funding == GoalFunding.manual) return null;
+      final account = _selectedAccount;
+      if (account == null || _taken(account.id))
+        return 'Choose an available cash or bank account.';
+      if (_funding == GoalFunding.reserved) {
+        final old = widget.existing;
+        final isReduction =
+            old != null &&
+            old.reserved &&
+            old.accountId == account.id &&
+            old.currency == _currency &&
+            old.digits == _digits &&
+            _savedMinor! <= old.recordedMinor;
+        if (!isReduction && _savedMinor! > _available(account)) {
+          return 'Not enough unallocated money in this account.';
+        }
+      }
+      return null;
+    } on ArgumentError catch (e) {
+      return e.message.toString();
+    }
+  }
+
+  void _advance() {
+    if (_saving) return;
+    FocusScope.of(context).unfocus();
+    final error = _validation(detailsOnly: _step == 0);
+    setState(() {
+      _error = error;
+      if (error == null) _step++;
+    });
+  }
+
+  void _back() {
+    if (_saving) return;
+    FocusScope.of(context).unfocus();
+    if (_step == 0) {
+      Navigator.of(context).pop();
+    } else {
+      setState(() {
+        _step--;
+        _error = null;
+      });
+    }
+  }
+
+  String get _fundingLabel => switch (_funding) {
+    GoalFunding.reserved => 'Set aside from account',
+    GoalFunding.linked => 'Dedicated savings account',
+    GoalFunding.manual => 'Track manually',
+  };
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -1151,7 +1274,12 @@ class _GoalEditorState extends State<_GoalEditor> {
 
   Future<void> _pickDate() async {
     FocusScope.of(context).unfocus();
-    final date = await showDatePickerSheet(context, initialDate: _deadline);
+    final date = await showDatePickerSheet(
+      context,
+      initialDate:
+          _deadline ??
+          DateTime(widget.now.year, widget.now.month, widget.now.day + 30),
+    );
     if (date != null && mounted) setState(() => _deadline = date);
   }
 
@@ -1202,12 +1330,9 @@ class _GoalEditorState extends State<_GoalEditor> {
       setState(() => _error = 'Creating a savings goal requires Pro.');
       return;
     }
-    final target = parseAccountAmount(_target.text, _digits);
-    final saved = _funding == GoalFunding.linked || _saved.text.trim().isEmpty
-        ? 0
-        : parseAccountAmount(_saved.text, _digits);
-    if (target == null || saved == null) {
-      setState(() => _error = 'Enter valid amounts.');
+    final error = _validation();
+    if (error != null) {
+      setState(() => _error = error);
       return;
     }
     if (widget.existing != null && widget.existing!.funding != _funding) {
@@ -1220,16 +1345,7 @@ class _GoalEditorState extends State<_GoalEditor> {
       );
       if (!confirmed || !mounted) return;
     }
-    final draft = SavingsGoalDraft(
-      name: _name.text,
-      currency: _currency,
-      digits: _digits,
-      targetMinor: target,
-      savedMinor: saved,
-      deadline: _deadline,
-      funding: _funding,
-      accountId: _funding != GoalFunding.manual ? _account : null,
-    );
+    final draft = _draft();
     setState(() {
       _saving = true;
       _error = null;
@@ -1272,201 +1388,386 @@ class _GoalEditorState extends State<_GoalEditor> {
           ),
         ),
       );
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return FeaturePage(
-      title: widget.existing == null ? 'New savings goal' : 'Edit savings goal',
-      child: ListView(
-        padding: EdgeInsets.fromLTRB(
-          18,
-          12,
-          18,
-          24 + MediaQuery.paddingOf(context).bottom,
-        ),
+  Widget _heading(String title, String caption) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Text(
+        title,
+        style: Theme.of(context).textTheme.titleLarge
+            ?.copyWith(fontWeight: FontWeight.w700),
+      ),
+      const SizedBox(height: 6),
+      Text(caption, style: Theme.of(context).textTheme.bodyMedium),
+      const SizedBox(height: 18),
+    ],
+  );
+
+  Widget _detailsPage() => _page(0, [
+    _heading(
+      'What are you saving for?',
+      'Give your goal a name and target amount.',
+    ),
+    MoneyCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const DetailSectionHeading('Goal details'),
-          const SizedBox(height: 10),
-          MoneyCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                appFormField(
-                  context,
-                  key: const Key('goal-name'),
-                  controller: _name,
-                  decoration: const InputDecoration(
-                    labelText: 'Goal name',
-                    hintText: 'e.g. Emergency fund',
-                  ),
-                  textInputAction: TextInputAction.next,
-                  maxLength: 40,
+          appFormField(
+            context,
+            key: const Key('goal-name'),
+            controller: _name,
+            decoration: const InputDecoration(
+              labelText: 'Goal name',
+              hintText: 'e.g. Emergency fund',
+            ),
+            textInputAction: TextInputAction.next,
+            maxLength: 40,
+          ),
+          const SizedBox(height: 12),
+          _selector('Currency', _currency, _pickCurrency),
+          const SizedBox(height: 12),
+          appFormField(
+            context,
+            key: const Key('goal-target'),
+            controller: _target,
+            decoration: InputDecoration(
+              labelText: 'Target amount',
+              prefixText: currencyPrefix(_currency),
+            ),
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          ),
+          const SizedBox(height: 12),
+          _selector('Target date (optional)', _date(_deadline), _pickDate),
+          if (_deadline != null)
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton(
+                onPressed: () => setState(() {
+                  _deadline = null;
+                  _error = null;
+                }),
+                child: const Text('Remove date'),
+              ),
+            ),
+        ],
+      ),
+    ),
+  ]);
+
+  Widget _fundingPage() {
+    final theme = Theme.of(context);
+    return _page(1, [
+      _heading(
+        'Where will you save?',
+        '${_name.text.trim()} • ${_format(_targetMinor ?? 0)} target',
+      ),
+      MoneyCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            AppChoiceField<GoalFunding>(
+              label: 'Funding',
+              value: _funding,
+              items: const [
+                ChoiceItem(
+                  value: GoalFunding.reserved,
+                  icon: Icon(Icons.savings_outlined),
+                  label: 'Set aside from account',
+                  subtitle: 'Reserve part of an existing balance',
                 ),
-                const SizedBox(height: 12),
-                _selector('Currency', _currency, _pickCurrency),
+                ChoiceItem(
+                  value: GoalFunding.linked,
+                  icon: Icon(Icons.account_balance_outlined),
+                  label: 'Dedicated savings account',
+                  subtitle: 'Track the whole account balance',
+                ),
+                ChoiceItem(
+                  value: GoalFunding.manual,
+                  icon: Icon(Icons.edit_note_rounded),
+                  label: 'Track manually',
+                  subtitle: 'For savings outside your accounts',
+                ),
+              ],
+              onChanged: (v) => setState(() {
+                if (v == _funding) return;
+                _funding = v;
+                _saved.clear();
+                _account = null;
+              }),
+            ),
+            const SizedBox(height: 14),
+            if (_funding == GoalFunding.manual) ...[
+              appFormField(
+                context,
+                key: const Key('goal-saved'),
+                controller: _saved,
+                decoration: InputDecoration(
+                  labelText: 'Already saved (optional)',
+                  hintText: '0',
+                  prefixText: currencyPrefix(_currency),
+                ),
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Record an amount you have put aside. This does not move or reserve money in an account.',
+                style: theme.textTheme.bodySmall,
+              ),
+            ] else ...[
+              AppChoiceField<int>(
+                label: 'Account',
+                value: _account,
+                placeholder: 'Choose a cash or bank account',
+                items: [
+                  for (final a in _eligible)
+                    ChoiceItem(
+                      value: a.id,
+                      icon: const Icon(Icons.account_balance_wallet_outlined),
+                      label: a.name,
+                      subtitle: _taken(a.id)
+                          ? 'Dedicated to another goal'
+                          : _funding == GoalFunding.reserved
+                          ? '${formatAccountMoney(_available(a), currency: a.currency, digits: a.digits)} available'
+                          : a.formattedBalance,
+                      enabled: !_taken(a.id),
+                    ),
+                ],
+                onChanged: (v) => setState(() {
+                  if (_account != v) _saved.clear();
+                  _account = v;
+                }),
+              ),
+              if (_funding == GoalFunding.reserved) ...[
+                if (widget.accounts.byId(_account) case final account?)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text(
+                      '${formatAccountMoney(_available(account), currency: account.currency, digits: account.digits)} available to allocate',
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ),
                 const SizedBox(height: 12),
                 appFormField(
                   context,
-                  key: const Key('goal-target'),
-                  controller: _target,
+                  key: const Key('goal-saved'),
+                  controller: _saved,
                   decoration: InputDecoration(
-                    labelText: 'Target amount',
+                    labelText: widget.existing == null
+                        ? 'Set aside now (optional)'
+                        : 'Reserved amount',
+                    hintText: '0',
                     prefixText: currencyPrefix(_currency),
                   ),
                   keyboardType: const TextInputType.numberWithOptions(
                     decimal: true,
                   ),
                 ),
-                const SizedBox(height: 12),
-                _selector('Save by', _date(_deadline), _pickDate),
               ],
-            ),
-          ),
-          const SizedBox(height: 22),
-          const DetailSectionHeading('How to track savings'),
-          const SizedBox(height: 10),
-          MoneyCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                AppChoiceField<GoalFunding>(
-                  label: 'Funding',
-                  value: _funding,
-                  items: const [
-                    ChoiceItem(
-                      value: GoalFunding.reserved,
-                      icon: Icon(Icons.savings_outlined),
-                      label: 'Set aside from account',
-                      subtitle: 'Reserve part of an existing balance',
-                    ),
-                    ChoiceItem(
-                      value: GoalFunding.linked,
-                      icon: Icon(Icons.account_balance_outlined),
-                      label: 'Dedicated savings account',
-                      subtitle: 'Track the whole account balance',
-                    ),
-                    ChoiceItem(
-                      value: GoalFunding.manual,
-                      icon: Icon(Icons.edit_note_rounded),
-                      label: 'Track manually',
-                      subtitle: 'For savings outside your accounts',
-                    ),
-                  ],
-                  onChanged: (v) => setState(() {
-                    if (v == _funding) return;
-                    _funding = v;
-                    _saved.clear();
-                    _account = null;
-                  }),
+              const SizedBox(height: 8),
+              Text(
+                _funding == GoalFunding.reserved
+                    ? 'Reserve part of this account balance for your goal. No money is moved.'
+                    : 'Automatically tracks the entire account balance. No money is moved.',
+                style: theme.textTheme.bodySmall,
+              ),
+              if (_eligible.isEmpty)
+                const Text(
+                  'No eligible account in this currency. Use manual tracking or choose another currency.',
                 ),
-                const SizedBox(height: 14),
-                if (_funding == GoalFunding.manual) ...[
-                  appFormField(
-                    context,
-                    key: const Key('goal-saved'),
-                    controller: _saved,
-                    decoration: InputDecoration(
-                      labelText: 'Already saved',
-                      hintText: '0',
-                      prefixText: currencyPrefix(_currency),
-                    ),
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
-                    ),
+              if (widget.existing?.needsRecovery == true)
+                Text(
+                  'The old link cannot count toward this goal. Choose an available account.',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.error,
                   ),
-                  const SizedBox(height: 8),
-                  Text(
-                    'Record an amount you have put aside. This does not move or reserve money in an account.',
-                    style: theme.textTheme.bodySmall,
-                  ),
-                ] else ...[
-                  AppChoiceField<int>(
-                    label: 'Account',
-                    value: _account,
-                    placeholder: 'Choose a cash or bank account',
-                    items: [
-                      for (final a in _eligible)
-                        ChoiceItem(
-                          value: a.id,
-                          icon: const Icon(
-                            Icons.account_balance_wallet_outlined,
-                          ),
-                          label: a.name,
-                          subtitle: _taken(a.id)
-                              ? 'Dedicated to another goal'
-                              : _funding == GoalFunding.reserved
-                              ? '${formatAccountMoney(_available(a), currency: a.currency, digits: a.digits)} available'
-                              : a.formattedBalance,
-                          enabled: !_taken(a.id),
-                        ),
-                    ],
-                    onChanged: (v) => setState(() {
-                      if (_account != v) _saved.clear();
-                      _account = v;
-                    }),
-                  ),
-                  if (_funding == GoalFunding.reserved) ...[
-                    if (widget.accounts.byId(_account) case final account?)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 8),
-                        child: Text(
-                          '${formatAccountMoney(_available(account), currency: account.currency, digits: account.digits)} available to allocate',
-                          style: theme.textTheme.bodySmall,
-                        ),
-                      ),
-                    const SizedBox(height: 12),
-                    appFormField(
-                      context,
-                      key: const Key('goal-saved'),
-                      controller: _saved,
-                      decoration: InputDecoration(
-                        labelText: 'Set aside now',
-                        hintText: '0',
-                        prefixText: currencyPrefix(_currency),
-                      ),
-                      keyboardType: const TextInputType.numberWithOptions(
-                        decimal: true,
-                      ),
-                    ),
-                  ],
-                  const SizedBox(height: 8),
-                  Text(
-                    _funding == GoalFunding.reserved
-                        ? 'Set aside money already in this account. You can use the same account for several goals; the real balance never changes.'
-                        : 'Uses the whole account balance. Only one dedicated goal can use it. No money is moved.',
-                    style: theme.textTheme.bodySmall,
-                  ),
-                  if (_eligible.isEmpty)
-                    const Text(
-                      'No eligible account in this currency. Use manual tracking or choose another currency.',
-                    ),
-                  if (widget.existing?.needsRecovery == true)
-                    Text(
-                      'The old link cannot count toward this goal. Choose an available account.',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.error,
-                      ),
-                    ),
-                ],
-              ],
+                ),
+            ],
+          ],
+        ),
+      ),
+    ]);
+  }
+
+  Widget _reviewPage() {
+    final target = _targetMinor ?? 0;
+    final account = _selectedAccount;
+    final saved = _funding == GoalFunding.linked
+        ? (account?.balanceMinor ?? 0).clamp(0, maxSavingsMinor)
+        : _savedMinor ?? 0;
+    final remaining = (target - saved).clamp(0, maxSavingsMinor);
+    final available = account == null
+        ? 0
+        : (_available(account) - saved).clamp(0, maxSavingsMinor);
+    return _page(2, [
+      _heading('Review your goal', 'Check the details before saving.'),
+      MoneyCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            const AppIcon('deposit', size: 54),
+            const SizedBox(height: 8),
+            Text(
+              _name.text.trim(),
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
+            const SizedBox(height: 12),
+            Text('Target amount', style: Theme.of(context).textTheme.bodySmall),
+            MoneyAmountText(
+              _format(target),
+              style: Theme.of(context).textTheme.headlineMedium
+                  ?.copyWith(fontWeight: FontWeight.w700),
+            ),
+          ],
+        ),
+      ),
+      const SizedBox(height: 14),
+      DetailFacts(
+        facts: [
+          if (_deadline != null) DetailFact('Save by', _date(_deadline)),
+          if (account != null)
+            DetailFact(
+              _funding == GoalFunding.linked ? 'Dedicated account' : 'Account',
+              account.name,
+            )
+          else
+            DetailFact('Funding', _fundingLabel),
+          DetailFact(
+            _funding == GoalFunding.reserved
+                ? 'Set aside now'
+                : _funding == GoalFunding.linked
+                ? 'Current balance'
+                : 'Already saved',
+            _format(saved),
+          ),
+          DetailFact('Remaining target', _format(remaining), emphasized: true),
+          if (_funding == GoalFunding.reserved)
+            DetailFact('Available after saving', _format(available)),
+        ],
+      ),
+      const SizedBox(height: 12),
+      Text(
+        'Your account balance and transactions will stay unchanged.',
+        style: Theme.of(context).textTheme.bodySmall,
+        textAlign: TextAlign.center,
+      ),
+    ]);
+  }
+
+  Widget _page(int index, List<Widget> children) => ListView(
+    padding: const EdgeInsets.fromLTRB(18, 8, 18, 18),
+    children: [
+      ...children,
+      if (_step == index && _error != null)
+        Padding(
+          padding: const EdgeInsets.only(top: 14),
+          child: Semantics(
+            liveRegion: true,
+            child: Text(
+              _error!,
+              style: TextStyle(color: SheetColors.of(context).expense),
             ),
           ),
-          if (_error != null)
+        ),
+    ],
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final title = widget.existing == null
+        ? 'New savings goal'
+        : 'Edit savings goal';
+    return PopScope(
+      canPop: !_saving && _step == 0,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _step > 0) _back();
+      },
+      child: FeaturePage(
+        title: title,
+        header: SecondaryHeader(
+          title: title,
+          leading: AppBackButton(onPressed: _back),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
             Padding(
-              padding: const EdgeInsets.only(top: 10),
-              child: Text(
-                _error!,
-                style: TextStyle(color: theme.colorScheme.error),
+              padding: const EdgeInsets.fromLTRB(18, 4, 18, 14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text.rich(
+                    TextSpan(
+                      children: [
+                        TextSpan(
+                          text: 'Step ${_step + 1} of 3',
+                          style: TextStyle(
+                            color: SheetColors.of(context).muted,
+                          ),
+                        ),
+                        TextSpan(
+                          text: '  •  ${_stepTitles[_step]}',
+                          style: TextStyle(
+                            color: SheetColors.of(context).primary,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
+                    style: theme.textTheme.labelMedium,
+                  ),
+                  const SizedBox(height: 8),
+                  TweenAnimationBuilder<double>(
+                    tween: Tween(end: (_step + 1) / 3),
+                    duration: MediaQuery.disableAnimationsOf(context)
+                        ? Duration.zero
+                        : const Duration(milliseconds: 320),
+                    curve: Curves.easeOutCubic,
+                    builder: (context, value, _) => LinearProgressIndicator(
+                      value: value,
+                      minHeight: 4,
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                  ),
+                ],
               ),
             ),
-          const SizedBox(height: 16),
-          PillButton(
-            key: const Key('save-savings-goal'),
-            onPressed: _saving ? null : _save,
-            label: _saving ? 'Saving...' : 'Save goal',
-            loading: _saving,
-          ),
-        ],
+            Expanded(
+              child: AbsorbPointer(
+                absorbing: _saving,
+                child: PageSlider(
+                  index: _step,
+                  pages: [
+                    Builder(builder: (_) => _detailsPage()),
+                    Builder(builder: (_) => _fundingPage()),
+                    Builder(builder: (_) => _reviewPage()),
+                  ],
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 8, 18, 12),
+              child: PillButton(
+                key: _step == 2
+                    ? const Key('save-savings-goal')
+                    : const Key('goal-continue'),
+                onPressed: _saving
+                    ? null
+                    : _step == 2
+                    ? _save
+                    : _advance,
+                label: _saving
+                    ? 'Saving...'
+                    : _step == 2
+                    ? (widget.existing == null ? 'Create goal' : 'Save changes')
+                    : 'Continue',
+                loading: _saving,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
