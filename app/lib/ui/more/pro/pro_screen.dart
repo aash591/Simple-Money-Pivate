@@ -91,8 +91,8 @@ class _ProScreenState extends State<ProScreen>
       const ThanksPerk(
         Icons.assessment_outlined,
         Color(0xff0f9d7a),
-        'Financial reports',
-        'Review any period and make a PDF you can keep or share',
+        'Cash-flow reports & PDFs',
+        'See how money moved and export a report for any period',
       ),
       const ThanksPerk(
         Icons.calculate_outlined,

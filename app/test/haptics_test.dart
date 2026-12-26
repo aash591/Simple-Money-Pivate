@@ -39,6 +39,22 @@ void main() {
         .setMockMethodCallHandler(SystemChannels.platform, null);
   });
 
+  test('fresh install enables haptics; a saved off choice stays off', () async {
+    final settings = VibrationSettings.instance;
+    expect(VibrationSettings.defaultEnabled, isTrue);
+    final originalPrefs = await SharedPreferences.getInstance();
+    expect(originalPrefs.containsKey(VibrationSettings.preferenceKey), isFalse);
+    expect(settings.enabled, isTrue);
+    await settings.setEnabled(false);
+    expect(originalPrefs.getBool(VibrationSettings.preferenceKey), isFalse);
+    await settings.restore();
+    expect(settings.enabled, isFalse);
+    // Simulate a new install without a saved haptic preference.
+    SharedPreferences.setMockInitialValues({});
+    await settings.restore();
+    expect(settings.enabled, isTrue);
+  });
+
   testWidgets('Vibrations default on, toggle persists and gates feedback', (
     tester,
   ) async {

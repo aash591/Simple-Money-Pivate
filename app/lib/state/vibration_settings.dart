@@ -5,17 +5,19 @@ import 'package:shared_preferences/shared_preferences.dart';
 class VibrationSettings extends ChangeNotifier {
   static final instance = VibrationSettings();
   static const preferenceKey = 'vibrations_enabled';
+  static const defaultEnabled = true;
   static const _haptics = MethodChannel('simple_money/haptics');
 
-  bool enabled = true;
+  bool enabled = defaultEnabled;
   bool saving = false;
 
   Future<void> restore() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      enabled = prefs.getBool(preferenceKey) ?? true;
+      // A fresh install is on; never override an existing off choice.
+      enabled = prefs.getBool(preferenceKey) ?? defaultEnabled;
     } catch (_) {
-      enabled = true;
+      enabled = defaultEnabled;
     }
     notifyListeners();
   }

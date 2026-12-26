@@ -16,7 +16,7 @@ class OnboardingProBenefits extends StatelessWidget {
       if (ProController.enforceLimits) ...[
         (Icons.insights_rounded, 'Spending insights and cash-flow forecasts'),
         (Icons.savings_outlined, 'Savings goals and loan repayment planning'),
-        (Icons.description_outlined, 'Financial reports and PDF summaries'),
+        (Icons.description_outlined, 'Cash-flow reports and PDF export'),
         (Icons.devices_rounded, 'All-device sync (Google sign-in required)'),
         (Icons.pie_chart_rounded, 'Unlimited budgets and holdings'),
         (Icons.palette_outlined, 'Premium themes, colors and wallpaper'),

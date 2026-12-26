@@ -173,6 +173,7 @@ class SettingsScreen extends StatelessWidget {
                 builder: (context, _) => MenuSwitchRow(
                   icon: Icons.vibration_rounded,
                   title: 'Vibrations',
+                  subtitle: 'Follow your device’s haptic settings',
                   haptic: false,
                   value: VibrationSettings.instance.enabled,
                   onChanged: VibrationSettings.instance.saving

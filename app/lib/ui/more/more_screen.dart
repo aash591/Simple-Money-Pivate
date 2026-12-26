@@ -333,7 +333,7 @@ class MoreScreen extends StatelessWidget {
                     MenuRow(
                       icon: Icons.assessment_outlined,
                       title: 'Reports',
-                      subtitle: 'Review or share a PDF',
+                      subtitle: 'Cash flow and PDF export',
                       proBadge: ProController.instance.featureLimitsEnabled,
                       onTap: () => Navigator.of(context).push(
                         FeatureRoute<void>(
@@ -364,7 +364,7 @@ class MoreScreen extends StatelessWidget {
                     MenuRow(
                       icon: Icons.savings_rounded,
                       title: 'Savings goals',
-                      subtitle: 'Track what you are saving for',
+                      subtitle: 'Set targets and track progress',
                       proBadge: ProController.instance.featureLimitsEnabled,
                       onTap: () => Navigator.of(context).push(
                         FeatureRoute<void>(
