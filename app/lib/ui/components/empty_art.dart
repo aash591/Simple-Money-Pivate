@@ -1768,6 +1768,15 @@ class _EmptyArtWarmupState extends State<EmptyArtWarmup> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (isFlutterTest) return;
+    // The color picker can deliver a different hue every frame. Don't
+    // pre-render every icon for colors the user hasn't chosen yet.
+    if (AppearanceScope.maybeOf(context)?.isPreviewingAccent ?? false) {
+      if (_look != null) {
+        _look = null;
+        _generation++;
+      }
+      return;
+    }
     final theme = Theme.of(context);
     final look = (
       theme.colorScheme.primary.toARGB32(),

@@ -439,6 +439,11 @@ class _SimpleMoneyAppState extends State<SimpleMoneyApp>
         style: _themeMode.style,
       ),
       themeMode: mode,
+      // Follow the slider itself, not a new theme interpolation on every
+      // change. The usual animated theme transition returns after the picker.
+      themeAnimationDuration: _themeMode.isPreviewingAccent
+          ? Duration.zero
+          : kThemeAnimationDuration,
       // Where popups line up the page backdrop they show on low-end phones.
       builder: (context, child) => _WebAppViewport(
         child: ScreenAnchor(

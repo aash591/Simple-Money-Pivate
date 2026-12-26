@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:simple_money/ui/components/glass_button.dart';
 import 'package:simple_money/app.dart';
 import 'package:simple_money/ui/more/settings/theme_screen.dart';
+import 'package:simple_money/ui/home/cards/overview_card.dart';
 import 'package:simple_money/state/appearance_controller.dart';
 import 'package:drift/native.dart';
 import 'package:simple_money/data/db/app_database.dart';
@@ -70,6 +71,24 @@ void main() {
     await tester.tap(find.byTooltip('Purple'));
     await tester.pumpAndSettle();
     expect(Theme.of(context).colorScheme.primary, ThemeScreen.colors['Purple']);
+    await tester.ensureVisible(find.byTooltip('Your own color'));
+    await tester.tap(find.byTooltip('Your own color'));
+    await tester.pumpAndSettle();
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.byType(Slider).first),
+    );
+    await gesture.moveBy(const Offset(-80, 0));
+    await tester.pump();
+    final live = Theme.of(context).colorScheme.primary;
+    expect(live, isNot(ThemeScreen.colors['Purple']));
+    expect(
+      Theme.of(tester.element(find.text('Use this color'))).colorScheme.primary,
+      live,
+    );
+    await gesture.up();
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(Theme.of(context).colorScheme.primary, ThemeScreen.colors['Purple']);
     final restored = AppearanceController();
     await restored.restore();
     expect(restored.value, ThemeMode.dark);
@@ -90,9 +109,15 @@ void main() {
 
     expect(find.byTooltip('View month transactions'), findsOneWidget);
     expect(find.text('Net savings'), findsOneWidget);
-    expect(find.text('Money out'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(OverviewCard),
+        matching: find.text('Money out'),
+      ),
+      findsOneWidget,
+    );
     expect(find.text('Home'), findsOneWidget);
-    expect(find.byIcon(Icons.add_rounded), findsOneWidget);
+    expect(find.byTooltip('Add transaction'), findsOneWidget);
   });
 
   testWidgets('Reusable more popup opens, dismisses, and selects actions', (
@@ -217,7 +242,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('More'));
       await tester.pumpAndSettle();
-      expect(find.text('Your profile'), findsOneWidget);
+      expect(find.text('Your data'), findsOneWidget);
       expect(find.byType(FloatingActionButton), findsNothing);
       await tester.tap(find.text('Accounts'));
       await tester.pumpAndSettle();

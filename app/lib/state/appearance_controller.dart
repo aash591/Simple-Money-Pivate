@@ -48,7 +48,39 @@ class AppearanceController extends ValueNotifier<ThemeMode> {
     if (!_disposed) unawaited(restore());
   }
 
-  Color accentColor = accent;
+  Color _accentColor = accent;
+  Color? _accentPreview;
+  Object? _accentPreviewSession;
+
+  /// A picker can temporarily tint the entire app without writing preferences,
+  /// starting a trial, changing the saved free color or notifying Drive.
+  Color get accentColor => _accentPreview ?? _accentColor;
+  bool get isPreviewingAccent => _accentPreview != null;
+
+  Object beginAccentPreview() {
+    final session = Object();
+    _accentPreviewSession = session;
+    return session;
+  }
+
+  void previewAccent(Object session, Color color) {
+    if (_disposed ||
+        _accentPreviewSession != session ||
+        _accentPreview == color) {
+      return;
+    }
+    _accentPreview = color;
+    notifyListeners();
+  }
+
+  void endAccentPreview(Object session) {
+    if (_disposed || _accentPreviewSession != session) return;
+    _accentPreviewSession = null;
+    if (_accentPreview == null) return;
+    _accentPreview = null;
+    notifyListeners();
+  }
+
   AppStyle style = freeStyle;
 
   /// Dark with true-black cards; only ever on while the mode is dark.
@@ -179,11 +211,11 @@ class AppearanceController extends ValueNotifier<ThemeMode> {
   void _apply(SharedPreferences prefs) {
     final look = savedLook(prefs);
     style = look.style;
-    accentColor = look.accent ?? accent;
+    _accentColor = look.accent ?? accent;
     final free = prefs.getInt(_freeAccentKey);
     _freeAccent = free != null && free >= 0xff000000 && free <= 0xffffffff
         ? Color(free)
-        : accentColor;
+        : _accentColor;
     wallpaperPath = _effectiveWallpaper(prefs);
     wallpaperDim =
         (prefs.getDouble('aurora_wallpaper_dim') ?? defaultWallpaperDim).clamp(
@@ -267,7 +299,7 @@ class AppearanceController extends ValueNotifier<ThemeMode> {
 
   Future<void> setAccent(Color color) async {
     _revision++;
-    accentColor = color;
+    _accentColor = color;
     final sample = _savingPreview;
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();

@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
 
 import '../../data/device_performance.dart';
@@ -24,6 +26,7 @@ class FrostedModalSurface extends StatelessWidget {
     this.blurSigma = defaultBlurSigma,
     this.shadows,
     this.airy = false,
+    this.liveBackdrop = false,
   });
 
   static const defaultBlurSigma = 28.0;
@@ -46,6 +49,12 @@ class FrostedModalSurface extends StatelessWidget {
   /// A clearer glass with a light tint, so the blurred page behind it shows
   /// its own colours through (used by the More menu).
   final bool airy;
+
+  /// The custom accent picker changes the page under its sheet. Never use a
+  /// frozen capture for it, even on the low-end path. Android cross-window
+  /// blur cannot sample Flutter widgets in the same window; use the engine's
+  /// GPU backdrop filter here on all supported Flutter platforms.
+  final bool liveBackdrop;
 
   final BorderRadius borderRadius;
   final Widget child;
@@ -132,7 +141,8 @@ class FrostedModalSurface extends StatelessWidget {
     }
     final dark = Theme.of(context).brightness == Brightness.dark;
     // The native blur behind Quick Entry still needs a see-through tint.
-    final solid = DevicePerformance.lowEnd && !NativeModalBlur.enabled;
+    final solid =
+        !liveBackdrop && DevicePerformance.lowEnd && !NativeModalBlur.enabled;
     if (solid && usesAurora(context)) {
       return ValueListenableBuilder<Object?>(
         valueListenable: ShownBackdrop.image,
@@ -233,12 +243,22 @@ class FrostedModalSurface extends StatelessWidget {
     // Over the launcher (Quick Entry, SMS popup) Flutter has nothing behind
     // the sheet to blur; Android's own blur does it, so skip a costly no-op.
     if (!solid && !NativeModalBlur.enabled) {
-      // Ramping the blur up with the tint keeps it from snapping on.
-      surface = ScreenFrost(
-        sigma: blurSigma,
-        visibility: visibility,
-        child: surface,
-      );
+      // The color picker must show the page's changing colors through the
+      // glass. All other sheets retain the prepared, stationary frost.
+      if (liveBackdrop) {
+        final sigma = blurSigma * visibility;
+        surface = BackdropFilter(
+          enabled: sigma > .5,
+          filter: ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
+          child: surface,
+        );
+      } else {
+        surface = ScreenFrost(
+          sigma: blurSigma,
+          visibility: visibility,
+          child: surface,
+        );
+      }
     }
     surface = NativeModalBlur(
       radius: borderRadius.topLeft.x,
@@ -312,9 +332,13 @@ mixin FrostBeforeOpening<T> on TransitionRoute<T> {
   /// it used to.
   static const frostWait = Duration(milliseconds: 120);
 
+  bool get prepareFrostOnPush => true;
+
   @override
   TickerFuture didPush() {
-    final frost = FrostedModalSurface.prepareFrost(navigator?.context);
+    final frost = prepareFrostOnPush
+        ? FrostedModalSurface.prepareFrost(navigator?.context)
+        : null;
     final pushed = super.didPush();
     final controller = this.controller;
     if (frost == null || controller == null) return pushed;

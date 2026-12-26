@@ -26,10 +26,12 @@ Future<T?> showAdaptiveSheet<T>(
   double topClearance = 0,
   bool avoidKeyboard = true,
   bool? floating,
+  bool liveBackdrop = false,
 }) {
   final route = AdaptiveSheetRoute<T>(
     builder: builder,
     floating: floating,
+    liveBackdrop: liveBackdrop,
     dismissible: dismissible,
     maxHeightFactor: maxHeightFactor,
     topClearance: topClearance,
@@ -53,6 +55,7 @@ class AdaptiveSheetRoute<T> extends PopupRoute<T> with FrostBeforeOpening<T> {
     this.topClearance = 0,
     bool avoidKeyboard = true,
     this._floating,
+    this.liveBackdrop = false,
     this.barrierLabel,
   }) : _avoidKeyboard = ValueNotifier(avoidKeyboard);
 
@@ -82,6 +85,12 @@ class AdaptiveSheetRoute<T> extends PopupRoute<T> with FrostBeforeOpening<T> {
 
   final WidgetBuilder builder;
   final bool? _floating;
+
+  /// Only for a sheet whose underlying page changes while it is open.
+  final bool liveBackdrop;
+
+  @override
+  bool get prepareFrostOnPush => !liveBackdrop;
 
   /// Whether the sheet is inset from the sides and bottom as a rounded card
   /// (the transaction sheet's look) rather than docked edge to edge. Every
@@ -271,6 +280,7 @@ class _SheetFrameState extends State<_SheetFrame>
     final unavailable = maxHeight < 20;
 
     final sheet = FrostedModalSurface(
+      liveBackdrop: route.liveBackdrop,
       borderRadius: floating
           ? BorderRadius.circular(36)
           : const BorderRadius.vertical(top: Radius.circular(36)),

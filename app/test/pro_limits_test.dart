@@ -7,6 +7,10 @@ import 'package:shared_preferences_platform_interface/in_memory_shared_preferenc
 // ignore: depend_on_referenced_packages
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 import 'package:simple_money/data/db/app_database.dart';
+import 'package:simple_money/data/device_performance.dart';
+import 'package:simple_money/ui/components/frosted_modal_surface.dart';
+import 'package:simple_money/ui/components/glass_blur.dart';
+import 'package:simple_money/ui/welcome/onboarding_appearance.dart';
 import 'package:simple_money/data/repositories/budget_repository.dart';
 import 'package:simple_money/data/repositories/category_repository.dart';
 import 'package:simple_money/domain/budget.dart';
@@ -139,18 +143,47 @@ void main() {
   });
 
   group('Accent colors', () {
-    Future<AppearanceController> open(WidgetTester tester) async {
+    Future<AppearanceController> open(
+      WidgetTester tester, {
+      bool onboarding = false,
+      AppStyle style = AppStyle.simple,
+    }) async {
       tester.view.physicalSize = const Size(430, 1200);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       final settings = AppearanceController();
       addTearDown(settings.dispose);
+      await settings.setStyle(style);
       await tester.pumpWidget(
-        MaterialApp(
-          theme: appTheme(Brightness.light),
-          builder: (context, child) =>
-              AppearanceScope(controller: settings, child: child!),
-          home: const ThemeScreen(),
+        ValueListenableBuilder<ThemeMode>(
+          valueListenable: settings,
+          builder: (context, mode, _) => MaterialApp(
+            theme: appTheme(
+              Brightness.light,
+              accentColor: settings.accentColor,
+              style: settings.style,
+            ),
+            darkTheme: appTheme(
+              Brightness.dark,
+              accentColor: settings.accentColor,
+              style: settings.style,
+            ),
+            themeMode: mode,
+            themeAnimationDuration: settings.isPreviewingAccent
+                ? Duration.zero
+                : kThemeAnimationDuration,
+            builder: (context, child) =>
+                AppearanceScope(controller: settings, child: child!),
+            home: onboarding
+                ? const Scaffold(
+                    body: SingleChildScrollView(
+                      child: OnboardingAppearance(
+                        includeProIntroduction: false,
+                      ),
+                    ),
+                  )
+                : const ThemeScreen(),
+          ),
         ),
       );
       await tester.pumpAndSettle();
@@ -220,6 +253,118 @@ void main() {
       await tester.tap(find.byTooltip('Teal'));
       await tester.pumpAndSettle();
       expect(find.text('A Pro color'), findsNothing);
+    });
+
+    for (final onboarding in [false, true]) {
+      testWidgets(
+        'custom hue follows the finger and rolls back: onboarding=$onboarding',
+        (tester) async {
+          pro.subscribed = true;
+          final settings = await open(
+            tester,
+            onboarding: onboarding,
+            style: AppStyle.aurora,
+          );
+          await settings.setAccent(ThemeScreen.freeColors['Blue']!);
+          await tester.pumpAndSettle();
+          final prefs = await SharedPreferences.getInstance();
+          final original = settings.accentColor;
+          final previousLowEnd = DevicePerformance.lowEnd;
+          DevicePerformance.lowEnd = true;
+          addTearDown(() => DevicePerformance.lowEnd = previousLowEnd);
+
+          Future<void> dragHue() async {
+            await tester.ensureVisible(find.byTooltip('Your own color'));
+            await tester.tap(find.byTooltip('Your own color'));
+            await tester.pumpAndSettle();
+            final sheet = find.byType(FrostedModalSurface);
+            expect(
+              tester.widget<FrostedModalSurface>(sheet).liveBackdrop,
+              isTrue,
+            );
+            expect(
+              find.descendant(of: sheet, matching: find.byType(ScreenFrost)),
+              findsNothing,
+            );
+            expect(
+              find.descendant(of: sheet, matching: find.byType(BackdropFilter)),
+              findsWidgets,
+            );
+            final slider = find.byType(Slider).first;
+            final gesture = await tester.startGesture(tester.getCenter(slider));
+            await gesture.moveBy(const Offset(-90, 0));
+            await tester.pump();
+            final shown = settings.accentColor;
+            expect(shown, isNot(original));
+            expect(settings.isPreviewingAccent, isTrue);
+            expect(
+              Theme.of(tester.element(find.byType(AppearanceAccentPalette)))
+                  .colorScheme
+                  .primary,
+              shown,
+            );
+            expect(
+              Theme.of(tester.element(find.text('Use this color')))
+                  .colorScheme
+                  .primary,
+              shown,
+            );
+            expect(prefs.getInt('accent_color'), original.toARGB32());
+            expect(pro.previewUsed, isFalse);
+            await gesture.up();
+            await tester.pumpAndSettle();
+            final shade = find.byType(Slider).last;
+            await tester.tapAt(tester.getCenter(shade) + const Offset(-55, 0));
+            await tester.pump();
+            expect(settings.accentColor, isNot(shown));
+            expect(prefs.getInt('accent_color'), original.toARGB32());
+          }
+
+          await dragHue();
+          await tester.tap(find.text('Cancel'));
+          await tester.pumpAndSettle();
+          expect(settings.accentColor, original);
+          expect(settings.isPreviewingAccent, isFalse);
+
+          await dragHue();
+          await tester.binding.handlePopRoute();
+          await tester.pumpAndSettle();
+          expect(settings.accentColor, original);
+          expect(prefs.getInt('accent_color'), original.toARGB32());
+
+          await dragHue();
+          final accepted = settings.accentColor;
+          await tester.tap(find.text('Use this color'));
+          await tester.pumpAndSettle();
+          expect(settings.accentColor, accepted);
+          expect(settings.isPreviewingAccent, isFalse);
+          expect(prefs.getInt('accent_color'), accepted.toARGB32());
+          expect(pro.previewUsed, isFalse);
+        },
+      );
+    }
+
+    testWidgets('cancelled free custom-color preview never starts a trial', (
+      tester,
+    ) async {
+      final settings = await open(tester);
+      final original = settings.accentColor;
+      await tester.tap(find.byTooltip('Your own color'));
+      await tester.pumpAndSettle();
+      await tester.drag(find.byType(Slider).first, const Offset(-100, 0));
+      await tester.pumpAndSettle();
+      expect(settings.accentColor, isNot(original));
+      expect(pro.previewUsed, isFalse);
+      await tester.tap(find.text('Use this color'));
+      await tester.pumpAndSettle();
+      expect(find.text('Start preview'), findsOneWidget);
+      await tester.tap(find.text('Not now'));
+      await tester.pumpAndSettle();
+      expect(settings.accentColor, original);
+      expect(settings.isPreviewingAccent, isFalse);
+      expect(pro.previewUsed, isFalse);
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.containsKey('accent_color'), isFalse);
     });
 
     testWidgets('with Pro the picker offers any readable shade', (

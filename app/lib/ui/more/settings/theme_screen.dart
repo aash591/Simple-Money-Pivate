@@ -42,7 +42,8 @@ class ThemeScreen extends StatelessWidget {
         builder: (context, _) {
           final pro = ProController.instance;
           final showBadge =
-              !ProController.instance.isPro && ProController.enforceLimits;
+              !ProController.instance.isPro &&
+              ProController.instance.featureLimitsEnabled;
           return ListView(
             padding: const EdgeInsets.fromLTRB(18, 20, 18, 32),
             children: [
@@ -147,10 +148,23 @@ class ThemeScreen extends StatelessWidget {
     BuildContext context,
     AppearanceController settings,
   ) async {
-    final picked = await showAdaptiveSheet<Color>(
-      context,
-      builder: (_) => _AccentPicker(initial: settings.accentColor),
-    );
+    final initial = settings.accentColor;
+    final session = settings.beginAccentPreview();
+    Color? picked;
+    try {
+      picked = await showAdaptiveSheet<Color>(
+        context,
+        liveBackdrop: true,
+        builder: (_) => _AccentPicker(
+          initial: initial,
+          onPreview: (color) => settings.previewAccent(session, color),
+        ),
+      );
+    } finally {
+      // Cancel, drag, back, barrier dismiss, or an interrupted route all
+      // restore the saved color. Only an explicitly accepted result saves.
+      settings.endAccentPreview(session);
+    }
     if (picked == null || !context.mounted) return;
     await _pickColor(context, settings, picked);
   }
@@ -164,7 +178,8 @@ class AppearanceAccentPalette extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final showBadge =
-        !ProController.instance.isPro && ProController.enforceLimits;
+        !ProController.instance.isPro &&
+        ProController.instance.featureLimitsEnabled;
     return MoneyCard(
       padding: const EdgeInsets.fromLTRB(12, 14, 12, 14),
       child: Column(
@@ -496,8 +511,9 @@ class _PaletteSwatch extends StatelessWidget {
 /// reads on it, and it shows on both light and dark backgrounds. So no
 /// black, white or greys.
 class _AccentPicker extends StatefulWidget {
-  const _AccentPicker({required this.initial});
+  const _AccentPicker({required this.initial, required this.onPreview});
   final Color initial;
+  final ValueChanged<Color> onPreview;
 
   @override
   State<_AccentPicker> createState() => _AccentPickerState();
@@ -521,6 +537,11 @@ class _AccentPickerState extends State<_AccentPicker> {
   ).toColor();
 
   Color get _color => _at(_hue, _shade);
+
+  void _change(VoidCallback change) {
+    setState(change);
+    widget.onPreview(_color);
+  }
 
   Widget _track(List<Color> colors, double value, ValueChanged<double> set) =>
       SizedBox(
@@ -589,13 +610,13 @@ class _AccentPickerState extends State<_AccentPicker> {
           _track(
             [for (var h = 0; h <= 360; h += 30) _at(h.toDouble(), _shade)],
             _hue / 360,
-            (v) => setState(() => _hue = v * 360),
+            (v) => _change(() => _hue = v * 360),
           ),
           Text('Shade', style: text.labelLarge),
           _track(
             [_at(_hue, 0), _at(_hue, 1)],
             _shade,
-            (v) => setState(() => _shade = v),
+            (v) => _change(() => _shade = v),
           ),
           const SizedBox(height: 4),
           Text(
